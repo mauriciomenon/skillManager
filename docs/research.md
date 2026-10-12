@@ -49,7 +49,13 @@ Tudo que volta de modelo externo é DADO não confiável: verificar no código a
 - **Rejeitados (falsos)**: "actor liberado durante await" (retido pela chamada), "path duplicado em exposure" (path é único), `json_extract` ausente (macOS tem), `..` como nome vindo do filesystem (POSIX não devolve).
 - **Pendente (ciclos B–E)**: restauração com `skillFolderHash` ≠ bytes instalados; origem herdada por nome de pasta precisa de confirmação na restauração; tema por (pasta, ferramenta); `exposure.scanned_at`; preencher `content_hash`; falha de listagem entre pré-checagem e scan (janela mínima); UI para `acceptLockBaseline`/`allowShrink`.
 
+## Medição real nesta máquina (`swift run skillctl doctor`, 2026-10-12)
+- Lock ok (40 entradas), 0 órfãs, 89 pastas sem entrada; inventário (depósito + `~/.claude` + `~/.codex` + plugins): 1357 skills, 1500 exposições (`real` 1286, `copy` 200, `symlink` 14); 96 com problema grave (muitas são pastas de plugin sem SKILL.md, e `synced`).
+- **Verificação de restauração é viável**: o tree SHA local (`GitTree`) reproduz o `skillFolderHash` do lock em **38 de 40** skills. Divergem `codex-subagents` e `prompt-master` (provável arquivo excluído pelo instalador): tratar como "não verificado", não "ruim".
+- Links quebrados nos roots padrão: nenhum (os 129 do incidente estão nos harnesses fora da lista fixa → ciclo B).
+
 ## Como reverificar (read-only)
+- `swift run skillctl doctor` (mesmo código do app, não escreve nada).
 - `gh repo view <repo> --json pushedAt,...`; `gh api "repos/<r>/contents/<path>" -H "Accept: application/vnd.github.raw"`
 - Quebrados por harness: `find /Users/menon -maxdepth 3 -path "*/skills/*" -type l -xtype l -printf "%h\n" | sort | uniq -c | sort -rn`
 - Drift do lock: `comm -23 <(grep -oE '^    "[^"]+": \{' ~/.agents/.skill-lock.json | sed -E 's/^    "([^"]+)".*/\1/' | sort) <(ls ~/.agents/skills | sort)`

@@ -1,6 +1,12 @@
 import Foundation
 import SQLite3
 
+/// Scan valido mas que NAO foi aplicado por seguranca; a UI oferece "aceitar" (so `.shrink`) com confirmacao.
+public enum ScanRefused: Error, Equatable, Sendable {
+    case empty                          // nunca aceitavel: deposito vazio/ausente
+    case shrink(from: Int, to: Int)     // queda >50% do inventario; aceitavel com `allowShrink: true`
+}
+
 /// Unica fonte de verdade do app. Um actor = uma conexao serializada, fora da main thread.
 /// Sem caches paralelos: a UI le daqui (paginado) e o SQLite cuida do buffer (WAL + page cache).
 public actor Database {
@@ -161,6 +167,17 @@ public actor Database {
         CREATE TABLE skill_compat (skill_name TEXT PRIMARY KEY, tools TEXT NOT NULL); -- csv: "claude,codex"
         -- Tema por pasta, FORA do DELETE do re-scan: sobrevive a scan vazio, troca de root vencedor e reinstalacao.
         CREATE TABLE skill_theme (dir_name TEXT PRIMARY KEY, theme TEXT NOT NULL);
+        """,
+        // v4: verificacao local x lock, origem herdada, rastro temporal das exposicoes, tema por (pasta, tipo).
+        """
+        ALTER TABLE skill ADD COLUMN local_hash TEXT;                               -- tree SHA do Git da pasta real (GitTree)
+        ALTER TABLE skill ADD COLUMN origin_inherited INTEGER NOT NULL DEFAULT 0;   -- 1 = origem veio do nome da pasta, nao do deposito canonico
+        ALTER TABLE skill ADD COLUMN verified INTEGER NOT NULL DEFAULT 0;           -- 1 = local_hash == skillFolderHash do lock
+        ALTER TABLE exposure ADD COLUMN scanned_at TEXT;
+        CREATE TABLE skill_theme_v4 (dir_name TEXT NOT NULL, kind TEXT NOT NULL, theme TEXT NOT NULL, PRIMARY KEY (dir_name, kind));
+        INSERT INTO skill_theme_v4 SELECT dir_name, 'pure', theme FROM skill_theme;
+        DROP TABLE skill_theme;
+        ALTER TABLE skill_theme_v4 RENAME TO skill_theme;
         """,
     ]
 

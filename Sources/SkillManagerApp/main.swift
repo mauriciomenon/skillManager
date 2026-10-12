@@ -10,6 +10,32 @@ import SkillCore
     private var db: Database?
     private var generation = 0   // descarta resultado de scan antigo quando dois rescans se sobrepoem
 
+    /// Decisao que so o usuario pode tomar (nunca automatica): o app mostra o motivo e pede confirmacao.
+    enum Pending: Equatable {
+        case acceptLockBaseline(count: Int)             // lock encolheu >50% (ou esvaziou): foi de proposito?
+        case acceptInventoryShrink(from: Int, to: Int)  // inventario cairia >50%: foi de proposito?
+        var message: String {
+            switch self {
+            case .acceptLockBaseline(let n): "O lock do npx skills agora tem \(n) entradas (antes tinha bem mais). Aceitar como novo normal?"
+            case .acceptInventoryShrink(let a, let b): "O inventario cairia de \(a) para \(b) skills. Aceitar a reducao?"
+            }
+        }
+    }
+    var pending: Pending?
+
+    /// Confirmado pelo usuario na UI.
+    func acceptPending() async {
+        guard let db, let p = pending else { return }
+        pending = nil
+        do {
+            switch p {
+            case .acceptLockBaseline(let n): try await db.acceptLockBaseline(count: n); await rescan()
+            case .acceptInventoryShrink: await rescan(allowShrink: true)
+            }
+            try? await db.log("info", "usuario aceitou: \(p)")
+        } catch { status = "erro: \(error)" }
+    }
+
     /// Busca fuzzy simples por nome (regex/ajuste de fuzziness na UI vem depois).
     var visible: [Database.Row] {
         guard !query.isEmpty else { return rows }
@@ -28,18 +54,13 @@ import SkillCore
         } catch { status = "erro: \(error)" }
     }
 
-    func rescan() async {
+    func rescan(allowShrink: Bool = false) async {
         guard let db else { return }
+        pending = nil
         generation += 1
         let gen = generation
         status = "escaneando..."
-        let home = FileManager.default.homeDirectoryForCurrentUser
         let lock = LockFile.standard()
-        // ponytail: roots fixos; descobrir os ~79 harnesses por convencao (~/.<x>/skills) e o proximo passo.
-        // Ordem importa: o deposito canonico primeiro (dedupe por caminho real mantem o primeiro).
-        let roots = [Root(tool: "agents", url: lock.skillsDir, required: true), Root(tool: "claude", url: home.appendingPathComponent(".claude/skills")),
-                     Root(tool: "codex", url: home.appendingPathComponent(".codex/skills"))]
-        let pluginBase = home.appendingPathComponent(".claude/plugins")
         let backup = Backup(root: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("SkillManager/backups"))
         struct Scan: Sendable { var scan: SkillScanner.Result; var lock: LockFile.Inspection; var backupError: String? }
@@ -54,18 +75,27 @@ import SkillCore
                 if case .ok = insp.integrity {  // so faz backup de lock VALIDO
                     do { _ = try backup.dailyIfDue([lock.url]) } catch { backupError = "\(error)" }
                 }
-                return Scan(scan: SkillScanner.inspect(roots + SkillScanner.pluginRoots(under: pluginBase)), lock: insp, backupError: backupError)
+                // Descoberta de plugins percorre o disco: dentro da task, nunca na main thread.
+                return Scan(scan: SkillScanner.inspect(StandardRoots.all(lock: lock)), lock: insp, backupError: backupError)
             }.value
             guard gen == generation else { return }  // um rescan mais novo ja foi disparado: este resultado e velho
             if let e = s.backupError { try await db.log("error", "backup do lock falhou: \(e)") } // visivel no log, nao silencioso
             // A sequencia decisiva (abortar em root ilegivel; so lock .ok escreve evidencia; lock suspeito usa a ultima evidencia)
             // vive em `Database.applyScan` (core, testada). Aqui so se traduz o resultado em texto.
-            switch try await db.applyScan(s.scan, lock: s.lock) {
+            switch try await db.applyScan(s.scan, lock: s.lock, allowShrink: allowShrink) {
             case .applied(let n): status = "\(n) skills"
-            case .suspectLock(let why, _): status = "LOCK SUSPEITO (\(why)) — nao rode npx skills; origens da ultima evidencia boa"
+            case .suspectLock(let why, _):
+                status = "LOCK SUSPEITO (\(why)) — nao rode npx skills; origens da ultima evidencia boa"
+                if case .shrunk(_, let to) = why { pending = .acceptLockBaseline(count: to) }
             case .aborted: status = "scan abortado (root ilegivel) — mostrando ultimo estado"; return
             }
             rows = try await db.skills(limit: 5000)
+        } catch let refused as ScanRefused {
+            try? await db.log("error", "scan recusado: \(refused)")
+            switch refused {
+            case .empty: status = "scan vazio recusado (deposito vazio ou desmontado?) — mostrando ultimo estado"
+            case .shrink(let a, let b): status = "inventario cairia de \(a) para \(b) — mostrando ultimo estado"; pending = .acceptInventoryShrink(from: a, to: b)
+            }
         } catch {
             // Ex.: "scan vazio recusado" (deposito vazio/desmontado). O ultimo estado conhecido segue na tela.
             try? await db.log("error", "rescan falhou: \(error)")
@@ -76,6 +106,7 @@ import SkillCore
 
 struct ContentView: View {
     @State var model = Model()
+    @State private var confirming = false
     var body: some View {
         NavigationSplitView {
             List(Palette.all) { p in Button(p.name) { model.palette = p } }.frame(minWidth: 160)
@@ -90,7 +121,16 @@ struct ContentView: View {
                 }
             }
             .searchable(text: $model.query)
-            .safeAreaInset(edge: .bottom) { Text(model.status).font(.caption).padding(4) }
+            .safeAreaInset(edge: .bottom) {
+                HStack {
+                    Text(model.status).font(.caption)
+                    if model.pending != nil { Button("Revisar…") { confirming = true }.font(.caption) }
+                }.padding(4)
+            }
+        }
+        .confirmationDialog(model.pending?.message ?? "", isPresented: $confirming, titleVisibility: .visible) {
+            Button("Aceitar", role: .destructive) { Task { await model.acceptPending() } }
+            Button("Cancelar", role: .cancel) {}
         }
         .task { await model.start() }
     }

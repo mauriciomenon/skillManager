@@ -18,6 +18,7 @@ public struct SkillInfo: Sendable {
     public var description: String
     public var bodyChars: Int
     public var issues: [Issue]
+    public var localHash: String? = nil // tree SHA do Git da pasta real (nil = nao calculado, vazia ou grande demais)
 }
 
 /// Um local onde skills moram. `tool` = rotulo exibido ("claude", "codex", "agents").
@@ -31,31 +32,72 @@ public struct Root: Sendable { public let tool: String; public let url: URL; pub
         self.tool = tool; self.url = url; self.kind = kind; self.scope = scope; self.projectRoot = projectRoot; self.required = required } }
 
 /// Uma aparicao de skill em um caminho: o dedupe de `scan` mantem 1 conteudo, mas CADA exposicao (harness x escopo x link)
-/// e registrada aqui para auditoria e reparo. Padrao desejado: global + symlink; projeto pode ser copia real ("real").
+/// e registrada aqui para auditoria e reparo. Padrao desejado: global + symlink; projeto pode ser copia real.
 public struct Exposure: Sendable, Equatable {
     public let path: String, skillDir: String, tool: String, scope: String, projectRoot: String?
-    public let mode: String        // symlink | real
+    public let mode: String        // symlink | real (pasta propria, conteudo diferente) | copy (pasta propria, identica a do deposito)
     public let realPath: String?   // nil = symlink quebrado
+    public var contentHash: String? = nil
 }
 
 public enum SkillScanner {
-    /// Varre os roots (rodar fora da main thread). Nao toca em nada: somente leitura.
-    /// Deduplica por caminho real: `~/.claude/skills -> ~/.agents/skills` conta UMA vez (o primeiro root vence).
-    static func scan(_ roots: [Root], lint: Lint = Lint()) -> [SkillInfo] {
+    struct Listing { let root: Root; let names: [String] }
+
+    /// UMA listagem por root. O mesmo resultado alimenta inventario E exposicoes (sem corrida entre duas leituras do disco).
+    /// `unreadable`: root que existe e nao lista, ou root `required` ausente.
+    static func list(_ roots: [Root]) -> (listed: [Listing], unreadable: [Root]) {
         let fm = FileManager.default
-        var out: [SkillInfo] = []
-        var seen = Set<String>()
-        for root in roots {
-            guard let names = try? fm.contentsOfDirectory(atPath: root.url.path) else { continue }
-            for dir in names.sorted() where !dir.hasPrefix(".") {
-                let link = root.url.appendingPathComponent(dir)
+        var listed: [Listing] = [], bad: [Root] = []
+        for r in roots {
+            guard fm.fileExists(atPath: r.url.path) else { if r.required { bad.append(r) }; continue }
+            if let names = try? fm.contentsOfDirectory(atPath: r.url.path) { listed.append(Listing(root: r, names: names.sorted())) }
+            else { bad.append(r) }
+        }
+        return (listed, bad)
+    }
+
+    /// Resultado de UMA passada: inventario + exposicoes + roots ilegiveis. Se houver ilegiveis, `infos`/`exposures` vem
+    /// VAZIOS: scan parcial nunca e aceito por engano por um chamador futuro (o app aborta o ingest).
+    public struct Result: Sendable { public let infos: [SkillInfo]; public let exposures: [Exposure]; public let unreadable: [Root] }
+
+    /// `hash`: calcula a tree SHA de cada pasta real (verificacao contra o lock e deteccao de copias). Custo proporcional ao tamanho
+    /// das skills; rodar fora da main thread.
+    public static func inspect(_ roots: [Root], lint: Lint = Lint(), hash: Bool = true) -> Result {
+        let (listed, bad) = list(roots)
+        guard bad.isEmpty else { return Result(infos: [], exposures: [], unreadable: bad) }
+        let b = build(listed, lint: lint, hash: hash)
+        return Result(infos: b.infos, exposures: b.exposures, unreadable: [])
+    }
+
+    // Atalhos internos (testes): listam e constroem sem checar ilegiveis.
+    static func scan(_ roots: [Root], lint: Lint = Lint()) -> [SkillInfo] { build(list(roots).listed, lint: lint, hash: false).infos }
+    static func exposures(_ roots: [Root]) -> [Exposure] { build(list(roots).listed, lint: Lint(), hash: false).exposures }
+
+    /// Deduplica o INVENTARIO por caminho real (`~/.claude/skills -> ~/.agents/skills` conta uma vez; o primeiro root vence) mas
+    /// registra TODA exposicao.
+    static func build(_ listed: [Listing], lint: Lint, hash: Bool) -> (infos: [SkillInfo], exposures: [Exposure]) {
+        let fm = FileManager.default
+        var infos: [SkillInfo] = [], exposures: [Exposure] = []
+        var seen = Set<String>(), hashes: [String: String?] = [:]
+        func hashOf(_ real: String) -> String? {
+            guard hash else { return nil }
+            if let h = hashes[real] { return h }
+            let h = (try? GitTree.sha(of: URL(fileURLWithPath: real))) ?? nil   // grande/ilegivel/vazia => sem hash (nunca parcial)
+            hashes[real] = .some(h); return h
+        }
+        for l in listed {
+            for dir in l.names where !dir.hasPrefix(".") {
+                let link = l.root.url.appendingPathComponent(dir)
                 let real = link.resolvingSymlinksInPath()
                 let isLink = (try? link.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
                 let broken = isLink && !fm.fileExists(atPath: real.path)
+                let h = broken ? nil : hashOf(real.path)
+                exposures.append(Exposure(path: link.path, skillDir: dir, tool: l.root.tool, scope: l.root.scope, projectRoot: l.root.projectRoot,
+                                          mode: isLink ? "symlink" : "real", realPath: broken ? nil : real.path, contentHash: h))
                 // Chave de dedupe: destino real; quebrados usam o proprio caminho (cada link quebrado e um problema distinto).
                 guard seen.insert(broken ? link.path : real.path).inserted else { continue }
                 var info = SkillInfo(name: dir, dirName: dir, path: link.path, realPath: broken ? nil : real.path,
-                                     tool: root.tool, kind: root.kind ?? kind(of: real), description: "", bodyChars: 0, issues: [])
+                                     tool: l.root.tool, kind: l.root.kind ?? kind(of: real), description: "", bodyChars: 0, issues: [], localHash: h)
                 if broken {
                     info.issues.append(Issue(code: "BROKEN_LINK", severity: .bad, detail: "symlink -> \(real.path)"))
                 } else if let text = try? String(contentsOf: real.appendingPathComponent("SKILL.md"), encoding: .utf8) {
@@ -70,49 +112,21 @@ public enum SkillScanner {
                 } else {
                     info.issues.append(Issue(code: "NO_SKILL_MD", severity: .bad, detail: "sem SKILL.md"))
                 }
-                out.append(info)
+                infos.append(info)
             }
         }
-        return out
-    }
-
-    /// Resultado de UMA passada: inventario + exposicoes + roots ilegiveis. Se houver ilegiveis, `infos`/`exposures` vem
-    /// VAZIOS: scan parcial nunca e aceito por engano por um chamador futuro (o app aborta o ingest).
-    public struct Result: Sendable { public let infos: [SkillInfo]; public let exposures: [Exposure]; public let unreadable: [Root] }
-
-    public static func inspect(_ roots: [Root], lint: Lint = Lint()) -> Result {
-        let bad = unreadable(roots)
-        guard bad.isEmpty else { return Result(infos: [], exposures: [], unreadable: bad) }
-        return Result(infos: scan(roots, lint: lint), exposures: exposures(roots), unreadable: [])
-    }
-
-    /// TODAS as exposicoes (sem dedupe), inclusive links quebrados e skills de escopo de projeto. Somente leitura.
-    static func exposures(_ roots: [Root]) -> [Exposure] {
-        let fm = FileManager.default
-        var out: [Exposure] = []
-        for root in roots {
-            guard let names = try? fm.contentsOfDirectory(atPath: root.url.path) else { continue }
-            for dir in names.sorted() where !dir.hasPrefix(".") {
-                let link = root.url.appendingPathComponent(dir)
-                let real = link.resolvingSymlinksInPath()
-                let isLink = (try? link.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
-                let broken = isLink && !fm.fileExists(atPath: real.path)
-                out.append(Exposure(path: link.path, skillDir: dir, tool: root.tool, scope: root.scope, projectRoot: root.projectRoot,
-                                    mode: isLink ? "symlink" : "real", realPath: broken ? nil : real.path))
-            }
+        // Copia = pasta propria (nao link) fora do deposito cujo conteudo e IDENTICO a uma skill do deposito canonico.
+        let depot = Set(exposures.filter { $0.tool == "agents" && $0.mode == "real" }.compactMap(\.contentHash))
+        exposures = exposures.map { e in
+            guard e.mode == "real", e.tool != "agents", let h = e.contentHash, depot.contains(h) else { return e }
+            return Exposure(path: e.path, skillDir: e.skillDir, tool: e.tool, scope: e.scope, projectRoot: e.projectRoot,
+                            mode: "copy", realPath: e.realPath, contentHash: h)
         }
-        return out
+        return (infos, exposures)
     }
 
-    /// Roots que EXISTEM mas nao puderam ser lidos (permissao/IO). Root ausente e normal e nao conta.
-    /// O chamador deve recusar substituir o inventario quando esta lista nao for vazia.
-    public static func unreadable(_ roots: [Root]) -> [Root] {
-        let fm = FileManager.default
-        return roots.filter {
-            guard fm.fileExists(atPath: $0.url.path) else { return $0.required }
-            return (try? fm.contentsOfDirectory(atPath: $0.url.path)) == nil
-        }
-    }
+    /// Roots que EXISTEM mas nao puderam ser lidos (permissao/IO), ou `required` ausentes.
+    public static func unreadable(_ roots: [Root]) -> [Root] { list(roots).unreadable }
 
     /// Acha pastas `skills/` de plugins (ex.: ~/.claude/plugins/cache/<mkt>/<plugin>/<ver>/skills). Profundidade limitada;
     /// nao desce dentro de uma `skills/` encontrada nem em node_modules/.git.

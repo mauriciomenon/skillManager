@@ -234,7 +234,7 @@ private func skillDir(_ root: URL, _ n: String) throws {
     for i in 0..<12 { try skillDir(big, "s\(i)") }
     let db2 = try Database(path: ":memory:")
     try await db2.ingest(SkillScanner.scan([Root(tool: "agents", url: big)]), origins: [:])
-    await #expect(throws: (any Error).self) { try await db2.ingest(Array(SkillScanner.scan([Root(tool: "agents", url: big)]).prefix(3)), origins: [:]) }
+    await #expect(throws: ScanRefused.shrink(from: 12, to: 3)) { try await db2.ingest(Array(SkillScanner.scan([Root(tool: "agents", url: big)]).prefix(3)), origins: [:]) }
     try await db2.ingest(Array(SkillScanner.scan([Root(tool: "agents", url: big)]).prefix(3)), origins: [:], allowShrink: true)
     #expect(try await db2.skillCount() == 3)
 }
@@ -268,6 +268,65 @@ private func skillDir(_ root: URL, _ n: String) throws {
     }
     _ = lf
     #expect(try String(contentsOf: lock, encoding: .utf8).contains("gone"))  // arquivo intacto
+}
+
+private func git(_ args: [String], in dir: URL) throws -> String {
+    let p = Process(), out = Pipe()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/git"); p.arguments = args; p.currentDirectoryURL = dir; p.standardOutput = out; p.standardError = Pipe()
+    try p.run(); p.waitUntilExit()
+    return String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+/// Oraculo: o proprio git. Cobre arquivo, executavel, subpasta, symlink, pasta vazia (ignorada) e a regra de ordenacao de trees.
+@Test func gitTreeShaMatchesRealGit() throws {
+    let dir = tmp(), fm = FileManager.default
+    try Data("ola\n".utf8).write(to: dir.appendingPathComponent("a.txt"))
+    try Data("#!/bin/sh\n".utf8).write(to: dir.appendingPathComponent("run.sh"))
+    try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.appendingPathComponent("run.sh").path)
+    try fm.createDirectory(at: dir.appendingPathComponent("sub/deep"), withIntermediateDirectories: true)
+    try Data("b".utf8).write(to: dir.appendingPathComponent("sub/b.txt"))
+    try Data("c".utf8).write(to: dir.appendingPathComponent("sub/deep/c.txt"))
+    try Data("x".utf8).write(to: dir.appendingPathComponent("sub.txt"))      // 'sub.txt' vs pasta 'sub': ordem de tree usa 'sub/'
+    try fm.createSymbolicLink(at: dir.appendingPathComponent("link"), withDestinationURL: URL(fileURLWithPath: "a.txt"))
+    try fm.createDirectory(at: dir.appendingPathComponent("vazia"), withIntermediateDirectories: true)
+    _ = try git(["init", "-q"], in: dir); _ = try git(["add", "-A"], in: dir)
+    #expect(try GitTree.sha(of: dir) == (try git(["write-tree"], in: dir)))
+    #expect(try GitTree.sha(of: dir.appendingPathComponent("vazia")) == nil)
+    #expect(throws: GitTree.HashError.self) { try GitTree.sha(of: dir, maxBytes: 3) }  // acima do limite: erro, nunca hash parcial
+}
+
+@Test func copyDetectionVerifiedFlagInheritedOriginAndThemeByKind() async throws {
+    let dir = tmp(), depot = dir.appendingPathComponent("agents/skills"), claude = dir.appendingPathComponent("claude/skills")
+    try skillDir(depot, "x"); try skillDir(depot, "y")
+    try FileManager.default.createDirectory(at: claude, withIntermediateDirectories: true)
+    try FileManager.default.copyItem(at: depot.appendingPathComponent("x"), to: claude.appendingPathComponent("x"))   // copia identica
+    try FileManager.default.copyItem(at: depot.appendingPathComponent("y"), to: claude.appendingPathComponent("y"))
+    try Data("alterado".utf8).write(to: claude.appendingPathComponent("y/extra.txt"))                                 // copia divergente
+    let roots = [Root(tool: "agents", url: depot, required: true), Root(tool: "claude", url: claude)]
+    let r = SkillScanner.inspect(roots)
+    func mode(_ tool: String, _ d: String) -> String? { r.exposures.first { $0.tool == tool && $0.skillDir == d }?.mode }
+    #expect(mode("agents", "x") == "real" && mode("claude", "x") == "copy" && mode("claude", "y") == "real")
+    // verified: hash do lock == tree SHA local do deposito
+    let xHash = try #require(try GitTree.sha(of: depot.appendingPathComponent("x")))
+    let db = try Database(path: ":memory:")
+    try await db.ingest(r.infos, origins: ["x": "o/x", "y": "o/y"], hashes: ["x": xHash, "y": "hashDiferente"], exposures: r.exposures)
+    let rows = try await db.skills()
+    #expect(rows.first { $0["name"]?.string == "x" && $0["tool"]?.string == "agents" }?["verified"]?.int == 1)
+    #expect(rows.first { $0["name"]?.string == "y" && $0["tool"]?.string == "agents" }?["verified"]?.int == 0)          // divergiu: "nao verificado", nunca "ruim"
+    #expect(rows.first { $0["name"]?.string == "y" && $0["tool"]?.string == "agents" }?["health"]?.string == "ok")
+    #expect(try await db.exposures(of: "x").contains { $0["mode"]?.string == "copy" && $0["content_hash"]?.string == xHash && $0["scanned_at"] != .null })
+    // origem herdada: copia pura fora do deposito quando o deposito perdeu a skill
+    let db2 = try Database(path: ":memory:")
+    try await db2.ingest(SkillScanner.scan([Root(tool: "claude", url: claude)]), origins: ["x": "o/x"])
+    #expect(try await db2.skills().first { $0["name"]?.string == "x" }?["origin_inherited"]?.int == 1)
+    // tema por (pasta, tipo): plugin homonimo nao herda o tema da skill pura
+    let plug = dir.appendingPathComponent("plug/skills"); try skillDir(plug, "x")
+    let db3 = try Database(path: ":memory:")
+    try await db3.setTheme("x", kind: .pure, "dracula")
+    try await db3.ingest(SkillScanner.scan([Root(tool: "agents", url: depot), Root(tool: "claude-plugin", url: plug, kind: .plugin)]), origins: [:])
+    let t = try await db3.skills()
+    #expect(t.first { $0["tool"]?.string == "agents" && $0["name"]?.string == "x" }?["theme"]?.string == "dracula")
+    #expect(t.first { $0["tool"]?.string == "claude-plugin" }?["theme"] == .null)
 }
 
 @Test func missingRequiredDepotAbortsScanInsteadOfPartialInventory() throws {
@@ -309,7 +368,7 @@ private func skillDir(_ root: URL, _ n: String) throws {
     try Data("---\nname: x\ndescription: d\n---\n".utf8).write(to: depot.appendingPathComponent("SKILL.md"))
     let db = try Database(path: ":memory:")
     try await db.ingest(SkillScanner.scan([Root(tool: "agents", url: depot.deletingLastPathComponent())]), origins: [:], themes: ["x": "dracula"])
-    await #expect(throws: (any Error).self) { try await db.ingest([], origins: [:]) } // deposito sumiu: recusa
+    await #expect(throws: ScanRefused.empty) { try await db.ingest([], origins: [:]) } // deposito sumiu: recusa, tipada para a UI
     #expect(try await db.skills().count == 1)
     try await db.ingest(SkillScanner.scan([Root(tool: "agents", url: depot.deletingLastPathComponent())]), origins: [:])
     #expect(try await db.skills().first?["theme"]?.string == "dracula")                // tema por pasta sobrevive

@@ -36,10 +36,10 @@ public extension Database {
         let now = isoStamp()
         let existing = Int(try query("SELECT COUNT(*) AS n FROM skill").first?["n"]?.int ?? 0)
         if infos.isEmpty, existing > 0 {
-            throw DBError.sql("scan vazio recusado: inventario existente nao e substituido por nada")
+            throw ScanRefused.empty
         }
         if !allowShrink, existing >= 10, infos.count * 2 < existing {
-            throw DBError.sql("scan recusado: inventario cairia de \(existing) para \(infos.count) (>50%); confirme para aceitar")
+            throw ScanRefused.shrink(from: existing, to: infos.count)
         }
         var origins = suppliedOrigins, hashes = suppliedHashes
         if let lock {
@@ -51,8 +51,8 @@ public extension Database {
         // harnesses herdam a origem por nome de pasta. Skills de plugin homonimas nunca herdam.
         let canonicalNames = Set(infos.filter { $0.tool == "agents" }.map(\.dirName))
         try transaction {
-            for (dir, t) in themes {
-                try exec("INSERT INTO skill_theme(dir_name,theme) VALUES(?,?) ON CONFLICT(dir_name) DO UPDATE SET theme=excluded.theme",
+            for (dir, t) in themes {   // `themes` (por pasta) vale para skills PURAS; plugin homonimo tem tema proprio
+                try exec("INSERT INTO skill_theme(dir_name,kind,theme) VALUES(?,'pure',?) ON CONFLICT(dir_name,kind) DO UPDATE SET theme=excluded.theme",
                          [.text(dir), .text(t)])
             }
             try exec("DELETE FROM skill")  // cascade limpa issue
@@ -62,15 +62,21 @@ public extension Database {
                 if health == "bad" { bad += 1 }
                 if i.realPath == nil { broken += 1 } else { tokens += Budget.tokens(name: i.name, description: i.description) }
                 let canonical = i.tool == "agents" || (i.kind == .pure && !canonicalNames.contains(i.dirName))
+                // folder_hash = tree SHA do GIT do lock: so do deposito canonico (uma copia homonima pode ter outro conteudo).
+                let lockHash = i.tool == "agents" ? hashes[i.dirName] : nil
+                let origin = canonical ? origins[i.dirName] : nil
+                let inherited = origin != nil && i.tool != "agents"          // origem por nome de pasta: restaurar exige confirmacao
+                let verified = lockHash != nil && i.localHash == lockHash    // conteudo local reproduz a tree upstream do lock
                 try exec("""
-                    INSERT INTO skill(name,path,real_path,tool,origin,kind,theme,description,desc_chars,body_chars,folder_hash,health,scanned_at)
-                    VALUES(?,?,?,?,?,?,(SELECT theme FROM skill_theme WHERE dir_name=?),?,?,?,?,?,?)
+                    INSERT INTO skill(name,path,real_path,tool,origin,kind,theme,description,desc_chars,body_chars,folder_hash,health,scanned_at,
+                                      local_hash,origin_inherited,verified)
+                    VALUES(?,?,?,?,?,?,(SELECT theme FROM skill_theme WHERE dir_name=? AND kind=?),?,?,?,?,?,?,?,?,?)
                     """, [.text(i.name), .text(i.path), i.realPath.map { .text($0) } ?? .null, .text(i.tool),
-                          (canonical ? origins[i.dirName] : nil).map { .text($0) } ?? .null, .text(i.kind.rawValue),
-                          .text(i.dirName), .text(i.description),
+                          origin.map { .text($0) } ?? .null, .text(i.kind.rawValue),
+                          .text(i.dirName), .text(i.kind.rawValue), .text(i.description),
                           .int(Int64(i.description.count)), .int(Int64(i.bodyChars)),
-                          // folder_hash = tree SHA do GIT do lock: so do deposito canonico (uma copia homonima pode ter outro conteudo)
-                          (i.tool == "agents" ? hashes[i.dirName] : nil).map { .text($0) } ?? .null, .text(health), .text(now)])
+                          lockHash.map { .text($0) } ?? .null, .text(health), .text(now),
+                          i.localHash.map { .text($0) } ?? .null, .int(inherited ? 1 : 0), .int(verified ? 1 : 0)])
                 for iss in i.issues {
                     try exec("INSERT INTO issue(skill_id,code,severity,detail) VALUES((SELECT id FROM skill WHERE path=?),?,?,?)",
                               [.text(i.path), .text(iss.code), .text(iss.severity.rawValue), .text(iss.detail)])
@@ -81,9 +87,9 @@ public extension Database {
             if let exposures {  // nil = nao re-escaneou exposicoes: mantem as existentes
                 try exec("DELETE FROM exposure")
                 for e in exposures {
-                    try exec("INSERT OR REPLACE INTO exposure(path,skill_dir,tool,scope,project_root,mode,real_path) VALUES(?,?,?,?,?,?,?)",
+                    try exec("INSERT OR REPLACE INTO exposure(path,skill_dir,tool,scope,project_root,mode,real_path,content_hash,scanned_at) VALUES(?,?,?,?,?,?,?,?,?)",
                              [.text(e.path), .text(e.skillDir), .text(e.tool), .text(e.scope), e.projectRoot.map { .text($0) } ?? .null,
-                              .text(e.mode), e.realPath.map { .text($0) } ?? .null])
+                              .text(e.mode), e.realPath.map { .text($0) } ?? .null, e.contentHash.map { .text($0) } ?? .null, .text(now)])
                 }
             }
             if let lock {
@@ -169,10 +175,11 @@ public extension Database {
         try set("lock_count", String(count))
     }
 
-    func setTheme(_ dirName: String, _ theme: String?) throws {
-        guard let theme else { return try exec("DELETE FROM skill_theme WHERE dir_name=?", [.text(dirName)]) }
-        try exec("INSERT INTO skill_theme(dir_name,theme) VALUES(?,?) ON CONFLICT(dir_name) DO UPDATE SET theme=excluded.theme",
-                 [.text(dirName), .text(theme)])
+    /// Tema por (pasta, tipo): a skill do deposito e o plugin homonimo tem temas independentes.
+    func setTheme(_ dirName: String, kind: SkillKind = .pure, _ theme: String?) throws {
+        guard let theme else { return try exec("DELETE FROM skill_theme WHERE dir_name=? AND kind=?", [.text(dirName), .text(kind.rawValue)]) }
+        try exec("INSERT INTO skill_theme(dir_name,kind,theme) VALUES(?,?,?) ON CONFLICT(dir_name,kind) DO UPDATE SET theme=excluded.theme",
+                 [.text(dirName), .text(kind.rawValue), .text(theme)])
     }
 
     // MARK: Compatibilidade por ferramenta (skill que so funciona em algumas: ex. .clawness = so claude)
