@@ -69,6 +69,20 @@ Rejeitado/adiado: NFC×NFD nos nomes (sem caso real); cache de hash por mtime (o
 - O CLI **pula** skills com YAML inválido (`description` com `: ` sem aspas): achado real em `~/.config/devin/skills/w11arm-vm-access`. O app agora marca `YAML_INVALID`.
 - `skillctl plan`: dos links quebrados, **0 podem ser reapontados** e 57 não têm destino no depósito: `orchestration×52`, `visual-regression-testing×2`, `qt-qml-patterns×2`, `plugin-creator×1`. Não existe cópia de `orchestration` na máquina ⇒ restauração impossível; a ação é **remover os links** (coleção "ecc" que o usuário removeu), com plano, confirmação e desfazer.
 
+## PENDENTE da revisão pi (glm-5.3 max, 2026-10-12) — aplicar na próxima sessão, nesta ordem
+Nenhuma CRÍTICA. Verificar cada item no código antes de aplicar.
+1. **ALTA** `probeVersion` (`SkillsCLI.swift`): `readDataToEndOfFile` bloqueia se um neto segura o stdout; reescrever sobre `ProcessRunner.run(timeout: 15)` e chamar `discover` dentro do `Task.detached` (senão congela a UI).
+2. **ALTA** `Restore.apply`: rodar `inspectSource` no **staging** (depois do `copyItem`, antes do `moveItem`), não só na origem (TOCTOU com `allowUnverified`).
+3. **ALTA** `Database.restoreCandidates`: casar também por `local_hash == hash do lock` (cópia renomeada, ex.: `~/.codex/bar` = skill perdida `foo`); destino continua `depot/<nome do lock>`; mover o SELECT para fora do loop.
+4. MÉDIA Frontmatter: `description: "texto" # nota` é YAML válido e hoje vira `YAML_INVALID` (falso positivo) — tratar aspas fechadas antes de ` #`.
+5. MÉDIA `GuardedRun`: encolhimento parcial de lock pequeno passa (update deixa 1 de 3); pós-check com `previousCount: n` só vale como suspeito se `count < allowedMin`.
+6. MÉDIA apagar `skills.db` perde `lock_evidence`, baseline, `approved_root`, `skill_compat`: exportar a evidência como manifesto JSON no `Backup` (ciclo C) e/ou alertar quando há exposições e `skill_compat`/aprovações estão vazios.
+7. MÉDIA política de dot-dirs: scanner inventaria `.clawness`, mas `Restore.safeName` a rejeita e `planExpose` recusa com motivo errado; aceitar ponto inicial exceto prefixos de staging (`.restore-`, `.sm-`, `.tmp-`).
+8. BAIXA: aspas escapadas/dobradas no YAML; `choose` ignora binário confiável sem versão; sobra `.sm-restore-*` após crash (limpar no início de `apply`).
+UI: estender `Pending` (preso ao valor visto) para `allowDownloading`, `trustProjectLocal`, `allowUnverified` e aprovação do plano de links; sempre `recordLinkResult` + mostrar `Result.refused`; desfazer via `undoableLinkSteps`/`markLinkSteps`; tela de log.
+Testes que faltam: neto segurando o pipe no probe; `# comentário` no frontmatter; restauração por cópia renomeada; `GuardedRun` com lock `.unreadable`; desfazer parcial.
+Pi: `opencode-go/glm-5.3` bate em limite de uso (429); use `nvidia/z-ai/glm-5.3` em **primeiro plano** (~10 min).
+
 ## Como reverificar (read-only)
 - `swift run skillctl plan` (simulação do reparo de links; nada é aplicado).
 - `swift run skillctl doctor [--baseline N]` (mesmo código do app, não escreve nada; sai 1 se o lock não estiver `.ok`).
