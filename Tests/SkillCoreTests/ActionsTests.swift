@@ -3,6 +3,11 @@ import Testing
 @testable import SkillCore
 
 /// O caso ".clawness so Claude": skill restrita vista por outra ferramenta -> plano de remover o link, aprovacao, aplicar, desfazer.
+@Test func uniqueByPathKeepsOneExposurePerLink() {
+    func e(_ p: String, _ t: String) -> Exposure { Exposure(path: p, skillDir: "x", tool: t, scope: "global", projectRoot: nil, mode: "symlink", realPath: nil) }
+    #expect(Database.uniqueByPath([e("/a/x", "t1"), e("/a/x", "t2"), e("/b/x", "t1")]).map(\.path) == ["/a/x", "/b/x"])
+}
+
 @Test func misplacedLinkIsPlannedAppliedAndUndoneWithoutTouchingTheDepot() async throws {
     let fm = FileManager.default
     let home = fm.temporaryDirectory.appendingPathComponent("sm-act-\(UUID().uuidString)")

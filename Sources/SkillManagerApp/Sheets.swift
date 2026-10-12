@@ -12,6 +12,7 @@ extension LinkRefusal.Why {
         case .readsDepotDirectly: "a ferramenta lê o depósito direto: não existe link dela para remover"
         case .exists: "já existe algo nesse caminho"
         case .changedSincePlan: "o disco mudou desde o plano; reabra a ação"
+        case .sharedWithAllowedTool: "uma ferramenta permitida usa este mesmo link: removê-lo tiraria a skill dela também"
         }
     }
 }

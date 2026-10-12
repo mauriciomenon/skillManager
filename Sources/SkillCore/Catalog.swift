@@ -14,7 +14,7 @@ public struct CatalogItem: Identifiable, Hashable, Sendable {
     public let origin: String?           // owner/repo do lock
     public let originInherited: Bool     // veio do nome da pasta, nao do deposito canonico
     public let verified: Bool            // conteudo local == hash do lock
-    public let theme: String?
+    public internal(set) var theme: String?
     public let description: String
     public internal(set) var health: Health
     public internal(set) var tools: [String]           // ferramentas/raizes onde aparece (inclui "agents" = deposito)
@@ -91,6 +91,11 @@ public extension Database {
             FROM skill GROUP BY key, kind ORDER BY name COLLATE NOCASE
             """)
         let lockOrigins = try knownProvenance().origins
+        // Tema vem de `skill_theme` (a fonte), nao da coluna copiada no scan: mudar o tema de varias skills reflete na hora, sem rescan.
+        var themes: [String: String] = [:]
+        for t in try query("SELECT dir_name, kind, theme FROM skill_theme") {
+            if let d = t["dir_name"]?.string, let k = t["kind"]?.string, let th = t["theme"]?.string { themes["\(k)/\(d)"] = th }
+        }
         let built: [CatalogItem] = rows.compactMap { r in
             guard let key = r["key"]?.string, let name = r["name"]?.string else { return nil }
             let kind = SkillKind(rawValue: r["kind"]?.string ?? "pure") ?? .pure
@@ -105,6 +110,7 @@ public extension Database {
                                copies: max(Int(r["copies"]?.int ?? 1), expPaths["\(kind.rawValue)|\(key)"]?.count ?? 0), broken: r["broken"]?.int == 1,
                                restrictedTo: compat["\(kind.rawValue)/\(dir)"])
             item.dir = dir
+            item.theme = themes["\(kind.rawValue)/\(dir)"]
             return item
         }
         // Skill PERDIDA = um item so, nao um por ferramenta: o mesmo nome com links quebrados em 56 ferramentas e UMA skill sumida

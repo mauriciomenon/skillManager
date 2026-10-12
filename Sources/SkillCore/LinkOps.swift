@@ -29,6 +29,7 @@ public struct LinkRefusal: Equatable, Sendable {
         case readsDepotDirectly   // a ferramenta le o deposito diretamente: nao ha link para remover (so mover a skill do deposito)
         case exists               // ja existe algo no caminho
         case changedSincePlan     // o disco mudou entre planejar e aplicar
+        case sharedWithAllowedTool // o mesmo link e usado por uma ferramenta PERMITIDA: remover tiraria a skill dela tambem
     }
     public let path: String
     public let why: Why

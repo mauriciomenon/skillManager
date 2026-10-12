@@ -14,16 +14,29 @@ public extension Database {
     /// Raizes onde o app tem permissao de mexer em links: catalogo + plugins + o que o usuario aprovou. Nunca varre o HOME.
     func allowedRoots(lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> [Root] { StandardRoots.all(home: home, lock: lock, approved: try approvedRoots()) }
 
-    /// Exposicoes de UM item (mesma pasta e mesmo tipo).
+    /// Exposicoes de UM item (mesma pasta e mesmo tipo), UMA por caminho: ferramentas que compartilham a mesma pasta geram varias
+    /// exposicoes para o MESMO link, e planejar o mesmo `unlink` duas vezes faria o segundo passo ser recusado por "mudou".
     func exposures(of item: CatalogItem) throws -> [Exposure] {
-        try exposures(of: item.dir).compactMap(Self.exposure).filter { $0.kind == item.kind }
+        Self.uniqueByPath(try exposures(of: item.dir).compactMap(Self.exposure).filter { $0.kind == item.kind })
+    }
+
+    static func uniqueByPath(_ e: [Exposure]) -> [Exposure] {
+        var seen = Set<String>()
+        return e.filter { seen.insert($0.path).inserted }
     }
 
     /// Remover os links das ferramentas que a enxergam fora da regra "so estas ferramentas". Ferramenta que le o deposito direto
     /// volta como `readsDepotDirectly` (nao existe link dela: a unica saida e tirar a skill do deposito).
     func planRemoveMisplaced(_ item: CatalogItem, lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> LinkPlan {
         let bad = Set(item.misplacedTools)
-        return LinkOps.planRemove(try exposures(of: item).filter { bad.contains($0.tool) }, depot: lock.skillsDir, allowed: try allowedRoots(lock: lock, home: home))
+        let all = try exposures(of: item.dir).compactMap(Self.exposure).filter { $0.kind == item.kind }
+        // Um link e UM caminho, mesmo que varias ferramentas o leiam: se uma ferramenta PERMITIDA usa o mesmo caminho, remover tiraria
+        // a skill dela tambem. Esse caso nao e removivel por aqui (`sharedWithAllowedTool`).
+        let allowedPaths = Set(all.filter { !bad.contains($0.tool) && $0.tool != "agents" }.map(\.path))   // "agents" = armazenamento, nao harness
+        let misplaced = all.filter { bad.contains($0.tool) }
+        var plan = LinkOps.planRemove(Self.uniqueByPath(misplaced.filter { !allowedPaths.contains($0.path) }), depot: lock.skillsDir, allowed: try allowedRoots(lock: lock, home: home))
+        for e in Self.uniqueByPath(misplaced.filter { allowedPaths.contains($0.path) }) { plan.refused.append(.init(path: e.path, why: .sharedWithAllowedTool)) }
+        return plan
     }
 
     /// Link quebrado -> reapontar para a pasta de mesmo nome no deposito (so se ela existe).
