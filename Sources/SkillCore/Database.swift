@@ -1,0 +1,140 @@
+import Foundation
+import SQLite3
+
+/// Unica fonte de verdade do app. Um actor = uma conexao serializada, fora da main thread.
+/// Sem caches paralelos: a UI le daqui (paginado) e o SQLite cuida do buffer (WAL + page cache).
+public actor Database {
+    public enum DBError: Error { case open(String), sql(String) }
+    public enum Value: Sendable { case int(Int64), text(String), null }
+    public typealias Row = [String: Value]
+
+    // nonisolated(unsafe): so o actor usa a conexao; o deinit (unico acesso externo) roda sem concorrencia.
+    nonisolated(unsafe) private var db: OpaquePointer?
+
+    /// `path == ":memory:"` para testes.
+    public init(path: String) throws {
+        if path != ":memory:" {
+            try FileManager.default.createDirectory(
+                at: URL(fileURLWithPath: path).deletingLastPathComponent(), withIntermediateDirectories: true)
+        }
+        guard sqlite3_open(path, &db) == SQLITE_OK else { throw DBError.open(String(cString: sqlite3_errmsg(db))) }
+        try Self.run(db, "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL;")
+        try Self.migrate(db)
+    }
+
+    deinit { sqlite3_close(db) }
+
+    // MARK: API
+
+    public func exec(_ sql: String, _ args: [Value] = []) throws {
+        _ = try query(sql, args)
+    }
+
+    @discardableResult
+    public func query(_ sql: String, _ args: [Value] = []) throws -> [Row] {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw DBError.sql(msg) }
+        defer { sqlite3_finalize(stmt) }
+        for (i, a) in args.enumerated() {
+            let n = Int32(i + 1)
+            switch a {
+            case .int(let v): sqlite3_bind_int64(stmt, n, v)
+            case .text(let v): sqlite3_bind_text(stmt, n, v, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+            case .null: sqlite3_bind_null(stmt, n)
+            }
+        }
+        var rows: [Row] = []
+        while true {
+            switch sqlite3_step(stmt) {
+            case SQLITE_ROW:
+                var r: Row = [:]
+                for c in 0..<sqlite3_column_count(stmt) {
+                    let name = String(cString: sqlite3_column_name(stmt, c))
+                    switch sqlite3_column_type(stmt, c) {
+                    case SQLITE_INTEGER: r[name] = .int(sqlite3_column_int64(stmt, c))
+                    case SQLITE_NULL: r[name] = .null
+                    default: r[name] = .text(String(cString: sqlite3_column_text(stmt, c)))
+                    }
+                }
+                rows.append(r)
+            case SQLITE_DONE: return rows
+            default: throw DBError.sql(msg)
+            }
+        }
+    }
+
+    /// Transacao: tudo ou nada (usado em scans e reconciliacoes).
+    public func transaction<T>(_ body: () throws -> T) throws -> T {
+        try Self.run(db, "BEGIN IMMEDIATE")
+        do { let v = try body(); try Self.run(db, "COMMIT"); return v }
+        catch { try? Self.run(db, "ROLLBACK"); throw error }
+    }
+
+    // MARK: Internals
+
+    private var msg: String { String(cString: sqlite3_errmsg(db)) }
+
+    private static func run(_ db: OpaquePointer?, _ sql: String) throws {
+        var err: UnsafeMutablePointer<CChar>?
+        guard sqlite3_exec(db, sql, nil, nil, &err) == SQLITE_OK else {
+            let m = err.map { String(cString: $0) } ?? "sqlite error"
+            sqlite3_free(err)
+            throw DBError.sql(m)
+        }
+    }
+
+    /// Migracoes por `user_version`. Para evoluir o schema: acrescente ao fim, nunca edite as antigas.
+    private static let migrations: [String] = [
+        """
+        CREATE TABLE skill (
+          id INTEGER PRIMARY KEY,
+          name TEXT NOT NULL,
+          path TEXT NOT NULL UNIQUE,         -- caminho como visto (pode ser symlink)
+          real_path TEXT,                    -- destino resolvido; NULL = symlink quebrado
+          tool TEXT NOT NULL,                -- claude, codex, agents(canonico), ...
+          origin TEXT,                       -- owner/repo do lock; NULL = local/sem origem
+          kind TEXT NOT NULL DEFAULT 'pure', -- pure | plugin
+          theme TEXT,                        -- tag/tema livre
+          description TEXT NOT NULL DEFAULT '',
+          desc_chars INTEGER NOT NULL DEFAULT 0,
+          body_chars INTEGER NOT NULL DEFAULT 0,
+          folder_hash TEXT,
+          health TEXT NOT NULL DEFAULT 'ok', -- ok | warn | bad
+          scanned_at TEXT NOT NULL
+        );
+        CREATE INDEX skill_name ON skill(name);
+        CREATE INDEX skill_origin ON skill(origin);
+        CREATE TABLE issue (
+          skill_id INTEGER NOT NULL REFERENCES skill(id) ON DELETE CASCADE,
+          code TEXT NOT NULL,                -- BROKEN_LINK, BAD_NAME, NAME_MISMATCH, LONG_DESC, LOCK_ORPHAN...
+          severity TEXT NOT NULL,            -- warn | bad
+          detail TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX issue_skill ON issue(skill_id);
+        CREATE TABLE setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE backup (
+          id INTEGER PRIMARY KEY, created_at TEXT NOT NULL, path TEXT NOT NULL, reason TEXT NOT NULL, bytes INTEGER NOT NULL
+        );
+        CREATE TABLE log (id INTEGER PRIMARY KEY, ts TEXT NOT NULL, level TEXT NOT NULL, msg TEXT NOT NULL);
+        CREATE TABLE stat_snapshot (  -- uma linha por scan: alimenta os graficos de evolucao
+          ts TEXT NOT NULL, total INTEGER NOT NULL, broken INTEGER NOT NULL, bad INTEGER NOT NULL, ctx_tokens INTEGER NOT NULL
+        );
+        """,
+    ]
+
+    private static func migrate(_ db: OpaquePointer?) throws {
+        var stmt: OpaquePointer?
+        sqlite3_prepare_v2(db, "PRAGMA user_version", -1, &stmt, nil)
+        sqlite3_step(stmt)
+        let current = Int(sqlite3_column_int(stmt, 0))
+        sqlite3_finalize(stmt)
+        for (i, sql) in migrations.enumerated() where i >= current {
+            try run(db, "BEGIN; \(sql); PRAGMA user_version=\(i + 1); COMMIT;")
+        }
+    }
+}
+
+public extension Database.Value {
+    var string: String? { if case .text(let s) = self { s } else { nil } }
+    var int: Int64? { if case .int(let i) = self { i } else { nil } }
+}
