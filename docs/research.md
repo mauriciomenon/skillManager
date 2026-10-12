@@ -50,7 +50,7 @@ XDG no caminho do lock · `try?` engolindo erro no ingest · duplicação claude
 
 ## Achados do Codex (revisão externa, verificados no código) — corrigidos no ciclo 3
 - **ALTA** `drift()` usava `try? … ?? []`: depósito ilegível virava "tudo órfão" e `repairOrphans` apagaria o lock inteiro (= o incidente). Agora propaga erro e `repairOrphans` recusa (`massLoss`) quando >50% das entradas estão órfãs: nesse caso o caminho é restaurar, nunca podar (o lock é o dado de recuperação).
-- **ALTA** scan com root ilegível substituía o inventário → `Scanner.unreadable` + app aborta o ingest e loga.
+- **ALTA** scan com root ilegível substituía o inventário → `SkillScanner.unreadable` + app aborta o ingest e loga.
 - **ALTA** lock suspeito virava `origins = [:]` (tudo "local") → app só ingere com `integrity() == .ok`; backup diário só de lock válido.
 - **ALTA** backup via `copyItem` copiava o symlink, não os bytes → agora grava `Data` do destino.
 - **MÉDIA** `keep=0` podava o backup recém-feito; nomes colidiam no mesmo segundo; snapshot parcial → `keep>=1`, sufixo UUID, staging `.tmp-*` + rename, `reason` sanitizado, prune nunca remove o snapshot corrente (bug achado pelo teste).
@@ -65,7 +65,7 @@ XDG no caminho do lock · `try?` engolindo erro no ingest · duplicação claude
 ## Revisão de arquitetura (Codex, 2ª rodada) — verificada
 - **Aplicado**: snapshot vazio/arquivo ausente agora falha; falha de backup no app vai para o log; `integrity()` trata `version>3` como não-ok (`newerVersion`); roadmap reordenado (A–E em `ROADMAP.md`).
 - **Política**: nunca podar entrada do lock só porque a pasta sumiu, mesmo <50% — poda só com aprovação explícita por entrada (a UI deve confirmar).
-- **Dedupe**: deduplicar *conteúdo* é certo; descartar a relação conteúdo×harness (hoje em `Scanner.scan`) impede auditoria/reparo → tabela `exposure` (ciclo B).
+- **Dedupe**: deduplicar *conteúdo* é certo; descartar a relação conteúdo×harness (hoje em `SkillScanner.scan`) impede auditoria/reparo → tabela `exposure` (ciclo B).
 - **NUNCA editar automaticamente**: config desconhecida/versão não suportada/formato inferido pela extensão; credenciais, `.env`, permissões, hooks, comandos executáveis; manifestos/caches de plugins/marketplaces; symlink cujo destino escape dos roots aprovados ou mude durante a operação; campos/comentários que o parser não preserve; links quebrados ou skills protegidas só por "parecerem obsoletos". Configs de projeto: só roots escolhidos explicitamente; não varrer o HOME inteiro nem executar ferramentas para descobrir config.
 - **Descoberta de harnesses**: usar o registro upstream (`vercel-labs/skills/src/agents.ts`: caminhos fora da heurística, roots compartilhados, XDG, overrides por env) como fonte de *caminhos*; ele NÃO prova o formato das configs (caminho de skills ≠ contrato de config).
 - **Lock upstream tem mais campos** (`ref`, `pluginName`…) que os documentados aqui; o instalador exclui arquivos, desreferencia links e tem transformações por agente.

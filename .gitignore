@@ -3,3 +3,4 @@
 .remember/
 *.xcodeproj
 .DS_Store
+.clawness/sessions.json

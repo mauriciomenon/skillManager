@@ -18,11 +18,11 @@ public actor Database {
                 at: URL(fileURLWithPath: path).deletingLastPathComponent(), withIntermediateDirectories: true)
         }
         guard sqlite3_open(path, &db) == SQLITE_OK else { throw DBError.open(String(cString: sqlite3_errmsg(db))) }
-        try Self.run(db, "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL;")
+        try Self.run(db, "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;")
         try Self.migrate(db)
     }
 
-    deinit { sqlite3_close(db) }
+    deinit { sqlite3_close_v2(db) }
 
     // MARK: API
 
@@ -39,7 +39,8 @@ public actor Database {
             let n = Int32(i + 1)
             switch a {
             case .int(let v): sqlite3_bind_int64(stmt, n, v)
-            case .text(let v): sqlite3_bind_text(stmt, n, v, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+            // Comprimento EXPLICITO: com -1 o SQLite pararia no primeiro NUL ("a\0x" viraria "a" e colidiria com outra chave).
+            case .text(let v): sqlite3_bind_text(stmt, n, v, Int32(v.utf8.count), unsafeBitCast(-1, to: sqlite3_destructor_type.self))
             case .null: sqlite3_bind_null(stmt, n)
             }
         }
@@ -53,7 +54,9 @@ public actor Database {
                     switch sqlite3_column_type(stmt, c) {
                     case SQLITE_INTEGER: r[name] = .int(sqlite3_column_int64(stmt, c))
                     case SQLITE_NULL: r[name] = .null
-                    default: r[name] = .text(String(cString: sqlite3_column_text(stmt, c)))
+                    default:
+                        let n = Int(sqlite3_column_bytes(stmt, c))
+                        r[name] = .text(sqlite3_column_text(stmt, c).map { String(decoding: UnsafeBufferPointer(start: $0, count: n), as: UTF8.self) } ?? "")
                     }
                 }
                 rows.append(r)
@@ -134,24 +137,30 @@ public actor Database {
           last_seen TEXT NOT NULL,             -- ultima leitura com lock integro que continha a entrada
           in_lock INTEGER NOT NULL DEFAULT 1   -- 0 = sumiu do lock depois (evidencia mantida)
         );
-        -- v2 tambem prepara o ciclo B: exposure = UMA linha por caminho onde uma skill aparece (conteudo x harness x escopo).
-        CREATE TABLE exposure (
-          path TEXT PRIMARY KEY,                 -- caminho como visto (link ou pasta)
-          skill_dir TEXT NOT NULL,               -- nome da pasta da skill
-          tool TEXT NOT NULL,                    -- harness (claude, codex, ...)
-          scope TEXT NOT NULL DEFAULT 'global',  -- global | project
-          project_root TEXT,                     -- so para scope=project
-          mode TEXT NOT NULL,                    -- symlink | real  (copia identica = detectada no ciclo B por hash)
-          real_path TEXT                         -- NULL = symlink quebrado
-        );
-        CREATE INDEX exposure_skill ON exposure(skill_dir);
-        -- Politica do usuario: skill que so funciona em algumas ferramentas (ex.: .clawness = so claude). Ausente = todas.
-        CREATE TABLE skill_compat (skill_name TEXT PRIMARY KEY, tools TEXT NOT NULL); -- csv: "claude,codex"
         CREATE TABLE recovery_history (
           id INTEGER PRIMARY KEY, ts TEXT NOT NULL, kind TEXT NOT NULL,   -- restore | link-repair | lock-repair | lock-rebuild
           skill TEXT NOT NULL, source_path TEXT, dest_path TEXT, evidence TEXT, backup TEXT,
           before_state TEXT, after_state TEXT, result TEXT NOT NULL, error TEXT
         );
+        """,
+        // v3 (ciclo B): exposure = UMA linha por caminho onde uma skill aparece (conteudo x harness x escopo).
+        """
+        CREATE TABLE exposure (
+          path TEXT PRIMARY KEY,                 -- caminho como visto (link ou pasta)
+          skill_dir TEXT NOT NULL,               -- nome da pasta da skill (identidade estavel)
+          tool TEXT NOT NULL,                    -- harness (claude, codex, ...)
+          scope TEXT NOT NULL DEFAULT 'global',  -- global | project
+          project_root TEXT,                     -- so para scope=project
+          mode TEXT NOT NULL,                    -- symlink | real  (copia identica = detectada por hash num ciclo futuro)
+          real_path TEXT,                        -- NULL = symlink quebrado
+          content_hash TEXT                      -- hash local do conteudo (preenchido quando houver deteccao de copia identica)
+        );
+        CREATE INDEX exposure_skill ON exposure(skill_dir);
+        -- Politica do usuario: skill que so funciona em algumas ferramentas (ex.: .clawness = so claude). Ausente = todas.
+        -- Chaveada pelo NOME DA PASTA (skill_dir), nao pelo name do frontmatter.
+        CREATE TABLE skill_compat (skill_name TEXT PRIMARY KEY, tools TEXT NOT NULL); -- csv: "claude,codex"
+        -- Tema por pasta, FORA do DELETE do re-scan: sobrevive a scan vazio, troca de root vencedor e reinstalacao.
+        CREATE TABLE skill_theme (dir_name TEXT PRIMARY KEY, theme TEXT NOT NULL);
         """,
     ]
 
@@ -162,7 +171,8 @@ public actor Database {
         let current = Int(sqlite3_column_int(stmt, 0))
         sqlite3_finalize(stmt)
         for (i, sql) in migrations.enumerated() where i >= current {
-            try run(db, "BEGIN; \(sql); PRAGMA user_version=\(i + 1); COMMIT;")
+            do { try run(db, "BEGIN; \(sql); PRAGMA user_version=\(i + 1); COMMIT;") }
+            catch { try? run(db, "ROLLBACK"); throw error } // migracao pela metade nunca fica aberta; o erro original e o que sobe
         }
     }
 }

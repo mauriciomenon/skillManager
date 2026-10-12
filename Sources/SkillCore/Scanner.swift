@@ -7,7 +7,7 @@ public struct Issue: Equatable, Sendable {
     public let code: String, severity: Severity, detail: String
 }
 
-/// Resultado bruto de uma pasta de skill; o `Scanner` grava no SQLite.
+/// Resultado bruto de uma pasta de skill; o `SkillScanner` grava no SQLite.
 public struct SkillInfo: Sendable {
     public var name: String            // nome do frontmatter (ou da pasta se ausente)
     public var dirName: String
@@ -22,11 +22,13 @@ public struct SkillInfo: Sendable {
 
 /// Um local onde skills moram. `tool` = rotulo exibido ("claude", "codex", "agents").
 /// `scope`: "global" (~/.<tool>/skills) ou "project" (<projeto>/.<tool>/skills, com `projectRoot`).
+/// `required`: root cuja AUSENCIA e erro (ex.: o deposito canonico `~/.agents/skills`). Sem ele, um deposito renomeado/desmontado
+/// pareceria "harness nao instalado" e o scan parcial substituiria o catalogo (o incidente em miniatura).
 public struct Root: Sendable { public let tool: String; public let url: URL; public let kind: SkillKind?
-    public let scope: String; public let projectRoot: String?
+    public let scope: String; public let projectRoot: String?; public let required: Bool
     /// `kind` forca plugin/pura; nil = inferir pelo caminho.
-    public init(tool: String, url: URL, kind: SkillKind? = nil, scope: String = "global", projectRoot: String? = nil) {
-        self.tool = tool; self.url = url; self.kind = kind; self.scope = scope; self.projectRoot = projectRoot } }
+    public init(tool: String, url: URL, kind: SkillKind? = nil, scope: String = "global", projectRoot: String? = nil, required: Bool = false) {
+        self.tool = tool; self.url = url; self.kind = kind; self.scope = scope; self.projectRoot = projectRoot; self.required = required } }
 
 /// Uma aparicao de skill em um caminho: o dedupe de `scan` mantem 1 conteudo, mas CADA exposicao (harness x escopo x link)
 /// e registrada aqui para auditoria e reparo. Padrao desejado: global + symlink; projeto pode ser copia real ("real").
@@ -36,7 +38,7 @@ public struct Exposure: Sendable, Equatable {
     public let realPath: String?   // nil = symlink quebrado
 }
 
-public enum Scanner {
+public enum SkillScanner {
     /// Varre os roots (rodar fora da main thread). Nao toca em nada: somente leitura.
     /// Deduplica por caminho real: `~/.claude/skills -> ~/.agents/skills` conta UMA vez (o primeiro root vence).
     public static func scan(_ roots: [Root], lint: Lint = Lint()) -> [SkillInfo] {
@@ -62,6 +64,9 @@ public enum Scanner {
                     info.description = fm.fields["description"] ?? ""
                     info.bodyChars = fm.body.count
                     info.issues += lint.check(name: info.name, dirName: dir, description: info.description)
+                } else if fm.fileExists(atPath: real.appendingPathComponent("SKILL.md").path) {
+                    // Existe mas nao leu (permissao/IO transitorio): NAO e "sem SKILL.md" (nao gravar health=bad por engano).
+                    info.issues.append(Issue(code: "SKILL_MD_UNREADABLE", severity: .warn, detail: "SKILL.md existe e nao pode ser lido"))
                 } else {
                     info.issues.append(Issue(code: "NO_SKILL_MD", severity: .bad, detail: "sem SKILL.md"))
                 }
@@ -69,6 +74,16 @@ public enum Scanner {
             }
         }
         return out
+    }
+
+    /// Resultado de UMA passada: inventario + exposicoes + roots ilegiveis. Se houver ilegiveis, `infos`/`exposures` vem
+    /// VAZIOS: scan parcial nunca e aceito por engano por um chamador futuro (o app aborta o ingest).
+    public struct Result: Sendable { public let infos: [SkillInfo]; public let exposures: [Exposure]; public let unreadable: [Root] }
+
+    public static func inspect(_ roots: [Root], lint: Lint = Lint()) -> Result {
+        let bad = unreadable(roots)
+        guard bad.isEmpty else { return Result(infos: [], exposures: [], unreadable: bad) }
+        return Result(infos: scan(roots, lint: lint), exposures: exposures(roots), unreadable: [])
     }
 
     /// TODAS as exposicoes (sem dedupe), inclusive links quebrados e skills de escopo de projeto. Somente leitura.
@@ -93,7 +108,10 @@ public enum Scanner {
     /// O chamador deve recusar substituir o inventario quando esta lista nao for vazia.
     public static func unreadable(_ roots: [Root]) -> [Root] {
         let fm = FileManager.default
-        return roots.filter { fm.fileExists(atPath: $0.url.path) && (try? fm.contentsOfDirectory(atPath: $0.url.path)) == nil }
+        return roots.filter {
+            guard fm.fileExists(atPath: $0.url.path) else { return $0.required }
+            return (try? fm.contentsOfDirectory(atPath: $0.url.path)) == nil
+        }
     }
 
     /// Acha pastas `skills/` de plugins (ex.: ~/.claude/plugins/cache/<mkt>/<plugin>/<ver>/skills). Profundidade limitada;
@@ -130,7 +148,9 @@ public enum Scanner {
 /// Parser minimo de frontmatter YAML (`key: value`, `>`/`|` multilinha, aspas). Suficiente para SKILL.md.
 public enum Frontmatter {
     public static func parse(_ text: String) -> (fields: [String: String], body: String) {
-        let lines = text.components(separatedBy: "\n")
+        // BOM e CRLF (arquivos de Windows) nao podem esconder o frontmatter: ".whitespaces" nao inclui "\r".
+        let text = text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
+        let lines = text.components(separatedBy: "\n").map { $0.hasSuffix("\r") ? String($0.dropLast()) : $0 }
         guard lines.first?.trimmingCharacters(in: .whitespaces) == "---",
               let end = lines.dropFirst().firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "---" })
         else { return ([:], text) }

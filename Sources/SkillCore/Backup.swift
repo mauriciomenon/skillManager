@@ -31,12 +31,14 @@ public struct Backup: Sendable {
             // Arquivo pedido e ausente = falha explicita; snapshot "vazio" parece backup mas nao recupera nada.
             if let missing = files.first(where: { !fm.fileExists(atPath: $0.path) }) { throw BackupError.missing(missing.path) }
             if files.isEmpty { throw BackupError.missing("(nenhum arquivo)") }
-            for f in files {
-                let rel = f.path.hasPrefix(home) ? String(f.path.dropFirst(home.count + 1)) : f.lastPathComponent
+            for (i, f) in files.enumerated() {
+                // Caminho de restore: relativo ao HOME (com separador!); fora dele, "_outside/<i>-<nome>" (basenames iguais nao colidem).
+                let rel = f.path.hasPrefix(home + "/") ? String(f.path.dropFirst(home.count + 1)) : "_outside/\(i)-\(f.lastPathComponent)"
                 let dest = tmp.appendingPathComponent(rel)
                 try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-                if (try? f.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true { try fm.copyItem(at: f, to: dest) }
-                else { try Data(contentsOf: f).write(to: dest) }
+                let src = f.resolvingSymlinksInPath() // symlink -> BYTES do destino (arquivo ou diretorio), nunca o link
+                if (try? src.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true { try fm.copyItem(at: src, to: dest) }
+                else { try Data(contentsOf: src).write(to: dest) }
             }
             try fm.createDirectory(at: root, withIntermediateDirectories: true)
             try fm.moveItem(at: tmp, to: final)
@@ -55,11 +57,16 @@ public struct Backup: Sendable {
     /// (outro processo, ex.: `npx skills`); escrita atomica depois.
     /// ponytail: ainda ha janela minima entre a checagem e o rename; fechar com flock se virar problema real.
     public func safeEdit(_ file: URL, reason: String = "edit", _ transform: (Data) throws -> Data) throws {
-        let old = try Data(contentsOf: file)
+        // Escreve no ALVO resolvido: gravar atomico sobre um symlink (dotfiles/stow) o substituiria por arquivo regular.
+        let target = file.resolvingSymlinksInPath()
+        let old = try Data(contentsOf: target)
         try snapshot([file], reason: reason)
         let new = try transform(old)
-        guard try Data(contentsOf: file) == old else { throw BackupError.changedDuringEdit(file.path) }
-        try new.write(to: file, options: .atomic)
+        guard try Data(contentsOf: target) == old else { throw BackupError.changedDuringEdit(file.path) }
+        let mode = (try? FileManager.default.attributesOfItem(atPath: target.path)[.posixPermissions]) as? NSNumber
+        try new.write(to: target, options: .atomic)
+        // write(.atomic) recria o arquivo com permissoes padrao: devolve o modo original (ex.: lock 0600).
+        if let mode { try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: target.path) }
     }
 
     public func list() throws -> [(url: URL, date: Date)] {

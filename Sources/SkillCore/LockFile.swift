@@ -2,9 +2,16 @@ import Foundation
 
 /// Le/escreve o `~/.agents/.skill-lock.json` do `npx skills` SEM perder campos desconhecidos
 /// (trabalha em JSON generico, nao em structs fechadas) e sempre com backup ISO antes.
+/// O lock e tratado como ENTRADA NAO CONFIAVEL: tamanho, tipo de arquivo, chaves e campos sao validados antes de
+/// virarem evidencia (o que o app persiste hoje e a base de restauracao amanha).
 public struct LockFile: Sendable {
     public let url: URL          // ~/.agents/.skill-lock.json
     public let skillsDir: URL    // ~/.agents/skills (diretorio canonico do npx skills)
+
+    /// Limite de leitura: lock legitimo tem poucos KB; acima disso e lixo/hostil (evita OOM no scan).
+    static let maxBytes = 32 * 1024 * 1024
+    static let maxEntryBytes = 64 * 1024
+    static let maxKeyLength = 128
 
     public init(url: URL, skillsDir: URL) { self.url = url; self.skillsDir = skillsDir }
 
@@ -20,74 +27,139 @@ public struct LockFile: Sendable {
     public enum Integrity: Equatable, Sendable {
         case ok(count: Int)
         case missing
-        case invalid            // JSON ilegivel ou sem "skills": o npx skills trataria como lock VAZIO
+        case invalid            // ilegivel/gigante/nao-regular, sem "skills", chave ou entrada invalida: o npx skills trataria como VAZIO
         case oldVersion(Int)    // version < 3: o npx skills zera
         case newerVersion(Int)  // version > 3: CLI mais novo que este app; tratar como nao-ok ate suportarmos
-        case shrunk(from: Int, to: Int) // perdeu >50% das entradas desde a ultima checagem
-    }
-
-    /// Guard anti-incidente: roda ANTES de qualquer `npx skills add/update/remove`. Se != .ok, nao rodar e restaurar backup.
-    public func integrity(previousCount: Int? = nil) -> Integrity {
-        guard FileManager.default.fileExists(atPath: url.path) else { return .missing }
-        guard let root = try? load(), let skills = root["skills"] as? [String: Any], let v = root["version"] as? Int else { return .invalid }
-        if v < 3 { return .oldVersion(v) }
-        if v > 3 { return .newerVersion(v) } // formato desconhecido: nao validamos entradas que nao entendemos
-        if let p = previousCount, p >= 4, skills.count * 2 < p { return .shrunk(from: p, to: skills.count) }
-        return .ok(count: skills.count)
-    }
-
-    public struct Drift: Equatable, Sendable {
-        /// No lock, mas sem pasta: o `npx skills` pensa que esta instalado/rastreado. Corrige = remover do lock.
-        public var orphanEntries: [String]
-        /// Pasta sem entrada no lock: skill nao gerenciada (so informativo; nao mexemos).
-        public var unmanaged: [String]
-    }
-
-    func load() throws -> [String: Any] {
-        try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any] ?? [:]
-    }
-
-    /// Foto do lock para o banco: entradas como JSON canonico (chaves ordenadas), preservando campos desconhecidos.
-    public struct Snapshot: Sendable { public let version: Int; public let entries: [String: String] }
-
-    public func snapshot() throws -> Snapshot {
-        let root = try load()
-        let skills = root["skills"] as? [String: Any] ?? [:]
-        let enc = try skills.mapValues { String(decoding: try JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]), as: UTF8.self) }
-        return Snapshot(version: root["version"] as? Int ?? 0, entries: enc)
-    }
-
-    public func entries() throws -> [String: [String: Any]] {
-        (try load()["skills"] as? [String: [String: Any]]) ?? [:]
+        case shrunk(from: Int, to: Int) // perdeu >50% das entradas desde a ultima baseline aceita
     }
 
     public enum LockError: Error, Equatable {
         /// Maioria das entradas sem pasta = deposito perdido/indisponivel (incidente), NAO drift. O lock e o dado de recuperacao.
         case massLoss(orphans: Int, of: Int)
+        case malformedEntry(String)  // chave/entrada invalida: nunca devolver "vazio" no lugar
+        case tooLarge
+        case notRegularFile          // ex.: symlink para /dev/urandom
     }
 
-    /// Erro de IO no deposito PROPAGA: deposito ilegivel nao e deposito vazio.
+    /// Resultado de UMA leitura do arquivo: integridade + (se `.ok`) tudo derivado dos MESMOS bytes.
+    public struct Inspection: Sendable {
+        public let integrity: Integrity
+        public let snapshot: Snapshot?
+        public let origins: [String: String]
+        public let hashes: [String: String]
+    }
+
+    /// Foto do lock para o banco: entradas como JSON canonico (chaves ordenadas), preservando campos desconhecidos.
+    public struct Snapshot: Sendable { public let version: Int; public let entries: [String: String] }
+
+    /// Leitura unica e validada. Guard anti-incidente: rode ANTES de qualquer `npx skills add/update/remove`;
+    /// se `integrity != .ok`, nao rodar e restaurar backup. Origem, hash, evidencia e contagem saem dos mesmos bytes.
+    public func inspect(previousCount: Int? = nil) -> Inspection {
+        func bad(_ i: Integrity) -> Inspection { Inspection(integrity: i, snapshot: nil, origins: [:], hashes: [:]) }
+        guard FileManager.default.fileExists(atPath: url.path) else { return bad(.missing) }
+        guard let data = try? readData(),
+              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let raw = root["skills"] as? [String: Any], let v = root["version"] as? Int,
+              let entries = try? Self.validate(raw) else { return bad(.invalid) }
+        if v < 3 { return bad(.oldVersion(v)) }
+        if v > 3 { return bad(.newerVersion(v)) } // formato desconhecido: nao validamos entradas que nao entendemos
+        if let p = previousCount, p >= 4, entries.count * 2 < p { return bad(.shrunk(from: p, to: entries.count)) }
+        guard let enc = try? entries.mapValues({ String(decoding: try JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]), as: UTF8.self) })
+        else { return bad(.invalid) }
+        return Inspection(integrity: .ok(count: entries.count), snapshot: Snapshot(version: v, entries: enc),
+                          origins: entries.compactMapValues { $0["source"] as? String },
+                          hashes: entries.compactMapValues { $0["skillFolderHash"] as? String })
+    }
+
+    public func integrity(previousCount: Int? = nil) -> Integrity { inspect(previousCount: previousCount).integrity }
+
+    public struct Drift: Equatable, Sendable {
+        /// No lock, mas sem pasta: o `npx skills` pensa que esta instalado/rastreado. Corrige = remover do lock (com aprovacao).
+        public var orphanEntries: [String]
+        /// Pasta sem entrada no lock: skill nao gerenciada (so informativo; nao mexemos).
+        public var unmanaged: [String]
+    }
+
+    /// Le o arquivo seguindo symlink, exigindo arquivo REGULAR e tamanho limitado.
+    func readData() throws -> Data {
+        let target = url.resolvingSymlinksInPath()
+        let attrs = try FileManager.default.attributesOfItem(atPath: target.path)
+        guard (attrs[.type] as? FileAttributeType) == .typeRegular else { throw LockError.notRegularFile }
+        guard (attrs[.size] as? Int ?? 0) <= Self.maxBytes else { throw LockError.tooLarge }
+        return try Data(contentsOf: target)
+    }
+
+    func load() throws -> [String: Any] {
+        try JSONSerialization.jsonObject(with: readData()) as? [String: Any] ?? [:]
+    }
+
+    /// Valida chaves e entradas. LANCA em vez de devolver "vazio": vazio zeraria origens e envenenaria a evidencia.
+    /// Chave: 1...128 chars, sem NUL nem "/". Entrada: objeto <= 64 KB; `source`/`skillFolderHash`, se presentes, strings.
+    static func validate(_ raw: [String: Any]) throws -> [String: [String: Any]] {
+        /// Campo textual do lock: string curta, sem caracteres de controle (vai para UI/log e, no futuro, para comandos).
+        func clean(_ v: Any?, max: Int) -> Bool {
+            guard let v else { return true }
+            guard let s = v as? String, s.count <= max else { return false }
+            return !s.unicodeScalars.contains { $0.properties.generalCategory == .control }
+        }
+        var out: [String: [String: Any]] = [:]
+        for (k, v) in raw {
+            guard !k.isEmpty, k.count <= maxKeyLength, !k.contains("\0"), !k.contains("/"),
+                  let d = v as? [String: Any],
+                  clean(d["source"], max: 512), clean(d["skillFolderHash"], max: 128),
+                  clean(d["sourceUrl"], max: 1024), clean(d["skillPath"], max: 1024),
+                  let bytes = try? JSONSerialization.data(withJSONObject: d), bytes.count <= maxEntryBytes
+            else { throw LockError.malformedEntry(k) }
+            out[k] = d
+        }
+        return out
+    }
+
+    /// Lanca se `skills` nao for um objeto: `{"skills":[...]}` nao pode virar "lock vazio" (zeraria evidencia e baseline).
+    public func entries() throws -> [String: [String: Any]] {
+        guard let raw = try load()["skills"] as? [String: Any] else { throw LockError.malformedEntry("skills") }
+        return try Self.validate(raw)
+    }
+
+    public func snapshot() throws -> Snapshot {
+        let version = try load()["version"] as? Int ?? 0
+        let enc = try entries().mapValues { String(decoding: try JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]), as: UTF8.self) }
+        return Snapshot(version: version, entries: enc)
+    }
+
+    /// Erro de IO no deposito PROPAGA: deposito ilegivel nao e deposito vazio. So DIRETORIOS contam como skills.
     public func drift() throws -> Drift {
+        let fm = FileManager.default
         let locked = Set(try entries().keys)
-        let onDisk = Set(try FileManager.default.contentsOfDirectory(atPath: skillsDir.path).filter { !$0.hasPrefix(".") })
+        let onDisk = Set(try fm.contentsOfDirectory(atPath: skillsDir.path).filter { name in
+            var isDir: ObjCBool = false
+            return !name.hasPrefix(".") && fm.fileExists(atPath: skillsDir.appendingPathComponent(name).path, isDirectory: &isDir) && isDir.boolValue
+        })
         return Drift(orphanEntries: locked.subtracting(onDisk).sorted(), unmanaged: onDisk.subtracting(locked).sorted())
     }
 
-    /// Remove do lock as entradas orfas. Retorna o que foi removido. Backup automatico via `Backup.safeEdit`.
-    /// Recusa (`massLoss`) quando >50% das entradas estao orfas: nesse caso o caminho e RESTAURAR, nao podar.
+    /// Remove do lock SOMENTE as entradas orfas que o usuario aprovou (politica: nunca podar so porque a pasta sumiu).
+    /// Retorna o que foi removido. Backup automatico via `Backup.safeEdit`; as ausencias sao REVALIDADAS no momento da
+    /// escrita (uma reinstalacao concorrente nao tem a entrada nova removida).
+    /// Recusa (`massLoss`) quando as aprovadas sao >50% do lock (ou 100% de qualquer lock): restaurar, nao podar.
+    /// `allowMassLoss` e para o caso em que o usuario confirmou conscientemente (UI com aviso explicito).
     @discardableResult
-    public func repairOrphans(backup: Backup) throws -> [String] {
+    public func repairOrphans(approved: Set<String>, backup: Backup, allowMassLoss: Bool = false) throws -> [String] {
         let total = try entries().count
-        let orphans = try drift().orphanEntries
-        guard !orphans.isEmpty else { return [] }
-        if total >= 4, orphans.count * 2 > total { throw LockError.massLoss(orphans: orphans.count, of: total) }
+        let candidates = try drift().orphanEntries.filter(approved.contains)
+        guard !candidates.isEmpty else { return [] }
+        if !allowMassLoss, candidates.count == total || (total >= 4 && candidates.count * 2 > total) {
+            throw LockError.massLoss(orphans: candidates.count, of: total)
+        }
+        var removed: [String] = []
         try backup.safeEdit(url, reason: "lock-repair") { data in
             var root = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
             var skills = root["skills"] as? [String: Any] ?? [:]
-            orphans.forEach { skills.removeValue(forKey: $0) }
+            removed = candidates.filter { !FileManager.default.fileExists(atPath: skillsDir.appendingPathComponent($0).path) }
+            removed.forEach { skills.removeValue(forKey: $0) }
             root["skills"] = skills
             return try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
         }
-        return orphans
+        return removed
     }
 }

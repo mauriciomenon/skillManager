@@ -60,7 +60,8 @@ private func tmp() -> URL {
     try Data(#"{"version":3,"extra":"keep","skills":{"alive":{"source":"a/b"},"gone":{"source":"c/d"}}}"#.utf8).write(to: lock)
     let lf = LockFile(url: lock, skillsDir: skills)
     #expect(try lf.drift().orphanEntries == ["gone"])
-    #expect(try lf.repairOrphans(backup: Backup(root: dir.appendingPathComponent("bk"))) == ["gone"])
+    #expect(try lf.repairOrphans(approved: [], backup: Backup(root: dir.appendingPathComponent("bk"))).isEmpty) // sem aprovacao: nada
+    #expect(try lf.repairOrphans(approved: ["gone"], backup: Backup(root: dir.appendingPathComponent("bk"))) == ["gone"])
     let after = try JSONSerialization.jsonObject(with: Data(contentsOf: lock)) as! [String: Any]
     #expect(after["extra"] as? String == "keep")
     #expect((after["skills"] as! [String: Any]).keys.sorted() == ["alive"])
@@ -72,11 +73,149 @@ private func tmp() -> URL {
     let bk = Backup(root: dir.appendingPathComponent("bk"))
     // deposito inexistente/ilegivel: propaga erro (antes virava "tudo orfao" e apagava o lock)
     let gone = LockFile(url: lock, skillsDir: dir.appendingPathComponent("nope"))
-    #expect(throws: (any Error).self) { try gone.repairOrphans(backup: bk) }
+    #expect(throws: (any Error).self) { try gone.repairOrphans(approved: ["a", "b", "c", "d"], backup: bk) }
     // deposito existe mas vazio com lock cheio = incidente: recusa podar
     let empty = dir.appendingPathComponent("empty"); try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
-    #expect(throws: LockFile.LockError.massLoss(orphans: 4, of: 4)) { try LockFile(url: lock, skillsDir: empty).repairOrphans(backup: bk) }
+    #expect(throws: LockFile.LockError.massLoss(orphans: 4, of: 4)) { try LockFile(url: lock, skillsDir: empty).repairOrphans(approved: ["a", "b", "c", "d"], backup: bk) }
     #expect(try LockFile(url: lock, skillsDir: empty).entries().count == 4) // lock intacto
+    // lock PEQUENO (<4) 100% orfao tambem nao e podado (achado omp: antes virava {"skills":{}})
+    let small = dir.appendingPathComponent("small.json")
+    try Data(#"{"version":3,"skills":{"a":{},"b":{}}}"#.utf8).write(to: small)
+    #expect(throws: LockFile.LockError.massLoss(orphans: 2, of: 2)) { try LockFile(url: small, skillsDir: empty).repairOrphans(approved: ["a", "b"], backup: bk) }
+}
+
+/// Achado omp (ALTA): entrada nao-objeto fazia entries() devolver [:] e snapshot() envenenar a evidencia.
+@Test func malformedLockEntryIsInvalidNotEmpty() throws {
+    let dir = tmp(), lock = dir.appendingPathComponent("l.json")
+    try Data(#"{"version":3,"skills":{"a":[1,2],"b":{"source":"o/b"}}}"#.utf8).write(to: lock)
+    let lf = LockFile(url: lock, skillsDir: dir)
+    #expect(lf.integrity() == .invalid)
+    #expect(throws: LockFile.LockError.malformedEntry("a")) { try lf.entries() }
+    #expect(throws: (any Error).self) { try lf.snapshot() }
+    // lock gigante vira invalido sem ser parseado
+    let big = dir.appendingPathComponent("big.json")
+    FileManager.default.createFile(atPath: big.path, contents: Data(count: LockFile.maxBytes + 1))
+    #expect(LockFile(url: big, skillsDir: dir).integrity() == .invalid)
+}
+
+/// Achados Codex/Grok/Muse: chaves e entradas do lock sao entrada NAO confiavel.
+@Test func lockValidationRejectsHostileKeysAndEntries() throws {
+    let dir = tmp(), lock = dir.appendingPathComponent("l.json")
+    func put(_ s: String) throws { try Data(s.utf8).write(to: lock) }
+    let lf = LockFile(url: lock, skillsDir: dir)
+    try put(#"{"version":3,"skills":{"a\u0000x":{"source":"o/a"}}}"#); #expect(lf.integrity() == .invalid)       // NUL
+    try put(#"{"version":3,"skills":{"a/b":{"source":"o/a"}}}"#);       #expect(lf.integrity() == .invalid)       // '/'
+    try put(#"{"version":3,"skills":{"":{"source":"o/a"}}}"#);          #expect(lf.integrity() == .invalid)       // vazia
+    try put(#"{"version":3,"skills":{"a":{"source":123}}}"#);           #expect(lf.integrity() == .invalid)       // tipo errado
+    try put(#"{"version":3,"skills":{"a":"texto"}}"#);                  #expect(lf.integrity() == .invalid)       // nao era NSException/crash
+    try put(#"{"version":3,"skills":{"\#(String(repeating: "k", count: 200))":{}}}"#); #expect(lf.integrity() == .invalid)
+    try put(#"{"version":3,"skills":{"a":{"source":"\#(String(repeating: "x", count: 70_000))"}}}"#); #expect(lf.integrity() == .invalid)
+    let link = dir.appendingPathComponent("link.json")           // symlink para algo que nao e arquivo regular
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: URL(fileURLWithPath: "/dev/null"))
+    #expect(LockFile(url: link, skillsDir: dir).integrity() == .invalid)
+    try put(#"{"version":3,"skills":{"a":{"source":"o/a","skillFolderHash":"h","ref":"r"}}}"#)
+    let insp = lf.inspect()                                            // leitura unica: tudo dos mesmos bytes
+    #expect(insp.integrity == .ok(count: 1) && insp.origins == ["a": "o/a"] && insp.hashes == ["a": "h"] && insp.snapshot?.entries.count == 1)
+}
+
+@Test func evidenceNotOverwrittenByEmptyEntryAndNulNeverCollides() async throws {
+    let db = try Database(path: ":memory:")
+    let good = LockFile.Snapshot(version: 3, entries: ["a": #"{"source":"o/a","skillFolderHash":"h1"}"#])
+    try await db.ingest([], origins: [:], lock: good, exposures: [])   // ingest vazio so e recusado se ja houver inventario
+    try await db.ingest([], origins: [:], lock: LockFile.Snapshot(version: 3, entries: ["a": "{}"]))       // entrada degradada
+    #expect(try await db.knownProvenance().origins["a"] == "o/a")      // ultima evidencia BOA mantida
+    // NUL: texto com NUL e gravado inteiro (nao truncado para "a" colidindo com a chave legitima)
+    try await db.set("a\u{0}x", "1")
+    let plain = try await db.setting("a"), withNul = try await db.setting("a\u{0}x")
+    #expect(plain == nil && withNul == "1")
+}
+
+@Test func provenanceReachesPureCopiesWhenDepotLostSkillButNeverPlugins() async throws {
+    let dir = tmp(), claude = dir.appendingPathComponent("claude/skills"), plug = dir.appendingPathComponent("plug/skills")
+    for r in [claude, plug] {
+        let d = r.appendingPathComponent("foo"); try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        try Data("---\nname: foo\ndescription: d\n---\n".utf8).write(to: d.appendingPathComponent("SKILL.md"))
+    }
+    let db = try Database(path: ":memory:")
+    // deposito 'agents' nao tem foo (incidente): a copia pura em claude herda a origem; a de plugin nao
+    try await db.ingest(SkillScanner.scan([Root(tool: "claude", url: claude), Root(tool: "claude-plugin", url: plug, kind: .plugin)]),
+                        origins: ["foo": "o/foo"], hashes: ["foo": "h"])
+    let rows = try await db.skills()
+    #expect(rows.first { $0["tool"]?.string == "claude" }?["origin"]?.string == "o/foo")
+    #expect(rows.first { $0["tool"]?.string == "claude-plugin" }?["origin"] == .null)
+}
+
+@Test func driftCountsOnlyDirectoriesAndRepairRevalidatesAbsence() throws {
+    let dir = tmp(), depot = dir.appendingPathComponent("skills"), lock = dir.appendingPathComponent("l.json")
+    try FileManager.default.createDirectory(at: depot.appendingPathComponent("alive"), withIntermediateDirectories: true)
+    try Data("lixo".utf8).write(to: depot.appendingPathComponent("arquivo-solto.txt"))
+    try Data(#"{"version":3,"skills":{"alive":{},"a":{},"b":{},"c":{},"gone":{}}}"#.utf8).write(to: lock)
+    let lf = LockFile(url: lock, skillsDir: depot)
+    #expect(try lf.drift().unmanaged.isEmpty)                       // arquivo solto nao vira "skill nao gerenciada"
+    #expect(try lf.drift().orphanEntries == ["a", "b", "c", "gone"])
+    // reinstalacao concorrente entre o calculo dos orfaos e a escrita: a entrada de "gone" NAO e removida se a pasta voltou
+    try FileManager.default.createDirectory(at: depot.appendingPathComponent("gone"), withIntermediateDirectories: true)
+    #expect(try lf.repairOrphans(approved: ["gone"], backup: Backup(root: dir.appendingPathComponent("bk"))).isEmpty)
+}
+
+@Test func databaseReopensAndKeepsEvidenceAcrossRuns() async throws {
+    let path = tmp().appendingPathComponent("db/skills.db").path
+    do {
+        let db = try Database(path: path)
+        try await db.ingest([], origins: [:], lock: LockFile.Snapshot(version: 3, entries: ["a": #"{"source":"o/a"}"#]))
+        try await db.recordRecovery(kind: "restore", skill: "a", result: "ok")
+    }
+    let db2 = try Database(path: path)                              // reabre: migracao idempotente, dados persistem
+    #expect(try await db2.knownProvenance().origins["a"] == "o/a")
+    #expect(try await db2.recoveries().count == 1)
+    #expect(try await db2.lastKnownLockCount() == 1)                // baseline cai na evidencia quando nao ha lock_count
+}
+
+@Test func missingRequiredDepotAbortsScanInsteadOfPartialInventory() throws {
+    let dir = tmp(), claude = dir.appendingPathComponent("claude/skills")
+    try FileManager.default.createDirectory(at: claude.appendingPathComponent("x"), withIntermediateDirectories: true)
+    let depotGone = Root(tool: "agents", url: dir.appendingPathComponent("agents/skills"), required: true)
+    let r = SkillScanner.inspect([depotGone, Root(tool: "claude", url: claude)])
+    #expect(r.unreadable.map(\.tool) == ["agents"] && r.infos.isEmpty && r.exposures.isEmpty)   // nada parcial escapa
+    #expect(SkillScanner.inspect([Root(tool: "claude", url: claude), Root(tool: "absent", url: dir.appendingPathComponent("zz"))]).unreadable.isEmpty) // ausente opcional e normal
+}
+
+@Test func lockSkillsKeyMustBeObjectAndSafeEditKeepsMode() throws {
+    let dir = tmp(), lock = dir.appendingPathComponent("l.json")
+    try Data(#"{"version":3,"skills":[1,2]}"#.utf8).write(to: lock)
+    #expect(throws: LockFile.LockError.malformedEntry("skills")) { try LockFile(url: lock, skillsDir: dir).entries() }
+    #expect(LockFile(url: lock, skillsDir: dir).integrity() == .invalid)
+    try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: lock.path)
+    try Backup(root: dir.appendingPathComponent("bk")).safeEdit(lock) { _ in Data("{}".utf8) }
+    #expect((try FileManager.default.attributesOfItem(atPath: lock.path)[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+}
+
+@Test func frontmatterHandlesCRLFAndBOM() {
+    let r = Frontmatter.parse("\u{FEFF}---\r\nname: foo\r\ndescription: bar\r\n---\r\ncorpo")
+    #expect(r.fields["name"] == "foo" && r.fields["description"] == "bar")
+}
+
+@Test func safeEditWritesThroughSymlinkAndBackupHasBytes() throws {
+    let dir = tmp(), real = dir.appendingPathComponent("real.json"), link = dir.appendingPathComponent("link.json")
+    try Data("old".utf8).write(to: real)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+    try Backup(root: dir.appendingPathComponent("bk")).safeEdit(link) { _ in Data("new".utf8) }
+    #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: link.path)) != nil) // link continua link
+    #expect(try String(contentsOf: real, encoding: .utf8) == "new")
+}
+
+@Test func emptyScanNeverWipesInventoryAndThemesSurvive() async throws {
+    let dir = tmp(), depot = dir.appendingPathComponent("skills/x")
+    try FileManager.default.createDirectory(at: depot, withIntermediateDirectories: true)
+    try Data("---\nname: x\ndescription: d\n---\n".utf8).write(to: depot.appendingPathComponent("SKILL.md"))
+    let db = try Database(path: ":memory:")
+    try await db.ingest(SkillScanner.scan([Root(tool: "agents", url: depot.deletingLastPathComponent())]), origins: [:], themes: ["x": "dracula"])
+    await #expect(throws: (any Error).self) { try await db.ingest([], origins: [:]) } // deposito sumiu: recusa
+    #expect(try await db.skills().count == 1)
+    try await db.ingest(SkillScanner.scan([Root(tool: "agents", url: depot.deletingLastPathComponent())]), origins: [:])
+    #expect(try await db.skills().first?["theme"]?.string == "dracula")                // tema por pasta sobrevive
+    try await db.acceptLockBaseline(count: 7)
+    #expect(try await db.setting("lock_count") == "7")                                  // caminho de aceite do guard shrunk
 }
 
 @Test func backupIsUniqueClampedAndFollowsSymlinks() throws {
@@ -105,7 +244,7 @@ private func tmp() -> URL {
     try Data("---\nname: a\ndescription: d\n---\n".utf8).write(to: plugin.appendingPathComponent("SKILL.md"))
     try Data(#"{"version":3,"extra":1,"skills":{"a":{"source":"o/a","skillFolderHash":"h1","ref":"x"},"b":{"source":"o/b","skillFolderHash":"h2"}}}"#.utf8).write(to: lockURL)
     let lf = LockFile(url: lockURL, skillsDir: depot)
-    let infos = Scanner.scan([Root(tool: "agents", url: depot), Root(tool: "claude-plugin", url: plugin.deletingLastPathComponent(), kind: .plugin)])
+    let infos = SkillScanner.scan([Root(tool: "agents", url: depot), Root(tool: "claude-plugin", url: plugin.deletingLastPathComponent(), kind: .plugin)])
     let db = try Database(path: ":memory:")
     let snap = try lf.snapshot()
     let e = try lf.entries()
@@ -115,7 +254,7 @@ private func tmp() -> URL {
     #expect(rows.first { $0["tool"]?.string == "agents" && $0["name"]?.string == "a" }?["origin"]?.string == "o/a")
     #expect(try await db.setting("lock_count") == "2")                                  // atomico com o ingest
 
-    try await db.exec("UPDATE skill SET theme='gruvbox' WHERE name='b'")
+    try await db.setTheme("b", "gruvbox")
     try Data("{corrompido".utf8).write(to: lockURL)                                      // incidente: lock corrompido
     #expect(lf.integrity() == .invalid)
     let k = try await db.knownProvenance()                                              // evidencia continua la
@@ -130,7 +269,8 @@ private func tmp() -> URL {
     try Data(#"{"version":3,"skills":{"a":{"source":"o/a"}}}"#.utf8).write(to: lockURL)
     try await db.ingest(infos, origins: ["a": "o/a"], lock: try lf.snapshot())
     #expect(try await db.lostFromLock() == ["b"])
-    #expect(try await db.knownProvenance().origins["b"] == "o/b")
+    #expect(try await db.knownProvenance().origins["b"] == nil)                          // saiu do lock: nao contamina recriacao futura
+    #expect(try await db.knownProvenance(includeLost: true).origins["b"] == "o/b")       // mas segue como candidato de restauracao
 
     try await db.recordRecovery(kind: "restore", skill: "b", source: "/x", dest: "/y", result: "ok")
     try await db.log("info", "ciclico", cap: 1); try await db.log("info", "ciclico2", cap: 1)
@@ -154,7 +294,7 @@ private func tmp() -> URL {
     let roots = [Root(tool: "agents", url: depot), Root(tool: "claude", url: claude), Root(tool: "codex", url: codex),
                  Root(tool: "claude", url: proj, scope: "project", projectRoot: dir.appendingPathComponent("proj").path)]
     let db = try Database(path: ":memory:")
-    try await db.ingest(Scanner.scan(roots), origins: [:], exposures: Scanner.exposures(roots))
+    try await db.ingest(SkillScanner.scan(roots), origins: [:], exposures: SkillScanner.exposures(roots))
     try await db.setCompat("clawness", tools: ["claude"])
     let bad = try await db.incompatibleExposures()
     #expect(bad.map { $0["tool"]?.string } == ["codex"])                                  // clawness no codex = indevido
@@ -189,7 +329,7 @@ private func tmp() -> URL {
     try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
     try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked.path)
     defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path) }
-    let r = Scanner.unreadable([Root(tool: "a", url: locked), Root(tool: "b", url: dir.appendingPathComponent("absent"))])
+    let r = SkillScanner.unreadable([Root(tool: "a", url: locked), Root(tool: "b", url: dir.appendingPathComponent("absent"))])
     #expect(r.map(\.tool) == ["a"])
 }
 
@@ -221,8 +361,8 @@ private func tmp() -> URL {
     let pluginSkills = dir.appendingPathComponent("plugins/cache/m/p/1.0/skills/b")
     try FileManager.default.createDirectory(at: pluginSkills, withIntermediateDirectories: true)
     try Data("---\nname: b\ndescription: d\n---\n".utf8).write(to: pluginSkills.appendingPathComponent("SKILL.md"))
-    let roots = [Root(tool: "agents", url: store), Root(tool: "claude", url: alias)] + Scanner.pluginRoots(under: dir.appendingPathComponent("plugins"))
-    let infos = Scanner.scan(roots)
+    let roots = [Root(tool: "agents", url: store), Root(tool: "claude", url: alias)] + SkillScanner.pluginRoots(under: dir.appendingPathComponent("plugins"))
+    let infos = SkillScanner.scan(roots)
     #expect(infos.map(\.name).sorted() == ["a", "b"]) // "a" nao duplica
     #expect(infos.first { $0.name == "b" }?.kind == .plugin)
     #expect(infos.first { $0.name == "a" }?.kind == .pure)
@@ -234,7 +374,7 @@ private func tmp() -> URL {
     try FileManager.default.createDirectory(at: good, withIntermediateDirectories: true)
     try Data("---\nname: good\ndescription: ok\n---\nbody".utf8).write(to: good.appendingPathComponent("SKILL.md"))
     try FileManager.default.createSymbolicLink(at: root.appendingPathComponent("dead"), withDestinationURL: dir.appendingPathComponent("nope"))
-    let infos = Scanner.scan([Root(tool: "agents", url: root)])
+    let infos = SkillScanner.scan([Root(tool: "agents", url: root)])
     #expect(infos.count == 2)
     #expect(infos.first { $0.dirName == "dead" }?.issues.map(\.code) == ["BROKEN_LINK"])
     let db = try Database(path: ":memory:")
