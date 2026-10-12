@@ -12,6 +12,8 @@ Princípios: toda escrita em arquivo de terceiros via `Backup.safeEdit`; **nunca
 
 - **Ações que delegam (D-núcleo)**: `SkillsCLI`/`GuardedRun` (lançadores validados, backup do lock antes, lock conferido depois), `LinkOps` (consertar/expor/remover symlinks com plano, revalidação e desfazer), `Restore` (cópia verificada pelo hash do lock, sem sobrescrever), lint de YAML estrito (o CLI pula a skill), `skillctl plan` (simulação). Falta ligar à UI.
 
+- **UI-B (parcial, no app)**: 3 colunas (filtros com contagem · lista deduplicada por caminho real · detalhe), tema aplicado a toda a tela (padrão = nativo), `Catalog` no core (skill perdida = 1 item), ações com plano → aprovação → aplicação → desfazer (remover links fora da regra, reapontar/remover quebrados), editor da regra "só estas ferramentas", tela "Perdidas do depósito" (restaurar cópia verificada). `scripts/package_app.sh` gera `build/SkillManager.app`; backup JSON do estado (`skillctl state-backup|state-restore`). **Falta**: candidatos/projetos a aprovar, reinstalar via `skills` (delegar ao CLI com confirmação), tela de histórico.
+
 ## Próximos
 | # | Entrega | Fecha quando |
 |---|---|---|
