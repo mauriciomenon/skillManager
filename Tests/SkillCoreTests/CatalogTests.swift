@@ -10,6 +10,7 @@ import Testing
     #expect(item("/h/.claude/plugins/cache/mkt/superpowers/5.1.0/skills/access").container == "superpowers")
     #expect(item("/h/.claude/plugins/cache/mkt/x/7969bfd0abc/skills/access").container == "x")
     #expect(item("/h/plugins/hawkscan/skills/access").container == "hawkscan")
+    #expect(item("/h/synced/4a227cf1-2b1b-41ae-a8bf-54400d126250_79/c50be65a-06e0-4d97-a04c-67f3b7d3ef5f~g2/skills/x").container == "sincronizado c50be65a")
     #expect(item("/h/.agents/skills/access", .pure).container == nil)
 }
 

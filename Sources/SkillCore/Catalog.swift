@@ -29,6 +29,8 @@ public struct CatalogItem: Identifiable, Hashable, Sendable {
         guard let i = c.lastIndex(of: "skills"), i > 0 else { return nil }
         var j = i - 1
         if j > 0, c[j].range(of: #"^(v?\d[\w.+-]*|[0-9a-f]{7,40})$"#, options: .regularExpression) != nil { j -= 1 }   // pasta de versao/sha
+        // Plugins sincronizados vivem em pastas UUID (`<uuid>_<uuid>/<uuid>~g2`): o nome nao esta no caminho, so um rotulo curto e estavel.
+        if c[j].range(of: #"^[0-9a-f]{8}-[0-9a-f-]{4,}"#, options: .regularExpression) != nil { return "sincronizado \(c[j].prefix(8))" }
         return c[j]
     }
     public var inDepot: Bool { tools.contains("agents") }
