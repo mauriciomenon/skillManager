@@ -72,10 +72,13 @@ public enum Harnesses {
         func scanDirs(_ base: URL, hidden: Bool) {
             guard let names = try? fm.contentsOfDirectory(atPath: base.path) else { return }
             for n in names.sorted() where hidden ? n.hasPrefix(".") : !n.hasPrefix(".") {
-                let skills = base.appendingPathComponent(n).appendingPathComponent("skills")
-                var isDir: ObjCBool = false
-                guard fm.fileExists(atPath: skills.path, isDirectory: &isDir), isDir.boolValue else { continue }
-                if !knownPaths.contains(skills.resolvingSymlinksInPath().path) { out.append(skills) }
+                // `~/.<x>/skills` e `~/.<x>/agent/skills` (ex.: pi)
+                for sub in ["skills", "agent/skills"] {
+                    let skills = base.appendingPathComponent(n).appendingPathComponent(sub)
+                    var isDir: ObjCBool = false
+                    guard fm.fileExists(atPath: skills.path, isDirectory: &isDir), isDir.boolValue else { continue }
+                    if !knownPaths.contains(skills.resolvingSymlinksInPath().path) { out.append(skills) }
+                }
             }
         }
         scanDirs(home, hidden: true)

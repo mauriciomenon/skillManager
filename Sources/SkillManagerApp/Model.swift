@@ -5,7 +5,9 @@ import SkillCore
 @MainActor @Observable final class Model {
     enum Sort: String, CaseIterable, Identifiable { case name = "Nome", health = "Saúde", origin = "Origem"; var id: String { rawValue } }
 
-    enum SidebarItem: Hashable { case filter(CatalogFilter), recovery }
+    enum SidebarItem: Hashable { case filter(CatalogFilter), recovery, folders }
+    var proposedFolders: [RootProposal] = []         // pastas fora do catalogo que o app ENCONTROU (nada e lido ate o usuario aprovar)
+    var approvedFolders: [RootProposal] = []
 
     var items: [CatalogItem] = []
     var query = ""
@@ -199,6 +201,39 @@ import SkillCore
         canUndo = ((try? await db.lastLinkBatch())?.isEmpty == false)
         lost = (try? await db.restoreCandidates()) ?? [:]
         suggestions = (try? await db.suggestions()) ?? []
+        if let r = try? await db.rootProposals() { proposedFolders = r.proposed; approvedFolders = r.approved }
+    }
+
+    // MARK: Pastas aprovadas pelo usuario (candidatas fora do catalogo e projetos). O app nunca varre o HOME.
+    func approveFolders(_ paths: [String]) {
+        guard let db, !paths.isEmpty else { return }
+        Task {
+            do {
+                try await db.approveCandidates(paths)
+                status = "\(paths.count) pasta(s) aprovada(s) — reescaneando"
+                await rescan(); await refreshActions()
+            } catch { status = "aprovação recusada: \(error)" }
+        }
+    }
+
+    func revokeFolder(_ path: String) {
+        guard let db else { return }
+        Task {
+            do { try await db.revokeRoot(path: path); status = "pasta revogada"; await rescan(); await refreshActions() }
+            catch { status = "erro ao revogar: \(error)" }
+        }
+    }
+
+    /// Escolher um projeto no seletor do macOS (so o que o usuario aponta entra).
+    func addProject() {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = true; p.canChooseFiles = false; p.allowsMultipleSelection = false
+        p.prompt = "Aprovar projeto"; p.message = "Escolha a pasta do projeto. Só .claude/skills, .agents/skills etc. dentro dela serão lidas."
+        guard p.runModal() == .OK, let url = p.url, let db else { return }
+        Task {
+            do { try await db.approveProject(url.path); status = "projeto aprovado — reescaneando"; await rescan(); await refreshActions() }
+            catch { status = "projeto recusado: \(error)" }
+        }
     }
 
     func setPalette(_ name: String?) {

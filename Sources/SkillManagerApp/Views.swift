@@ -23,6 +23,9 @@ struct SidebarView: View {
             Section("Recuperação") {
                 row(Entry(id: .recovery, title: "Perdidas do depósito", icon: "arrow.uturn.backward.circle", tint: skin.bad))
             }
+            Section("Pastas") {
+                row(Entry(id: .folders, title: "Candidatas e projetos", icon: "folder.badge.plus", tint: skin.accent))
+            }
             if !model.tools.isEmpty {
                 Section("Ferramentas") { ForEach(model.tools, id: \.self) { row(Entry(id: .filter(.tool($0)), title: $0, icon: "terminal")) } }
             }
@@ -38,7 +41,7 @@ struct SidebarView: View {
 
     private func row(_ e: Entry) -> some View {
         let n: Int
-        switch e.id { case .filter(let f): n = model.count(f); case .recovery: n = model.lostNames.count }
+        switch e.id { case .filter(let f): n = model.count(f); case .recovery: n = model.lostNames.count; case .folders: n = model.proposedFolders.count }
         return HStack {
             Label { Text(e.title).lineLimit(1) } icon: { Image(systemName: e.icon).foregroundStyle(e.tint ?? skin.muted) }
             Spacer(minLength: 4)
@@ -55,7 +58,11 @@ struct SkillList: View {
     @Environment(\.skin) private var skin
 
     var body: some View {
-        if model.sidebar == .recovery { RecoveryView(model: model) } else { list }
+        switch model.sidebar {
+        case .recovery: RecoveryView(model: model)
+        case .folders: FoldersView(model: model)
+        case .filter: list
+        }
     }
 
     /// Filtros e sugestoes ficam FORA da lista (VStack): `safeAreaInset` no topo de uma List do macOS rola junto com o conteudo e some.
