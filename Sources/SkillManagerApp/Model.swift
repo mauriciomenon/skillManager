@@ -6,6 +6,12 @@ import SkillCore
     enum Sort: String, CaseIterable, Identifiable { case name = "Nome", health = "Saúde", origin = "Origem"; var id: String { rawValue } }
 
     enum SidebarItem: Hashable { case filter(CatalogFilter), recovery, folders, history }
+    struct BackupRow: Identifiable, Equatable {
+        let url: URL; let date: Date; let kind: String; let verification: BackupVerification; var rehearsal: Bool?
+        var id: String { url.path }
+    }
+    var backupRows: [BackupRow] = []
+    var confirmingLockRestore: BackupRow?
     var recoveries: [Database.Row] = []              // diario duravel (restaurar, links, comandos do CLI, mudancas de evidencia)
     var logRows: [Database.Row] = []                 // log ciclico (erros e avisos do app)
     // Instalar/atualizar/remover = o CLI `skills` (o app delega; nunca vira dono do conteudo). Lancadores descobertos fora da main.
@@ -213,6 +219,49 @@ import SkillCore
         if let r = try? await db.rootProposals() { proposedFolders = r.proposed; approvedFolders = r.approved }
         recoveries = (try? await db.recoveries(limit: 500)) ?? []
         logRows = (try? await db.recentLog(300)) ?? []
+        await refreshBackups()
+    }
+
+    // MARK: Backups verificaveis (ciclo C): verificar, ensaiar a restauracao, restaurar o lock de um snapshot que PROVA estar completo
+    func refreshBackups() async {
+        let rows = await Task.detached(priority: .utility) { () -> [BackupRow] in
+            let lockB = Backup(root: StateBackup.appSupport.appendingPathComponent("backups"))
+            let stateB = Backup(root: StateBackup.backupRoot)
+            func rows(_ b: Backup, _ kind: String) -> [BackupRow] {
+                ((try? b.list()) ?? []).map { BackupRow(url: $0.url, date: $0.date, kind: kind, verification: b.verify($0.url), rehearsal: nil) }
+            }
+            return (rows(lockB, "lock") + rows(stateB, "estado")).sorted { $0.date > $1.date }
+        }.value
+        backupRows = rows
+    }
+
+    func rehearse(_ row: BackupRow) {
+        Task {
+            let ok = await Task.detached(priority: .utility) { () -> Bool in
+                let b = Backup(root: row.kind == "lock" ? StateBackup.appSupport.appendingPathComponent("backups") : StateBackup.backupRoot)
+                return b.rehearse(row.url, fileNamed: row.kind == "lock" ? LockFile.standard().url.lastPathComponent : "state.json",
+                                  validate: row.kind == "lock" ? LockFile.isValidLock : StateBackup.isValid).restorable
+            }.value
+            if let i = backupRows.firstIndex(where: { $0.id == row.id }) { backupRows[i].rehearsal = ok }
+            status = ok ? "ensaio ok: dá para restaurar deste backup" : "ensaio FALHOU: este backup não restaura"
+        }
+    }
+
+    /// Restaura o lock de um snapshot (so `lock`): valida manifesto e bytes, guarda o estado atual antes (tambem reversivel).
+    func restoreLock(from row: BackupRow) {
+        confirmingLockRestore = nil
+        Task {
+            do {
+                let backup = Backup(root: StateBackup.appSupport.appendingPathComponent("backups"))
+                try await Task.detached { try LockFile.standard().restore(from: row.url, backup: backup) }.value
+                status = "lock restaurado de \(row.url.lastPathComponent)"
+                try? await db?.recordRecovery(kind: "lock-restore", skill: "(lock)", source: row.url.path, result: "ok")
+                await rescan(); await refreshActions(); await refreshBackups()
+            } catch {
+                status = "restauração do lock recusada: \(error)"
+                try? await db?.recordRecovery(kind: "lock-restore", skill: "(lock)", source: row.url.path, result: "refused", error: "\(error)")
+            }
+        }
     }
 
     // MARK: Pastas aprovadas pelo usuario (candidatas fora do catalogo e projetos). O app nunca varre o HOME.

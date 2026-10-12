@@ -20,16 +20,25 @@ struct HistoryView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Picker("", selection: $tab) { Text("Ações (\(model.recoveries.count))").tag(0); Text("Log (\(model.logRows.count))").tag(1) }
-                    .pickerStyle(.segmented).labelsHidden().frame(width: 240)
+                Picker("", selection: $tab) { Text("Ações (\(model.recoveries.count))").tag(0); Text("Log (\(model.logRows.count))").tag(1); Text("Backups (\(model.backupRows.count))").tag(2) }
+                    .pickerStyle(.segmented).labelsHidden().frame(width: 360)
                 TextField("Filtrar", text: $filter).textFieldStyle(.roundedBorder)
             }.padding(.horizontal, 12).padding(.vertical, 8).background(skin.bg).overlay(alignment: .bottom) { Divider() }
             List {
                 if tab == 0 { ForEach(Array(actions.enumerated()), id: \.offset) { _, r in actionRow(r) } }
-                else { ForEach(Array(logs.enumerated()), id: \.offset) { _, r in logRow(r) } }
+                else if tab == 1 { ForEach(Array(logs.enumerated()), id: \.offset) { _, r in logRow(r) } }
+                else {
+                    Section { Text("Cada backup guarda o hash de cada arquivo. “Verificado” prova que está completo; “Ensaiar” restaura numa pasta temporária para provar que funciona. Só um backup verificado deveria ser a sua cópia boa.").font(.caption).foregroundStyle(skin.muted) }
+                    ForEach(model.backupRows) { backupRow($0) }
+                }
             }
             .listStyle(.inset).scrollContentBackground(.hidden)
-            .overlay { if (tab == 0 ? actions.isEmpty : logs.isEmpty) { ContentUnavailableView("Nada registrado", systemImage: "clock", description: Text(filter.isEmpty ? "Ações do app aparecem aqui." : "Nada combina com o filtro.")) } }
+            .confirmationDialog("Restaurar o lock deste backup?", isPresented: Binding(get: { model.confirmingLockRestore != nil }, set: { if !$0 { model.confirmingLockRestore = nil } }),
+                                titleVisibility: .visible, presenting: model.confirmingLockRestore) { row in
+                Button("Restaurar lock", role: .destructive) { model.restoreLock(from: row) }
+                Button("Cancelar", role: .cancel) { model.confirmingLockRestore = nil }
+            } message: { row in Text("O lock atual é guardado antes (dá para voltar). Origem: \(row.url.lastPathComponent)") }
+            .overlay { if (tab == 0 ? actions.isEmpty : tab == 1 ? logs.isEmpty : model.backupRows.isEmpty) { ContentUnavailableView("Nada registrado", systemImage: "clock", description: Text(filter.isEmpty ? "Ações do app aparecem aqui." : "Nada combina com o filtro.")) } }
             StatusBar(model: model)
         }
         .navigationSplitViewColumnWidth(min: 460, ideal: 640)
@@ -52,6 +61,23 @@ struct HistoryView: View {
                 Text(r["ts"]?.string ?? "").font(.caption2).foregroundStyle(skin.muted)
             }
         }
+    }
+
+    private func backupRow(_ b: Model.BackupRow) -> some View {
+        let v = b.verification
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Image(systemName: v.isOK ? "checkmark.shield.fill" : "exclamationmark.shield.fill").foregroundStyle(v.isOK ? skin.ok : (v.hasManifest ? skin.bad : skin.warn))
+                Text(b.kind == "lock" ? "Lock" : "Estado").font(.callout.weight(.medium))
+                Text(b.date.formatted(date: .abbreviated, time: .shortened)).font(.callout)
+                Spacer()
+                if let r = b.rehearsal { Label(r ? "ensaio ok" : "ensaio falhou", systemImage: r ? "checkmark" : "xmark").font(.caption).foregroundStyle(r ? skin.ok : skin.bad) }
+                Button("Ensaiar") { model.rehearse(b) }.controlSize(.small)
+                if b.kind == "lock" { Button("Restaurar…") { model.confirmingLockRestore = b }.controlSize(.small).disabled(v.hasManifest && !v.isOK) }
+            }
+            Text(v.summary).font(.caption).foregroundStyle(v.isOK ? skin.muted : (v.hasManifest ? skin.bad : skin.warn))
+            Text(b.url.lastPathComponent).font(.caption2.monospaced()).foregroundStyle(skin.muted).lineLimit(1).truncationMode(.middle)
+        }.padding(.vertical, 2)
     }
 
     private func logRow(_ r: Database.Row) -> some View {
