@@ -8,7 +8,7 @@ public struct CatalogItem: Identifiable, Hashable, Sendable {
         public var label: String { switch self { case .ok: "Saudável"; case .warn: "Atenção"; case .bad: "Problema" } }
     }
     public var id: String { key }
-    public let key: String               // caminho real (ou o proprio caminho se o link esta quebrado)
+    public internal(set) var key: String               // caminho real (ou o proprio caminho se o link esta quebrado)
     public let name: String
     public let kind: SkillKind
     public let origin: String?           // owner/repo do lock
@@ -16,9 +16,9 @@ public struct CatalogItem: Identifiable, Hashable, Sendable {
     public let verified: Bool            // conteudo local == hash do lock
     public let theme: String?
     public let description: String
-    public let health: Health
-    public let tools: [String]           // ferramentas/raizes onde aparece (inclui "agents" = deposito)
-    public let copies: Int               // quantos caminhos levam a ele
+    public internal(set) var health: Health
+    public internal(set) var tools: [String]           // ferramentas/raizes onde aparece (inclui "agents" = deposito)
+    public internal(set) var copies: Int               // quantos caminhos levam a ele
     public let broken: Bool              // sem caminho real
     public let restrictedTo: [String]?   // regra "so estas ferramentas" (skill_compat)
 
@@ -90,7 +90,7 @@ public extension Database {
                    group_concat(DISTINCT tool) AS tools, COUNT(*) AS copies, MAX(real_path IS NULL) AS broken, MIN(path) AS path
             FROM skill GROUP BY key, kind ORDER BY name COLLATE NOCASE
             """)
-        return rows.compactMap { r in
+        let built: [CatalogItem] = rows.compactMap { r in
             guard let key = r["key"]?.string, let name = r["name"]?.string else { return nil }
             let kind = SkillKind(rawValue: r["kind"]?.string ?? "pure") ?? .pure
             let tools = Set((r["tools"]?.string ?? "").split(separator: ",").map(String.init)).union(expTools["\(kind.rawValue)|\(key)"] ?? [])
@@ -104,16 +104,35 @@ public extension Database {
             item.dir = dir
             return item
         }
+        // Skill PERDIDA = um item so, nao um por ferramenta: o mesmo nome com links quebrados em 56 ferramentas e UMA skill sumida
+        // (e a acao -- restaurar, reapontar, remover -- vale para todos os links dela).
+        var out: [CatalogItem] = [], at: [String: Int] = [:]
+        for it in built {
+            guard it.broken else { out.append(it); continue }
+            let k = "broken:\(it.kind.rawValue):\(it.dir)"
+            if let i = at[k] {
+                out[i].tools = Set(out[i].tools).union(it.tools).sorted(); out[i].copies += it.copies; out[i].health = max(out[i].health, it.health)
+            } else { var first = it; first.key = k; at[k] = out.count; out.append(first) }
+        }
+        return out
     }
 
     /// Problemas e exposicoes de UM item (sob demanda, quando o usuario o seleciona).
     func detail(of item: CatalogItem) throws -> CatalogDetail {
-        let issues = try query("""
-            SELECT i.code, i.severity, i.detail FROM issue i JOIN skill s ON s.id = i.skill_id
-            WHERE COALESCE(s.real_path, s.path) = ? AND s.kind = ? ORDER BY CASE i.severity WHEN 'bad' THEN 0 ELSE 1 END, i.code
-            """, [.text(item.key), .text(item.kind.rawValue)]).map { (code: $0["code"]?.string ?? "?", severity: $0["severity"]?.string ?? "warn", detail: $0["detail"]?.string ?? "") }
-        let dirs = try query("SELECT DISTINCT path FROM skill WHERE COALESCE(real_path, path) = ? AND kind = ?", [.text(item.key), .text(item.kind.rawValue)])
-            .compactMap { $0["path"]?.string.map { URL(fileURLWithPath: $0).lastPathComponent } }
+        // Item de skill perdida agrupa varios caminhos quebrados (mesma pasta): seleciona por pasta; senao, pelo caminho real.
+        let ids: [Int64] = item.broken
+            ? try query("SELECT id, path FROM skill WHERE real_path IS NULL AND kind = ?", [.text(item.kind.rawValue)])
+                .filter { $0["path"]?.string.map { URL(fileURLWithPath: $0).lastPathComponent } == item.dir }.compactMap { $0["id"]?.int }
+            : try query("SELECT id FROM skill WHERE COALESCE(real_path, path) = ? AND kind = ?", [.text(item.key), .text(item.kind.rawValue)]).compactMap { $0["id"]?.int }
+        var seenCode = Set<String>(), issues: [(code: String, severity: String, detail: String)] = []
+        for id in ids {
+            for r in try query("SELECT code, severity, detail FROM issue WHERE skill_id = ? ORDER BY CASE severity WHEN 'bad' THEN 0 ELSE 1 END, code", [.int(id)]) {
+                let code = r["code"]?.string ?? "?"
+                guard seenCode.insert(code).inserted else { continue }     // o mesmo problema em 56 caminhos aparece uma vez
+                issues.append((code, r["severity"]?.string ?? "warn", r["detail"]?.string ?? ""))
+            }
+        }
+        let dirs = [item.dir]
         var seen = Set<String>(), exp: [Row] = []
         for d in dirs { for e in try exposures(of: d) where seen.insert("\(e["path"]?.string ?? "")|\(e["tool"]?.string ?? "")").inserted { exp.append(e) } }
         return CatalogDetail(issues: issues, exposures: exp)

@@ -28,7 +28,9 @@ import Testing
     try fm.createSymbolicLink(at: claude.appendingPathComponent("a"), withDestinationURL: depot.appendingPathComponent("a"))
     try fm.createSymbolicLink(at: claude.appendingPathComponent("ghost"), withDestinationURL: dir.appendingPathComponent("nada"))   // link quebrado
 
-    let r = SkillScanner.inspect([Root(tool: "agents", url: depot, required: true), Root(tool: "claude-code", url: claude)])
+    let other = dir.appendingPathComponent("cursor/skills"); try fm.createDirectory(at: other, withIntermediateDirectories: true)
+    try fm.createSymbolicLink(at: other.appendingPathComponent("ghost"), withDestinationURL: dir.appendingPathComponent("nada"))     // a MESMA skill perdida, em outra ferramenta
+    let r = SkillScanner.inspect([Root(tool: "agents", url: depot, required: true), Root(tool: "claude-code", url: claude), Root(tool: "cursor", url: other)])
     let db = try Database(path: ":memory:")
     let snap = LockFile.Snapshot(version: 3, entries: ["a": #"{"source":"o/a"}"#, "b": #"{"source":"o/b"}"#])
     try await db.ingest(r.infos, origins: ["a": "o/a", "b": "o/b"], lock: snap, exposures: r.exposures)
@@ -39,6 +41,7 @@ import Testing
     #expect(a.copies == 2 && a.tools == ["agents", "claude-code"] && a.harnesses == ["claude-code"] && a.origin == "o/a" && !a.broken)
     #expect(items.filter { $0.name == "a" }.count == 1)                                            // deposito + link = um item
     let ghost = try #require(items.first { $0.broken })
+    #expect(items.filter(\.broken).count == 1 && ghost.copies == 2 && Set(ghost.tools) == ["claude-code", "cursor"] && ghost.dir == "ghost")   // uma skill perdida, nao uma por ferramenta
     #expect(ghost.health == .bad && CatalogFilter.broken.matches(ghost) && CatalogFilter.problems.matches(ghost) && !CatalogFilter.problems.matches(a))
     #expect(CatalogFilter.restricted.matches(try #require(items.first { $0.name == "b" })) && !CatalogFilter.restricted.matches(a))
     #expect(CatalogFilter.tool("claude-code").matches(a) && !CatalogFilter.tool("codex").matches(a))
