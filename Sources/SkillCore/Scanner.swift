@@ -205,6 +205,29 @@ public enum SkillScanner {
 
 /// Parser minimo de frontmatter YAML (`key: value`, `>`/`|` multilinha, aspas). Suficiente para SKILL.md.
 public enum Frontmatter {
+    /// Escalar entre aspas numa unica linha. nil = nao fechou na linha. `cleanTail` = depois de fechar so ha espaco ou ` # comentario`.
+    static func scanQuoted(_ s: String) -> (value: String, cleanTail: Bool)? {
+        guard let q = s.first, q == "\"" || q == "'" else { return nil }
+        let chars = Array(s.dropFirst())
+        var out = "", i = 0
+        while i < chars.count {
+            let c = chars[i]
+            if q == "\"", c == "\\", i + 1 < chars.count {            // escape YAML: \" \\ \/ \n \t
+                let n = chars[i + 1]
+                out.append(n == "n" ? "\n" : n == "t" ? "\t" : n); i += 2; continue
+            }
+            if c == q {
+                if q == "'", i + 1 < chars.count, chars[i + 1] == "'" { out.append("'"); i += 2; continue }   // '' = aspa simples literal
+                let rest = String(chars[(i + 1)...])
+                let t = rest.trimmingCharacters(in: .whitespaces)
+                // comentario exige espaco antes do `#`; qualquer outra coisa depois das aspas e YAML invalido
+                return (out, t.isEmpty || (rest.first.map { $0 == " " || $0 == "\t" } == true && t.hasPrefix("#")))
+            }
+            out.append(c); i += 1
+        }
+        return nil
+    }
+
     /// `problems`: o que um parser YAML ESTRITO (o do `skills`) rejeitaria e este parser leniente aceita. O CLI PULA a skill inteira
     /// nesse caso ("YAML parse error: Nested mappings are not allowed in compact mappings"), entao a skill fica invisivel para ele.
     public static func parse(_ text: String) -> (fields: [String: String], body: String, problems: [String]) {
@@ -236,12 +259,15 @@ public enum Frontmatter {
                 key = String(line[..<c]).trimmingCharacters(in: .whitespaces)
                 var v = String(line[line.index(after: c)...]).trimmingCharacters(in: .whitespaces)
                 strictCheck(key!, v)
-                // abriu aspas nesta linha e nao fechou nela: a continuacao pode fechar; so e problema se nenhuma fechar
-                if let f = v.first, f == "\"" || f == "'", !(v.count >= 2 && v.last == f) { openQuotes[key!] = f }
-                if v == ">" || v == "|" || v == ">-" || v == "|-" { v = "" }
-                if v.count >= 2, (v.hasPrefix("\"") && v.hasSuffix("\"")) || (v.hasPrefix("'") && v.hasSuffix("'")) {
-                    v = String(v.dropFirst().dropLast())
+                // Escalar entre aspas: le como o YAML le (escapes `\"` nas duplas, `''` nas simples, comentario ` # ...` depois de fechar).
+                if let f = v.first, f == "\"" || f == "'" {
+                    if let q = Self.scanQuoted(v) {
+                        if !q.cleanTail { problems.append("\(key!): texto depois das aspas fechadas") }
+                        fields[key!] = q.value; continue
+                    }
+                    openQuotes[key!] = f        // abriu e nao fechou nesta linha: a continuacao pode fechar; so e problema se nenhuma fechar
                 }
+                if v == ">" || v == "|" || v == ">-" || v == "|-" { v = "" }
                 fields[key!] = v
             } else if let k = key {  // continuacao multilinha
                 let add = line.trimmingCharacters(in: .whitespaces)
