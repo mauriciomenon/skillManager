@@ -156,8 +156,10 @@ public enum SkillsCLI {
 public enum SkillsCommands {
     public enum Invalid: Error, Equatable { case argument(String) }
 
-    static func safe(_ s: String) throws -> String {
-        guard s.range(of: #"^[A-Za-z0-9][A-Za-z0-9._/@:~+-]{0,255}$"#, options: .regularExpression) != nil,
+    /// `allowLeadingDot`: so para NOME de skill (`.clawness`). Fonte de instalacao nunca comeca com ponto (`./x` seria caminho relativo ao cwd).
+    static func safe(_ s: String, allowLeadingDot: Bool = false) throws -> String {
+        let first = allowLeadingDot ? "A-Za-z0-9." : "A-Za-z0-9"
+        guard s.range(of: "^[\(first)][A-Za-z0-9._/@:~+-]{0,255}$", options: .regularExpression) != nil, s != ".",
               !s.contains(".."), !s.contains("//"), !s.hasSuffix("/") else { throw Invalid.argument(s) }
         return s
     }
@@ -169,11 +171,11 @@ public enum SkillsCommands {
         fileprivate init(_ argv: [String], removals: Int = 0) { self.argv = argv; self.expectedRemovals = removals }
     }
 
-    public static func update(names: [String] = []) throws -> Command { Command(["update", "-g", "-y"] + (try names.map(safe))) }
+    public static func update(names: [String] = []) throws -> Command { Command(["update", "-g", "-y"] + (try names.map { try safe($0, allowLeadingDot: true) })) }
     public static func add(source: String) throws -> Command { Command(["add", try safe(source), "-g", "-y", "--json"]) }
     public static func remove(names: [String]) throws -> Command {
         guard !names.isEmpty else { throw Invalid.argument("(vazio)") }   // erro tipado, nunca crash do app
-        return Command(["remove", "-g", "-y"] + (try names.map(safe)), removals: Set(names).count)
+        return Command(["remove", "-g", "-y"] + (try names.map { try safe($0, allowLeadingDot: true) }), removals: Set(names).count)
     }
     public static let list = Command(["ls", "-g", "--json"])
 }

@@ -21,7 +21,22 @@ public enum Restore {
     /// Valida o nome como UMA pasta do deposito: o mesmo alfabeto que `SkillsCommands` aceita (assim o que o app restaura tambem pode ser
     /// removido/atualizado depois pelo CLI), sem separador, sem `..`, sem ponto inicial (`.restore-*`/`.sm-*` sao staging).
     static func safeName(_ n: String) -> Bool {
-        n.range(of: #"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"#, options: .regularExpression) != nil && !n.contains("..")
+        // Ponto inicial e legitimo (`.clawness` e uma skill real do usuario); so os prefixos de staging do proprio app sao reservados.
+        n.range(of: #"^[A-Za-z0-9.][A-Za-z0-9._-]{0,127}$"#, options: .regularExpression) != nil && !n.contains("..") && n != "."
+            && !stagingPrefixes.contains { n.hasPrefix($0) }
+    }
+    static let stagingPrefixes = [".restore-", ".sm-", ".tmp-"]
+
+    /// Sobras de uma restauracao interrompida (`.sm-restore-*` na pasta-pai do deposito, com mais de 1 h). So pastas com ESSE prefixo,
+    /// nunca seguindo link: o app nao apaga nada que nao tenha criado.
+    static func cleanStaleStaging(in parent: URL, olderThan age: TimeInterval = 3600, now: Date = Date()) {
+        let fm = FileManager.default
+        for n in (try? fm.contentsOfDirectory(atPath: parent.path)) ?? [] where n.hasPrefix(".sm-restore-") {
+            let u = parent.appendingPathComponent(n)
+            guard let a = try? fm.attributesOfItem(atPath: u.path), a[.type] as? FileAttributeType == .typeDirectory,
+                  let m = a[.modificationDate] as? Date, now.timeIntervalSince(m) > age else { continue }
+            try? fm.removeItem(at: u)    // sobra propria; falha aqui so deixa a sobra para a proxima vez
+        }
     }
 
     /// Teto de bytes de uma restauracao NAO verificada (a verificada tem o orcamento do `GitTree`): `allowUnverified` nao pode
@@ -61,6 +76,7 @@ public enum Restore {
         let dest = depot.appendingPathComponent(c.name)
         if (try? fm.attributesOfItem(atPath: dest.path)) != nil { throw Refused.exists(dest.path) }   // lstat: pega ate link quebrado
         // staging FORA do deposito (na pasta-pai, mesmo volume => rename atomico): uma sobra de crash nunca vira "skill" inventariada
+        cleanStaleStaging(in: depot.deletingLastPathComponent())
         let staging = depot.deletingLastPathComponent().appendingPathComponent(".sm-restore-\(UUID().uuidString)")
         do {
             try fm.copyItem(at: URL(fileURLWithPath: src), to: staging)   // clone APFS quando possivel
