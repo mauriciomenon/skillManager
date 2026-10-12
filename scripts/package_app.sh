@@ -1,0 +1,34 @@
+#!/bin/sh
+# Empacota o SkillManager como .app SEM Xcode: build release do SwiftPM + Info.plist + assinatura ad-hoc.
+# Saida: build/SkillManager.app (pasta build/ e ignorada pelo git). Rodar da raiz do repo: Scripts/package_app.sh
+# ponytail: assinatura ad-hoc (roda nesta maquina); para distribuir, Developer ID + notarizacao (macos-spm-app-packaging/references/release.md).
+set -eu
+cd "$(dirname "$0")/.."
+
+swift build -c release --product SkillManager
+BIN="$(swift build -c release --product SkillManager --show-bin-path)/SkillManager"
+
+APP="build/SkillManager.app"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS"
+cp "$BIN" "$APP/Contents/MacOS/SkillManager"
+
+cat > "$APP/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>Skill Manager</string>
+  <key>CFBundleDisplayName</key><string>Skill Manager</string>
+  <key>CFBundleIdentifier</key><string>dev.menon.skillmanager</string>
+  <key>CFBundleExecutable</key><string>SkillManager</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+PLIST
+
+codesign --force --sign - "$APP"
+codesign --verify --verbose=2 "$APP"
+echo "pronto: $APP"
