@@ -58,23 +58,19 @@ import SkillCore
             }.value
             guard gen == generation else { return }  // um rescan mais novo ja foi disparado: este resultado e velho
             if let e = s.backupError { try await db.log("error", "backup do lock falhou: \(e)") } // visivel no log, nao silencioso
-            // Scan INCOMPLETO nao substitui o inventario. Lock suspeito NAO impede o scan: o inventario vem do disco e a
-            // origem vem da ULTIMA EVIDENCIA BOA (lock_evidence); a evidencia so e escrita com lock integro.
-            if !s.scan.unreadable.isEmpty {
-                let paths = s.scan.unreadable.map(\.url.path)
-                try await db.log("error", "scan abortado, roots ilegiveis: \(paths)"); status = "scan abortado (root ilegivel) — mostrando ultimo estado"; return
-            }
-            if case .ok = s.lock.integrity, let snap = s.lock.snapshot {
-                try await db.ingest(s.scan.infos, origins: s.lock.origins, hashes: s.lock.hashes, lock: snap, exposures: s.scan.exposures)
-                status = "\(s.scan.infos.count) skills"
-            } else {
-                let k = try await db.knownProvenance()
-                try await db.ingest(s.scan.infos, origins: k.origins, hashes: k.hashes, exposures: s.scan.exposures)
-                try await db.log("error", "lock suspeito: \(s.lock.integrity); origens vieram da evidencia")
-                status = "LOCK SUSPEITO (\(s.lock.integrity)) — nao rode npx skills; origens da ultima evidencia boa"
+            // A sequencia decisiva (abortar em root ilegivel; so lock .ok escreve evidencia; lock suspeito usa a ultima evidencia)
+            // vive em `Database.applyScan` (core, testada). Aqui so se traduz o resultado em texto.
+            switch try await db.applyScan(s.scan, lock: s.lock) {
+            case .applied(let n): status = "\(n) skills"
+            case .suspectLock(let why, _): status = "LOCK SUSPEITO (\(why)) — nao rode npx skills; origens da ultima evidencia boa"
+            case .aborted: status = "scan abortado (root ilegivel) — mostrando ultimo estado"; return
             }
             rows = try await db.skills(limit: 5000)
-        } catch { status = "erro: \(error)" }
+        } catch {
+            // Ex.: "scan vazio recusado" (deposito vazio/desmontado). O ultimo estado conhecido segue na tela.
+            try? await db.log("error", "rescan falhou: \(error)")
+            status = "scan nao aplicado: \(error) — mostrando ultimo estado"
+        }
     }
 }
 

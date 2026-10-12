@@ -12,14 +12,14 @@ Níveis pedidos pelo usuário → comando verificado (2026-10-12), cwd = repo:
 | Devin **swe-2-max** | `devin -p --model swe-2-max --permission-mode auto -- "<prompt> NAO execute comandos de shell"` (shell em modo auto é recusado e ele encerra; proibir shell no prompt) |
 | opencode **muse-spark-1.3-contributor** | `opencode run -m opencode-go/muse-spark-1.3-contributor -f <arquivos...> -- "<prompt> SEM ferramentas"` — não existe variante `max`; **ferramentas do opencode quebradas** (`y.callback is not a function`), então **anexar arquivos com `-f`** |
 | **grok 4.6** | `opencode run -m opencode-go/grok-4.6 -f ... --` (o CLI `grok` só tem 4.7; 4.6 só via opencode-go; sem variante `max`) |
-| pi **glm-5.3** max | `/Users/menon/.local/bin/pi -p --model opencode-go/glm-5.3 --thinking max --tools read,grep,find,ls "<prompt>" 2>&1 \| grep -v "No models match"` (não usar `2>/dev/null`: engole o erro; `pi` é função de shell, chamar o binário) |
+| pi **glm-5.3** max | `/Users/menon/.local/bin/pi -p --model opencode-go/glm-5.3 --thinking max --tools read,grep,find,ls "<prompt>" 2>&1 \| grep -v "No models match"` — **rodar em PRIMEIRO PLANO** (timeout até 600000): em `run_in_background` o pi sai sem imprimir nada, mesmo com `< /dev/null`. Não usar `2>/dev/null`. `pi` é função de shell, chamar o binário. |
 | omp **deepseek 4.1** max | `omp -p --model deepseek-v4-1-flash --thinking max --no-session "<prompt>"` (só existe 4.1 **flash**; tem ferramentas de escrita: conferir `git status` depois) |
 | hermes **space-bunny** ultra | `hermes -z "<prompt>" --reasoning ultra` (modelo padrão do config: `stealth/space-bunny-alpha`; resposta só no final: pedir curta) |
 | Gemini | CLI `gemini` **inutilizável** (`IneligibleTierError`: conta free sem suporte, migrar p/ Antigravity — ação do usuário). Substitutos via opencode: `google/gemini-3.8-flash` (funciona), `google/gemini-3.1-pro-preview` (429), `google/antigravity-gemini-3.1-pro` (indisponível p/ esta conexão) |
-| Cursor | `cursor-agent -p --trust --mode ask --output-format text "<prompt>"` (`--mode plan` devolveu vazio; sem `--trust` só pede confiança) |
+| Cursor | `cursor-agent -p --trust --mode ask --output-format text "<prompt>"` — funciona, leva ~5 min, **somente leitura** e deu uma das melhores revisões. (`--mode plan` devolveu vazio; sem `--trust` só pede confiança.) |
 
 Lista de arquivos para `-f` (repo inteiro): `docs/review-prompt.md CLAUDE.md ROADMAP.md docs/research.md Sources/SkillCore/*.swift Sources/SkillManagerApp/main.swift Tests/SkillCoreTests/CoreTests.swift`.
 
-Qualidade observada (para priorizar leitura): **omp deepseek-4.1 max**, **Devin swe-2-max** e **Codex astra xhigh** acharam os bugs mais reais; Hermes e Grok tiveram achados válidos misturados com falsos (ex.: "actor liberado durante await", "path duplicado em exposure") — sempre verificar.
+Qualidade observada (para priorizar leitura): **Cursor (ask)**, **pi glm-5.3 max**, **omp deepseek-4.1 max**, **Devin swe-2-max** e **Codex astra xhigh** acharam os bugs mais reais; Gemini 3.8 Flash teve 2 achados úteis e vários falsos (ex.: "json_extract pode não existir" — o SQLite do macOS tem); Hermes e Grok tiveram achados válidos misturados com falsos (ex.: "actor liberado durante await", "path duplicado em exposure") — sempre verificar.
 
 Contenção: nenhum modelo deve editar o repo. Depois de cada rodada: `git status --short` e conferir que só há arquivos nossos modificados.

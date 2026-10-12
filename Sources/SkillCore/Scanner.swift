@@ -41,7 +41,7 @@ public struct Exposure: Sendable, Equatable {
 public enum SkillScanner {
     /// Varre os roots (rodar fora da main thread). Nao toca em nada: somente leitura.
     /// Deduplica por caminho real: `~/.claude/skills -> ~/.agents/skills` conta UMA vez (o primeiro root vence).
-    public static func scan(_ roots: [Root], lint: Lint = Lint()) -> [SkillInfo] {
+    static func scan(_ roots: [Root], lint: Lint = Lint()) -> [SkillInfo] {
         let fm = FileManager.default
         var out: [SkillInfo] = []
         var seen = Set<String>()
@@ -87,7 +87,7 @@ public enum SkillScanner {
     }
 
     /// TODAS as exposicoes (sem dedupe), inclusive links quebrados e skills de escopo de projeto. Somente leitura.
-    public static func exposures(_ roots: [Root]) -> [Exposure] {
+    static func exposures(_ roots: [Root]) -> [Exposure] {
         let fm = FileManager.default
         var out: [Exposure] = []
         for root in roots {
@@ -118,7 +118,12 @@ public enum SkillScanner {
     /// nao desce dentro de uma `skills/` encontrada nem em node_modules/.git.
     public static func pluginRoots(under base: URL, tool: String = "claude-plugin", maxDepth: Int = 7) -> [Root] {
         let fm = FileManager.default
-        guard let en = fm.enumerator(at: base, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsPackageDescendants]) else { return [] }
+        guard fm.fileExists(atPath: base.path) else { return [] }  // plugins nao instalados: normal
+        // Base existe mas nao lista (permissao/IO): devolve um root OBRIGATORIO que `inspect` reporta como ilegivel, em vez de
+        // "nenhum plugin" (que apagaria as skills de plugin do catalogo).
+        guard (try? fm.contentsOfDirectory(atPath: base.path)) != nil,
+              let en = fm.enumerator(at: base, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsPackageDescendants])
+        else { return [Root(tool: tool, url: base, kind: .plugin, required: true)] }
         var roots: [Root] = []
         let baseDepth = base.pathComponents.count
         for case let u as URL in en {

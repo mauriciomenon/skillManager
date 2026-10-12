@@ -27,7 +27,8 @@ public struct LockFile: Sendable {
     public enum Integrity: Equatable, Sendable {
         case ok(count: Int)
         case missing
-        case invalid            // ilegivel/gigante/nao-regular, sem "skills", chave ou entrada invalida: o npx skills trataria como VAZIO
+        case unreadable         // existe mas nao abre (permissao/IO): diferente de corrompido
+        case invalid            // JSON ruim/gigante/nao-regular, sem "skills", chave ou entrada invalida: o npx skills trataria como VAZIO
         case oldVersion(Int)    // version < 3: o npx skills zera
         case newerVersion(Int)  // version > 3: CLI mais novo que este app; tratar como nao-ok ate suportarmos
         case shrunk(from: Int, to: Int) // perdeu >50% das entradas desde a ultima baseline aceita
@@ -57,18 +58,28 @@ public struct LockFile: Sendable {
     public func inspect(previousCount: Int? = nil) -> Inspection {
         func bad(_ i: Integrity) -> Inspection { Inspection(integrity: i, snapshot: nil, origins: [:], hashes: [:]) }
         guard FileManager.default.fileExists(atPath: url.path) else { return bad(.missing) }
-        guard let data = try? readData(),
-              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+        let data: Data
+        do { data = try readData() }
+        catch let e as LockError { _ = e; return bad(.invalid) }          // gigante / nao-regular
+        catch { return bad(.unreadable) }                                 // permissao/IO: NAO e "lock corrompido" (nao restaurar backup por cima)
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let raw = root["skills"] as? [String: Any], let v = root["version"] as? Int,
               let entries = try? Self.validate(raw) else { return bad(.invalid) }
         if v < 3 { return bad(.oldVersion(v)) }
         if v > 3 { return bad(.newerVersion(v)) } // formato desconhecido: nao validamos entradas que nao entendemos
-        if let p = previousCount, p >= 4, entries.count * 2 < p { return bad(.shrunk(from: p, to: entries.count)) }
+        // Perdeu >50% (baseline >= 4) OU esvaziou por completo (qualquer baseline > 0): nunca vira evidencia nova.
+        if let p = previousCount, (p >= 4 && entries.count * 2 < p) || (p > 0 && entries.isEmpty) { return bad(.shrunk(from: p, to: entries.count)) }
         guard let enc = try? entries.mapValues({ String(decoding: try JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]), as: UTF8.self) })
         else { return bad(.invalid) }
+        // Valor vazio ou so de espacos conta como AUSENTE (a evidencia anterior preenche a lacuna).
+        func field(_ k: String) -> [String: String] {
+            entries.compactMapValues { e in
+                guard let s = (e[k] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return nil }
+                return s
+            }
+        }
         return Inspection(integrity: .ok(count: entries.count), snapshot: Snapshot(version: v, entries: enc),
-                          origins: entries.compactMapValues { $0["source"] as? String },
-                          hashes: entries.compactMapValues { $0["skillFolderHash"] as? String })
+                          origins: field("source"), hashes: field("skillFolderHash"))
     }
 
     public func integrity(previousCount: Int? = nil) -> Integrity { inspect(previousCount: previousCount).integrity }
@@ -104,7 +115,8 @@ public struct LockFile: Sendable {
         }
         var out: [String: [String: Any]] = [:]
         for (k, v) in raw {
-            guard !k.isEmpty, k.count <= maxKeyLength, !k.contains("\0"), !k.contains("/"),
+            guard !k.isEmpty, k.count <= maxKeyLength, !k.contains("\0"), !k.contains("/"), k != ".", k != "..",
+                  !k.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }),
                   let d = v as? [String: Any],
                   clean(d["source"], max: 512), clean(d["skillFolderHash"], max: 128),
                   clean(d["sourceUrl"], max: 1024), clean(d["skillPath"], max: 1024),
@@ -121,10 +133,11 @@ public struct LockFile: Sendable {
         return try Self.validate(raw)
     }
 
+    /// Passa pelas MESMAS checagens de `inspect` (versao, forma, entradas): nunca persiste evidencia de lock v2/v4/invalido.
     public func snapshot() throws -> Snapshot {
-        let version = try load()["version"] as? Int ?? 0
-        let enc = try entries().mapValues { String(decoding: try JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]), as: UTF8.self) }
-        return Snapshot(version: version, entries: enc)
+        let i = inspect()
+        guard let s = i.snapshot else { throw LockError.malformedEntry("integridade: \(i.integrity)") }
+        return s
     }
 
     /// Erro de IO no deposito PROPAGA: deposito ilegivel nao e deposito vazio. So DIRETORIOS contam como skills.
@@ -153,8 +166,9 @@ public struct LockFile: Sendable {
         }
         var removed: [String] = []
         try backup.safeEdit(url, reason: "lock-repair") { data in
-            var root = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
-            var skills = root["skills"] as? [String: Any] ?? [:]
+            // Lock mudou no meio (escrita nao atomica do npx skills)? NUNCA grava um lock "vazio" por cima.
+            guard var root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  var skills = root["skills"] as? [String: Any] else { throw LockError.malformedEntry("skills") }
             removed = candidates.filter { !FileManager.default.fileExists(atPath: skillsDir.appendingPathComponent($0).path) }
             removed.forEach { skills.removeValue(forKey: $0) }
             root["skills"] = skills

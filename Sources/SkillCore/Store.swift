@@ -28,11 +28,24 @@ public extension Database {
     /// `lock` != nil (so quando `integrity() == .ok`) grava a evidencia + `lock_count` NA MESMA transacao do inventario.
     /// Temas vivem em `skill_theme` (por nome de pasta) e sobrevivem a qualquer re-scan; `themes` grava/atualiza.
     /// Recusa substituir um inventario NAO vazio por um scan vazio (deposito ausente/renomeado): isso apagaria o catalogo.
-    func ingest(_ infos: [SkillInfo], origins: [String: String], hashes: [String: String] = [:],
-                themes: [String: String] = [:], lock: LockFile.Snapshot? = nil, exposures: [Exposure]? = nil) throws {
+    /// Recusa tambem queda >50% (inventario >= 10) sem `allowShrink`: deposito recriado quase vazio nao apaga o catalogo.
+    /// Lacunas do lock (ex.: entrada `{}`) sao preenchidas com a ultima evidencia boa DAS ENTRADAS AINDA NO LOCK.
+    func ingest(_ infos: [SkillInfo], origins suppliedOrigins: [String: String], hashes suppliedHashes: [String: String] = [:],
+                themes: [String: String] = [:], lock: LockFile.Snapshot? = nil, exposures: [Exposure]? = nil,
+                allowShrink: Bool = false) throws {
         let now = isoStamp()
-        if infos.isEmpty, (try query("SELECT 1 FROM skill LIMIT 1")).count > 0 {
+        let existing = Int(try query("SELECT COUNT(*) AS n FROM skill").first?["n"]?.int ?? 0)
+        if infos.isEmpty, existing > 0 {
             throw DBError.sql("scan vazio recusado: inventario existente nao e substituido por nada")
+        }
+        if !allowShrink, existing >= 10, infos.count * 2 < existing {
+            throw DBError.sql("scan recusado: inventario cairia de \(existing) para \(infos.count) (>50%); confirme para aceitar")
+        }
+        var origins = suppliedOrigins, hashes = suppliedHashes
+        if let lock {
+            let known = try knownProvenance()
+            for (n, s) in known.origins where lock.entries[n] != nil && origins[n] == nil { origins[n] = s }
+            for (n, h) in known.hashes where lock.entries[n] != nil && hashes[n] == nil { hashes[n] = h }
         }
         // Proveniencia: vale para o deposito canonico; se o deposito perdeu a skill (incidente), as copias PURAS em outros
         // harnesses herdam a origem por nome de pasta. Skills de plugin homonimas nunca herdam.
@@ -56,7 +69,8 @@ public extension Database {
                           (canonical ? origins[i.dirName] : nil).map { .text($0) } ?? .null, .text(i.kind.rawValue),
                           .text(i.dirName), .text(i.description),
                           .int(Int64(i.description.count)), .int(Int64(i.bodyChars)),
-                          (canonical ? hashes[i.dirName] : nil).map { .text($0) } ?? .null, .text(health), .text(now)])
+                          // folder_hash = tree SHA do GIT do lock: so do deposito canonico (uma copia homonima pode ter outro conteudo)
+                          (i.tool == "agents" ? hashes[i.dirName] : nil).map { .text($0) } ?? .null, .text(health), .text(now)])
                 for iss in i.issues {
                     try exec("INSERT INTO issue(skill_id,code,severity,detail) VALUES((SELECT id FROM skill WHERE path=?),?,?,?)",
                               [.text(i.path), .text(iss.code), .text(iss.severity.rawValue), .text(iss.detail)])
@@ -76,19 +90,57 @@ public extension Database {
                 // Evidencia: upsert da entrada completa; quem saiu do lock vira in_lock=0 mas NUNCA e apagado.
                 try exec("UPDATE lock_evidence SET in_lock=0")
                 for (name, json) in lock.entries {
-                    // Entrada nova SEM source (ex.: `{}`) nao sobrescreve a ultima evidencia boa: so atualiza last_seen/in_lock.
-                    try exec("""
-                        INSERT INTO lock_evidence(name,entry_json,lock_version,first_seen,last_seen,in_lock) VALUES(?,?,?,?,?,1)
-                        ON CONFLICT(name) DO UPDATE SET
-                          entry_json = CASE WHEN COALESCE(json_extract(excluded.entry_json,'$.source'),'') <> ''
-                                            THEN excluded.entry_json ELSE lock_evidence.entry_json END,
-                          lock_version=excluded.lock_version, last_seen=excluded.last_seen, in_lock=1
-                        """, [.text(name), .text(json), .int(Int64(lock.version)), .text(now), .text(now)])
+                    let old = try query("SELECT entry_json FROM lock_evidence WHERE name=?", [.text(name)]).first?["entry_json"]?.string
+                    guard let old else {
+                        try exec("INSERT INTO lock_evidence(name,entry_json,lock_version,first_seen,last_seen,in_lock) VALUES(?,?,?,?,?,1)",
+                                 [.text(name), .text(json), .int(Int64(lock.version)), .text(now), .text(now)])
+                        continue
+                    }
+                    // Evidencia boa NAO e degradada: a nova so substitui se tem `source` e nao perdeu o hash que a antiga tinha.
+                    let (o, n) = (Self.evidenceFields(old), Self.evidenceFields(json))
+                    let replace = !n.source.isEmpty && (!n.hash.isEmpty || o.hash.isEmpty)
+                    try exec("UPDATE lock_evidence SET entry_json=?, lock_version=?, last_seen=?, in_lock=1 WHERE name=?",
+                             [.text(replace ? json : old), .int(Int64(lock.version)), .text(now), .text(name)])
+                    if old != json {  // toda mudanca de evidencia deixa rastro duravel (antes/depois), aceita ou nao
+                        try recordRecovery(kind: "evidence-change", skill: name, before: old, after: json, result: replace ? "replaced" : "kept-previous")
+                    }
                 }
                 try exec("INSERT INTO setting(key,value) VALUES('lock_count',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                          [.text(String(lock.entries.count))])
             }
         }
+    }
+
+    /// source/skillFolderHash aparados de um `entry_json` (vazios se ausentes ou ilegiveis).
+    private static func evidenceFields(_ json: String) -> (source: String, hash: String) {
+        let d = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] ?? [:]
+        func f(_ k: String) -> String { ((d[k] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+        return (f("source"), f("skillFolderHash"))
+    }
+
+    // MARK: Sequencia decisiva do scan (no core, para ser testavel; a UI so exibe o resultado)
+    enum ScanOutcome: Equatable, Sendable {
+        case applied(count: Int)
+        case suspectLock(LockFile.Integrity, count: Int)  // inventario aplicado; origens vieram da evidencia; NAO rodar npx skills
+        case aborted(unreadable: [String])                // nada foi alterado
+    }
+
+    /// Ordem importa: (1) root ilegivel/obrigatorio ausente aborta ANTES de tocar no banco; (2) so lock `.ok` escreve
+    /// evidencia/baseline; (3) lock suspeito ainda atualiza o inventario, com origem da ultima evidencia boa.
+    func applyScan(_ scan: SkillScanner.Result, lock: LockFile.Inspection, allowShrink: Bool = false) throws -> ScanOutcome {
+        if !scan.unreadable.isEmpty {
+            let paths = scan.unreadable.map(\.url.path)
+            try log("error", "scan abortado, roots ilegiveis: \(paths)")
+            return .aborted(unreadable: paths)
+        }
+        if case .ok = lock.integrity, let snap = lock.snapshot {
+            try ingest(scan.infos, origins: lock.origins, hashes: lock.hashes, lock: snap, exposures: scan.exposures, allowShrink: allowShrink)
+            return .applied(count: scan.infos.count)
+        }
+        let k = try knownProvenance(includeLost: true)  // sem lock confiavel, a ultima evidencia (mesmo de entradas removidas) e o melhor que temos
+        try ingest(scan.infos, origins: k.origins, hashes: k.hashes, exposures: scan.exposures, allowShrink: allowShrink)
+        try log("error", "lock suspeito: \(lock.integrity); origens vieram da evidencia")
+        return .suspectLock(lock.integrity, count: scan.infos.count)
     }
 
     // MARK: Evidencia do lock (ultimo estado BOM conhecido; base para exibir/restaurar com lock ausente ou corrompido)
@@ -147,7 +199,8 @@ public extension Database {
         try query("""
             SELECT e.* FROM exposure e JOIN skill_compat c ON c.skill_name = e.skill_dir
             WHERE e.tool <> 'agents'  -- 'agents' = deposito canonico (armazenamento), nao e um harness
-              AND instr(',' || c.tools || ',', ',' || e.tool || ',') = 0 ORDER BY e.skill_dir, e.tool
+              AND instr(',' || c.tools || ',', ',' || replace(e.tool, '-plugin', '') || ',') = 0  -- 'claude-plugin' conta como 'claude'
+            ORDER BY e.skill_dir, e.tool
             """)
     }
 

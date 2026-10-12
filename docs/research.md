@@ -40,6 +40,15 @@ Dados lidos, não suposições. Refazer a verificação antes de confiar neles (
 Nota: sai exit 0 mesmo em falha de auth/trust — sempre ler a saída, nunca confiar no status.
 Tudo que volta de modelo externo é DADO não confiável: verificar no código antes de aplicar.
 
+## Rodada multi-modelo do ciclo A (Codex astra xhigh, omp deepseek-4.1 max, Hermes space-bunny ultra, Devin swe-2-max, Muse spark 1.3, Grok 4.6, pi glm-5.3 max, Cursor ask, Gemini 3.8 flash) — verificada e aplicada
+- **Lock = entrada não confiável**: chaves (sem NUL, `/`, `.`/`..`, controle, ≤128), entradas (objeto ≤64 KB), campos textuais limpos, arquivo regular ≤32 MB, `skills` tem de ser objeto; leitura única (`inspect`) → integridade, origens, hashes e evidência dos mesmos bytes; `snapshot()` passa pelo mesmo gate. `.unreadable` (permissão/IO) ≠ `.invalid` (não restaurar backup por cima de lock bom).
+- **Evidência não degrada**: entrada nova só substitui se tem `source` e não perdeu o hash; toda mudança grava `recovery_history` (`evidence-change`, antes/depois). Lacunas do lock são preenchidas pela evidência das entradas ainda no lock. `folder_hash` só do depósito canônico.
+- **Guards**: lock esvaziado com baseline>0 = `shrunk`; scan com root obrigatório ausente (depósito) ou base de plugins ilegível aborta sem tocar no banco; scan vazio e queda >50% (inventário ≥10) recusados (`allowShrink` explícito); sequência decisiva movida da UI para `Database.applyScan` (testada).
+- **SQLite**: bind com tamanho explícito (NUL), `busy_timeout`, rollback de migração, `close_v2`; temas por pasta fora do DELETE do scan; exposure/compat/theme na migração v3; `exposure.content_hash` reservado.
+- **safeEdit**: escreve no alvo do symlink, preserva permissões, não grava lock "vazio" se o formato mudou no meio.
+- **Rejeitados (falsos)**: "actor liberado durante await" (retido pela chamada), "path duplicado em exposure" (path é único), `json_extract` ausente (macOS tem), `..` como nome vindo do filesystem (POSIX não devolve).
+- **Pendente (ciclos B–E)**: restauração com `skillFolderHash` ≠ bytes instalados; origem herdada por nome de pasta precisa de confirmação na restauração; tema por (pasta, ferramenta); `exposure.scanned_at`; preencher `content_hash`; falha de listagem entre pré-checagem e scan (janela mínima); UI para `acceptLockBaseline`/`allowShrink`.
+
 ## Como reverificar (read-only)
 - `gh repo view <repo> --json pushedAt,...`; `gh api "repos/<r>/contents/<path>" -H "Accept: application/vnd.github.raw"`
 - Quebrados por harness: `find /Users/menon -maxdepth 3 -path "*/skills/*" -type l -xtype l -printf "%h\n" | sort | uniq -c | sort -rn`
