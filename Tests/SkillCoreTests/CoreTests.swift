@@ -93,6 +93,50 @@ private func tmp() -> URL {
     #expect(try Data(contentsOf: s2.appendingPathComponent(saved!)) == Data("{\"v\":1}".utf8)) // bytes, nao symlink
 }
 
+/// Teste decisivo do roadmap: o lock some/corrompe e ainda sabemos origens, ausencias e historico.
+@Test func evidenceSurvivesLockLossAndThemesSurviveRescan() async throws {
+    let dir = tmp(), depot = dir.appendingPathComponent("skills"), lockURL = dir.appendingPathComponent("lock.json")
+    for n in ["a", "b"] {
+        let d = depot.appendingPathComponent(n); try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        try Data("---\nname: \(n)\ndescription: d\n---\n".utf8).write(to: d.appendingPathComponent("SKILL.md"))
+    }
+    let plugin = dir.appendingPathComponent("plugins/skills/a") // homonimo de "a" no deposito
+    try FileManager.default.createDirectory(at: plugin, withIntermediateDirectories: true)
+    try Data("---\nname: a\ndescription: d\n---\n".utf8).write(to: plugin.appendingPathComponent("SKILL.md"))
+    try Data(#"{"version":3,"extra":1,"skills":{"a":{"source":"o/a","skillFolderHash":"h1","ref":"x"},"b":{"source":"o/b","skillFolderHash":"h2"}}}"#.utf8).write(to: lockURL)
+    let lf = LockFile(url: lockURL, skillsDir: depot)
+    let infos = Scanner.scan([Root(tool: "agents", url: depot), Root(tool: "claude-plugin", url: plugin.deletingLastPathComponent(), kind: .plugin)])
+    let db = try Database(path: ":memory:")
+    let snap = try lf.snapshot()
+    let e = try lf.entries()
+    try await db.ingest(infos, origins: e.compactMapValues { $0["source"] as? String }, hashes: e.compactMapValues { $0["skillFolderHash"] as? String }, lock: snap)
+    var rows = try await db.skills()
+    #expect(rows.first { $0["tool"]?.string == "claude-plugin" }?["origin"] == .null) // homonimo de plugin NAO herda origem
+    #expect(rows.first { $0["tool"]?.string == "agents" && $0["name"]?.string == "a" }?["origin"]?.string == "o/a")
+    #expect(try await db.setting("lock_count") == "2")                                  // atomico com o ingest
+
+    try await db.exec("UPDATE skill SET theme='gruvbox' WHERE name='b'")
+    try Data("{corrompido".utf8).write(to: lockURL)                                      // incidente: lock corrompido
+    #expect(lf.integrity() == .invalid)
+    let k = try await db.knownProvenance()                                              // evidencia continua la
+    #expect(k.origins["b"] == "o/b" && k.hashes["a"] == "h1")
+    try await db.ingest(infos, origins: k.origins, hashes: k.hashes)                     // scan SEM lock valido
+    rows = try await db.skills()
+    #expect(rows.first { $0["name"]?.string == "b" }?["origin"]?.string == "o/b")        // origem mantida
+    #expect(rows.first { $0["name"]?.string == "b" }?["theme"]?.string == "gruvbox")     // tema sobreviveu ao re-scan
+    #expect(try await db.query("SELECT entry_json FROM lock_evidence WHERE name='a'").first?["entry_json"]?.string?.contains("\"ref\":\"x\"") == true) // campos extras guardados
+
+    // lock volta sem "b": evidencia NAO e apagada, "b" aparece como perdido do lock
+    try Data(#"{"version":3,"skills":{"a":{"source":"o/a"}}}"#.utf8).write(to: lockURL)
+    try await db.ingest(infos, origins: ["a": "o/a"], lock: try lf.snapshot())
+    #expect(try await db.lostFromLock() == ["b"])
+    #expect(try await db.knownProvenance().origins["b"] == "o/b")
+
+    try await db.recordRecovery(kind: "restore", skill: "b", source: "/x", dest: "/y", result: "ok")
+    try await db.log("info", "ciclico", cap: 1); try await db.log("info", "ciclico2", cap: 1)
+    #expect(try await db.recoveries().count == 1)                                       // historico duravel, independente do log ciclico
+}
+
 @Test func snapshotFailsLoudlyOnMissingOrEmpty() throws {
     let dir = tmp(), b = Backup(root: dir.appendingPathComponent("bk"))
     #expect(throws: Backup.BackupError.self) { try b.snapshot([], reason: "t") }

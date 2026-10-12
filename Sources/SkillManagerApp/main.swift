@@ -32,31 +32,38 @@ import SkillCore
         let backup = Backup(root: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("SkillManager/backups"))
         struct Scan: Sendable { var infos: [SkillInfo]; var origins: [String: String]; var hashes: [String: String]
-            var lock: LockFile.Integrity; var unreadable: [String]; var backupError: String? }
+            var snapshot: LockFile.Snapshot?; var lock: LockFile.Integrity; var unreadable: [String]; var backupError: String? }
         let prev = (try? await db.setting("lock_count")).flatMap { $0 }.flatMap(Int.init)
         let s = await Task.detached(priority: .userInitiated) { () -> Scan in
             // Disco (plugins, scan, lock, backup) fora da main thread.
             let all = roots + Scanner.pluginRoots(under: pluginBase)
             let integrity = lock.integrity(previousCount: prev)
-            var origins: [String: String] = [:], hashes: [String: String] = [:], backupError: String?
+            var origins: [String: String] = [:], hashes: [String: String] = [:], backupError: String?, snap: LockFile.Snapshot?
             if case .ok = integrity, let e = try? lock.entries() {
                 origins = e.compactMapValues { $0["source"] as? String }
                 hashes = e.compactMapValues { $0["skillFolderHash"] as? String }
+                snap = try? lock.snapshot()
                 do { _ = try backup.dailyIfDue([lock.url]) } // so faz backup de lock VALIDO
                 catch { backupError = "\(error)" }
             }
-            return Scan(infos: Scanner.scan(all), origins: origins, hashes: hashes, lock: integrity,
+            return Scan(infos: Scanner.scan(all), origins: origins, hashes: hashes, snapshot: snap, lock: integrity,
                         unreadable: Scanner.unreadable(all).map(\.url.path), backupError: backupError)
         }.value
         do {
             if let e = s.backupError { try await db.log("error", "backup do lock falhou: \(e)") } // visivel no log, nao silencioso
-            // Scan incompleto ou lock suspeito NAO substitui o inventario: mantem o ultimo estado bom e avisa.
+            // Scan INCOMPLETO nao substitui o inventario. Lock suspeito NAO impede o scan: o inventario vem do disco e a
+            // origem vem da ULTIMA EVIDENCIA BOA (lock_evidence); a evidencia so e escrita com lock integro.
             if !s.unreadable.isEmpty { try await db.log("error", "scan abortado, roots ilegiveis: \(s.unreadable)"); status = "scan abortado (root ilegivel)"; return }
-            guard case .ok(let n) = s.lock else { try await db.log("error", "lock suspeito: \(s.lock)"); status = "lock suspeito: \(s.lock) (nao rode npx skills)"; return }
-            try await db.ingest(s.infos, origins: s.origins, hashes: s.hashes)
-            try await db.set("lock_count", String(n))
+            if case .ok = s.lock {
+                try await db.ingest(s.infos, origins: s.origins, hashes: s.hashes, lock: s.snapshot)
+                status = "\(s.infos.count) skills"
+            } else {
+                let k = try await db.knownProvenance()
+                try await db.ingest(s.infos, origins: k.origins, hashes: k.hashes)
+                try await db.log("error", "lock suspeito: \(s.lock); origens vieram da evidencia")
+                status = "LOCK SUSPEITO (\(s.lock)) — nao rode npx skills; origens da ultima evidencia boa"
+            }
             rows = try await db.skills()
-            status = "\(rows.count) skills"
         } catch { status = "erro: \(error)" }
     }
 }

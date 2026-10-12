@@ -5,7 +5,7 @@ import SQLite3
 /// Sem caches paralelos: a UI le daqui (paginado) e o SQLite cuida do buffer (WAL + page cache).
 public actor Database {
     public enum DBError: Error { case open(String), sql(String) }
-    public enum Value: Sendable { case int(Int64), text(String), null }
+    public enum Value: Sendable, Equatable { case int(Int64), text(String), null }
     public typealias Row = [String: Value]
 
     // nonisolated(unsafe): so o actor usa a conexao; o deinit (unico acesso externo) roda sem concorrencia.
@@ -122,6 +122,22 @@ public actor Database {
         CREATE TABLE log (id INTEGER PRIMARY KEY, ts TEXT NOT NULL, level TEXT NOT NULL, msg TEXT NOT NULL);
         CREATE TABLE stat_snapshot (  -- uma linha por scan: alimenta os graficos de evolucao
           ts TEXT NOT NULL, total INTEGER NOT NULL, broken INTEGER NOT NULL, bad INTEGER NOT NULL, ctx_tokens INTEGER NOT NULL
+        );
+        """,
+        // v2 (ciclo A): evidencia do lock e historico de recuperacao. NUNCA apagar linhas daqui: sao o dado de recuperacao.
+        """
+        CREATE TABLE lock_evidence (
+          name TEXT PRIMARY KEY,               -- chave da entrada no lock
+          entry_json TEXT NOT NULL,            -- entrada COMPLETA (ref, pluginName e campos desconhecidos inclusos)
+          lock_version INTEGER NOT NULL,
+          first_seen TEXT NOT NULL,
+          last_seen TEXT NOT NULL,             -- ultima leitura com lock integro que continha a entrada
+          in_lock INTEGER NOT NULL DEFAULT 1   -- 0 = sumiu do lock depois (evidencia mantida)
+        );
+        CREATE TABLE recovery_history (
+          id INTEGER PRIMARY KEY, ts TEXT NOT NULL, kind TEXT NOT NULL,   -- restore | link-repair | lock-repair | lock-rebuild
+          skill TEXT NOT NULL, source_path TEXT, dest_path TEXT, evidence TEXT, backup TEXT,
+          before_state TEXT, after_state TEXT, result TEXT NOT NULL, error TEXT
         );
         """,
     ]

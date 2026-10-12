@@ -47,6 +47,16 @@ public struct LockFile: Sendable {
         try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any] ?? [:]
     }
 
+    /// Foto do lock para o banco: entradas como JSON canonico (chaves ordenadas), preservando campos desconhecidos.
+    public struct Snapshot: Sendable { public let version: Int; public let entries: [String: String] }
+
+    public func snapshot() throws -> Snapshot {
+        let root = try load()
+        let skills = root["skills"] as? [String: Any] ?? [:]
+        let enc = try skills.mapValues { String(decoding: try JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]), as: UTF8.self) }
+        return Snapshot(version: root["version"] as? Int ?? 0, entries: enc)
+    }
+
     public func entries() throws -> [String: [String: Any]] {
         (try load()["skills"] as? [String: [String: Any]]) ?? [:]
     }
