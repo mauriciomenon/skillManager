@@ -49,18 +49,26 @@ public struct LockFile: Sendable {
         (try load()["skills"] as? [String: [String: Any]]) ?? [:]
     }
 
+    public enum LockError: Error, Equatable {
+        /// Maioria das entradas sem pasta = deposito perdido/indisponivel (incidente), NAO drift. O lock e o dado de recuperacao.
+        case massLoss(orphans: Int, of: Int)
+    }
+
+    /// Erro de IO no deposito PROPAGA: deposito ilegivel nao e deposito vazio.
     public func drift() throws -> Drift {
-        let fm = FileManager.default
         let locked = Set(try entries().keys)
-        let onDisk = Set((try? fm.contentsOfDirectory(atPath: skillsDir.path))?.filter { !$0.hasPrefix(".") } ?? [])
+        let onDisk = Set(try FileManager.default.contentsOfDirectory(atPath: skillsDir.path).filter { !$0.hasPrefix(".") })
         return Drift(orphanEntries: locked.subtracting(onDisk).sorted(), unmanaged: onDisk.subtracting(locked).sorted())
     }
 
     /// Remove do lock as entradas orfas. Retorna o que foi removido. Backup automatico via `Backup.safeEdit`.
+    /// Recusa (`massLoss`) quando >50% das entradas estao orfas: nesse caso o caminho e RESTAURAR, nao podar.
     @discardableResult
     public func repairOrphans(backup: Backup) throws -> [String] {
+        let total = try entries().count
         let orphans = try drift().orphanEntries
         guard !orphans.isEmpty else { return [] }
+        if total >= 4, orphans.count * 2 > total { throw LockError.massLoss(orphans: orphans.count, of: total) }
         try backup.safeEdit(url, reason: "lock-repair") { data in
             var root = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
             var skills = root["skills"] as? [String: Any] ?? [:]

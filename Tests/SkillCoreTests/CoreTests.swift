@@ -66,6 +66,52 @@ private func tmp() -> URL {
     #expect((after["skills"] as! [String: Any]).keys.sorted() == ["alive"])
 }
 
+@Test func depotUnreadableOrMassLossNeverWipesLock() throws {
+    let dir = tmp(), lock = dir.appendingPathComponent("l.json")
+    try Data(#"{"version":3,"skills":{"a":{},"b":{},"c":{},"d":{}}}"#.utf8).write(to: lock)
+    let bk = Backup(root: dir.appendingPathComponent("bk"))
+    // deposito inexistente/ilegivel: propaga erro (antes virava "tudo orfao" e apagava o lock)
+    let gone = LockFile(url: lock, skillsDir: dir.appendingPathComponent("nope"))
+    #expect(throws: (any Error).self) { try gone.repairOrphans(backup: bk) }
+    // deposito existe mas vazio com lock cheio = incidente: recusa podar
+    let empty = dir.appendingPathComponent("empty"); try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+    #expect(throws: LockFile.LockError.massLoss(orphans: 4, of: 4)) { try LockFile(url: lock, skillsDir: empty).repairOrphans(backup: bk) }
+    #expect(try LockFile(url: lock, skillsDir: empty).entries().count == 4) // lock intacto
+}
+
+@Test func backupIsUniqueClampedAndFollowsSymlinks() throws {
+    let dir = tmp(), real = dir.appendingPathComponent("real.json"), link = dir.appendingPathComponent("link.json")
+    try Data("{\"v\":1}".utf8).write(to: real)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+    let b = Backup(root: dir.appendingPathComponent("bk"), keep: 0) // 0 vira 1: nunca poda o backup recem-feito
+    #expect(b.keep == 1)
+    let t = Date()
+    let s1 = try b.snapshot([link], reason: "../x y", now: t), s2 = try b.snapshot([link], reason: "../x y", now: t)
+    #expect(s1 != s2)                                          // mesmo segundo nao colide
+    #expect(s1.deletingLastPathComponent().path == b.root.path) // reason nao escapa do root
+    let saved = try FileManager.default.subpathsOfDirectory(atPath: s2.path).first { $0.hasSuffix("link.json") }
+    #expect(try Data(contentsOf: s2.appendingPathComponent(saved!)) == Data("{\"v\":1}".utf8)) // bytes, nao symlink
+}
+
+@Test func safeEditRefusesWhenFileChangedMeanwhile() throws {
+    let dir = tmp(), f = dir.appendingPathComponent("f.json")
+    try Data("old".utf8).write(to: f)
+    let b = Backup(root: dir.appendingPathComponent("bk"))
+    #expect(throws: Backup.BackupError.self) {
+        try b.safeEdit(f) { _ in try Data("intruso".utf8).write(to: f); return Data("new".utf8) } // outro processo escreve no meio
+    }
+    #expect(try String(contentsOf: f, encoding: .utf8) == "intruso") // nao sobrescrevemos o escritor concorrente
+}
+
+@Test func unreadableRootIsReportedButMissingIsNot() throws {
+    let dir = tmp(), locked = dir.appendingPathComponent("locked")
+    try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
+    try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path) }
+    let r = Scanner.unreadable([Root(tool: "a", url: locked), Root(tool: "b", url: dir.appendingPathComponent("absent"))])
+    #expect(r.map(\.tool) == ["a"])
+}
+
 @Test func lockPathHonorsXDG() {
     #expect(LockFile.standard(env: ["XDG_STATE_HOME": "/x/state"]).url.path == "/x/state/skills/.skill-lock.json")
     #expect(LockFile.standard(env: [:]).url.path.hasSuffix("/.agents/.skill-lock.json"))

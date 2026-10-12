@@ -23,7 +23,9 @@ public extension Database {
     }
 
     // MARK: Ingestao de scan (substitui o estado inteiro numa transacao + snapshot p/ graficos)
-    func ingest(_ infos: [SkillInfo], origins: [String: String], themes: [String: String] = [:]) throws {
+    /// `hashes` = skillFolderHash do lock por nome de pasta (base da restauracao verificada).
+    /// ponytail: origem/hash casam por nome de pasta; skills de plugin homonimas herdam a origem do lock. Chavear por real_path se incomodar.
+    func ingest(_ infos: [SkillInfo], origins: [String: String], hashes: [String: String] = [:], themes: [String: String] = [:]) throws {
         let now = isoStamp()
         try transaction {
             try exec("DELETE FROM skill")  // cascade limpa issue
@@ -33,12 +35,13 @@ public extension Database {
                 if health == "bad" { bad += 1 }
                 if i.realPath == nil { broken += 1 } else { tokens += Budget.tokens(name: i.name, description: i.description) }
                 try exec("""
-                    INSERT INTO skill(name,path,real_path,tool,origin,kind,theme,description,desc_chars,body_chars,health,scanned_at)
-                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+                    INSERT INTO skill(name,path,real_path,tool,origin,kind,theme,description,desc_chars,body_chars,folder_hash,health,scanned_at)
+                    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
                     """, [.text(i.name), .text(i.path), i.realPath.map { .text($0) } ?? .null, .text(i.tool),
                           origins[i.dirName].map { .text($0) } ?? .null, .text(i.kind.rawValue),
                           themes[i.dirName].map { .text($0) } ?? .null, .text(i.description),
-                          .int(Int64(i.description.count)), .int(Int64(i.bodyChars)), .text(health), .text(now)])
+                          .int(Int64(i.description.count)), .int(Int64(i.bodyChars)),
+                          hashes[i.dirName].map { .text($0) } ?? .null, .text(health), .text(now)])
                 for iss in i.issues {
                     try exec("INSERT INTO issue(skill_id,code,severity,detail) VALUES((SELECT id FROM skill WHERE path=?),?,?,?)",
                               [.text(i.path), .text(iss.code), .text(iss.severity.rawValue), .text(iss.detail)])

@@ -67,7 +67,11 @@ public actor Database {
     public func transaction<T>(_ body: () throws -> T) throws -> T {
         try Self.run(db, "BEGIN IMMEDIATE")
         do { let v = try body(); try Self.run(db, "COMMIT"); return v }
-        catch { try? Self.run(db, "ROLLBACK"); throw error }
+        catch {
+            do { try Self.run(db, "ROLLBACK") }
+            catch let rb { throw DBError.sql("\(error); rollback falhou: \(rb)") }
+            throw error
+        }
     }
 
     // MARK: Internals

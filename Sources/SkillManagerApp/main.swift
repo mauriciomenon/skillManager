@@ -29,14 +29,30 @@ import SkillCore
         let roots = [Root(tool: "agents", url: lock.skillsDir), Root(tool: "claude", url: home.appendingPathComponent(".claude/skills")),
                      Root(tool: "codex", url: home.appendingPathComponent(".codex/skills"))]
         let pluginBase = home.appendingPathComponent(".claude/plugins")
-        let result = await Task.detached(priority: .userInitiated) { () -> ([SkillInfo], [String: String]) in
-            // Descoberta de plugins percorre o disco: fica fora da main thread.
-            let infos = Scanner.scan(roots + Scanner.pluginRoots(under: pluginBase))
-            let origins = ((try? lock.entries()) ?? [:]).compactMapValues { $0["source"] as? String }
-            return (infos, origins)
+        let backup = Backup(root: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("SkillManager/backups"))
+        struct Scan: Sendable { var infos: [SkillInfo]; var origins: [String: String]; var hashes: [String: String]
+            var lock: LockFile.Integrity; var unreadable: [String] }
+        let prev = (try? await db.setting("lock_count")).flatMap { $0 }.flatMap(Int.init)
+        let s = await Task.detached(priority: .userInitiated) { () -> Scan in
+            // Disco (plugins, scan, lock, backup) fora da main thread.
+            let all = roots + Scanner.pluginRoots(under: pluginBase)
+            let integrity = lock.integrity(previousCount: prev)
+            var origins: [String: String] = [:], hashes: [String: String] = [:]
+            if case .ok = integrity, let e = try? lock.entries() {
+                origins = e.compactMapValues { $0["source"] as? String }
+                hashes = e.compactMapValues { $0["skillFolderHash"] as? String }
+                _ = try? backup.dailyIfDue([lock.url]) // so faz backup de lock VALIDO
+            }
+            return Scan(infos: Scanner.scan(all), origins: origins, hashes: hashes, lock: integrity,
+                        unreadable: Scanner.unreadable(all).map(\.url.path))
         }.value
         do {
-            try await db.ingest(result.0, origins: result.1)
+            // Scan incompleto ou lock suspeito NAO substitui o inventario: mantem o ultimo estado bom e avisa.
+            if !s.unreadable.isEmpty { try await db.log("error", "scan abortado, roots ilegiveis: \(s.unreadable)"); status = "scan abortado (root ilegivel)"; return }
+            guard case .ok(let n) = s.lock else { try await db.log("error", "lock suspeito: \(s.lock)"); status = "lock suspeito: \(s.lock) (nao rode npx skills)"; return }
+            try await db.ingest(s.infos, origins: s.origins, hashes: s.hashes)
+            try await db.set("lock_count", String(n))
             rows = try await db.skills()
             status = "\(rows.count) skills"
         } catch { status = "erro: \(error)" }

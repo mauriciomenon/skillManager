@@ -10,6 +10,7 @@ App macOS (SwiftUI + SwiftPM). `SkillCore` = toda a lógica, sem UI e sem deps; 
 1. **Toda escrita em arquivo de terceiros** (lock do npx skills, configs de harnesses, SKILL.md) passa por `Backup.safeEdit` (backup ISO antes, escrita atômica).
 2. **Nunca espelhar nem duplicar** `~/.agents/skills` (depósito canônico). O app só lê, repara links e edita no lugar.
 3. **Lock**: caminho via `LockFile.standard()` (respeita `XDG_STATE_HOME`). Rodar `integrity()` antes de qualquer `npx skills add/update/remove`; se != `.ok`, parar.
+3b. **Deposito ilegivel ≠ vazio; muitas órfãs ≠ drift.** Nunca `try?` em inventário de disco. `repairOrphans` recusa >50% órfãs (restaurar, não podar). Scan com root ilegível ou lock suspeito NÃO substitui o inventário.
 4. SQLite é a única fonte de estado; só o actor `Database` o toca. Sem `try?` em escrita no banco.
 5. Scan sempre fora da main thread; dedupe por caminho real (`~/.claude/skills` é symlink p/ `~/.agents/skills`).
 

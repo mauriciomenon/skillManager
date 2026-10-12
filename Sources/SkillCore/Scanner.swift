@@ -60,6 +60,13 @@ public enum Scanner {
         return out
     }
 
+    /// Roots que EXISTEM mas nao puderam ser lidos (permissao/IO). Root ausente e normal e nao conta.
+    /// O chamador deve recusar substituir o inventario quando esta lista nao for vazia.
+    public static func unreadable(_ roots: [Root]) -> [Root] {
+        let fm = FileManager.default
+        return roots.filter { fm.fileExists(atPath: $0.url.path) && (try? fm.contentsOfDirectory(atPath: $0.url.path)) == nil }
+    }
+
     /// Acha pastas `skills/` de plugins (ex.: ~/.claude/plugins/cache/<mkt>/<plugin>/<ver>/skills). Profundidade limitada;
     /// nao desce dentro de uma `skills/` encontrada nem em node_modules/.git.
     public static func pluginRoots(under base: URL, tool: String = "claude-plugin", maxDepth: Int = 7) -> [Root] {
