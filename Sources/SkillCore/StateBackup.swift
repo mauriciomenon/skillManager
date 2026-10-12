@@ -1,0 +1,79 @@
+import Foundation
+
+/// Backup em JSON do que o `skills.db` guarda e NAO se reconstroi do disco: evidencia do lock, historico de recuperacao,
+/// regra "so estas ferramentas" (`skill_compat`), temas e aprovacoes. Apagar o banco nao perde skill nem lock (invariante 3f),
+/// mas perderia estas decisoes do usuario; este arquivo (pequeno, validado, via `Backup.snapshot`) permite recupera-las.
+/// Tabelas DERIVADAS (skill, exposure, issue, stat_snapshot) ficam de fora: o proximo scan as refaz.
+public enum StateBackup {
+    public enum Invalid: Error, Equatable { case notState, newerVersion(Int), unknownTable(String), unknownColumn(table: String, column: String) }
+
+    static let version = 1
+    /// Allowlist de tabelas E colunas: o JSON de importacao e entrada nao confiavel, nada dele vira nome de SQL sem passar por aqui.
+    static let tables: [String: [String]] = [
+        "lock_evidence": ["name", "entry_json", "lock_version", "first_seen", "last_seen", "in_lock"],
+        "recovery_history": ["id", "ts", "kind", "skill", "source_path", "dest_path", "evidence", "backup", "before_state", "after_state", "result", "error"],
+        "skill_compat": ["skill_name", "kind", "tools"],
+        "skill_theme": ["dir_name", "kind", "theme"],
+        "approved_root": ["path", "kind", "tool", "added_at"],
+    ]
+
+    /// Para `Backup.snapshot(validate:)`: so aceita um JSON de estado inteiro, de versao conhecida.
+    public static func isValid(_ data: Data) -> Bool {
+        guard let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any], (o["version"] as? Int) == version,
+              let t = o["tables"] as? [String: Any] else { return false }
+        return t.keys.allSatisfy { tables[$0] != nil }
+    }
+}
+
+public extension Database {
+    /// Estado do usuario em JSON (somente leitura).
+    func exportState() throws -> Data {
+        var out: [String: Any] = [:]
+        for (table, cols) in StateBackup.tables {
+            out[table] = try query("SELECT \(cols.joined(separator: ", ")) FROM \(table)").map { r in
+                r.mapValues { v -> Any in switch v { case .int(let i): i; case .text(let s): s; case .null: NSNull() } }
+            }
+        }
+        return try JSONSerialization.data(withJSONObject: ["version": StateBackup.version, "tables": out], options: [.sortedKeys, .prettyPrinted])
+    }
+
+    /// Grava o JSON em `file` (atomico) e o entrega ao `Backup` (copia datada, validada). Devolve a pasta do snapshot.
+    @discardableResult
+    func backupState(to backup: Backup, file: URL) throws -> URL {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try exportState().write(to: file, options: .atomic)
+        return try backup.snapshot([file], reason: "state", validate: StateBackup.isValid)
+    }
+
+    /// Reimporta um estado salvo. NUNCA sobrescreve: linha que ja existe (mesma chave) vence, so entra o que falta -- o que o usuario
+    /// decidiu depois do backup nao e desfeito. Devolve quantas linhas entraram. Tudo ou nada (transacao).
+    @discardableResult
+    func importState(_ data: Data) throws -> Int {
+        guard StateBackup.isValid(data) else {
+            if let v = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["version"] as? Int, v > StateBackup.version { throw StateBackup.Invalid.newerVersion(v) }
+            throw StateBackup.Invalid.notState
+        }
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any], let tbls = root["tables"] as? [String: Any] else { throw StateBackup.Invalid.notState }
+        // Valida TUDO antes de tocar no banco (nome de coluna vem do arquivo): um arquivo adulterado nao entra pela metade.
+        var plan: [(sql: String, args: [Value])] = []
+        for (table, rowsAny) in tbls.sorted(by: { $0.key < $1.key }) {
+            guard let allowed = StateBackup.tables[table] else { throw StateBackup.Invalid.unknownTable(table) }
+            for row in (rowsAny as? [[String: Any]]) ?? [] {
+                let cols = row.keys.sorted()
+                if let bad = cols.first(where: { !allowed.contains($0) }) { throw StateBackup.Invalid.unknownColumn(table: table, column: bad) }
+                let args: [Value] = cols.map { c in
+                    switch row[c] { case let n as NSNumber: .int(n.int64Value); case let s as String: .text(s); default: .null }
+                }
+                plan.append(("INSERT OR IGNORE INTO \(table) (\(cols.joined(separator: ","))) VALUES (\(cols.map { _ in "?" }.joined(separator: ",")))", args))
+            }
+        }
+        return try transaction {
+            var added = 0
+            for p in plan {
+                try exec(p.sql, p.args)
+                added += Int(try query("SELECT changes() AS n").first?["n"]?.int ?? 0)
+            }
+            return added
+        }
+    }
+}
