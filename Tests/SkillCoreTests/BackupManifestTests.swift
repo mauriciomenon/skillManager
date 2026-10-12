@@ -1,0 +1,49 @@
+import Foundation
+import Testing
+@testable import SkillCore
+
+/// Ciclo C: backup que PROVA que esta completo. Faltando, alterado ou sobrando = nao confiavel e nunca usado para restaurar.
+@Test func snapshotsCarryAManifestAndVerificationCatchesIncompleteOrTamperedBackups() throws {
+    let fm = FileManager.default
+    let dir = fm.temporaryDirectory.appendingPathComponent("sm-man-\(UUID().uuidString)"); try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: dir) }
+    let lockURL = dir.appendingPathComponent("lock.json")
+    let good = Data(#"{"version":3,"skills":{"a":{"source":"o/a"},"b":{"source":"o/b"}}}"#.utf8)
+    try good.write(to: lockURL)
+    let backup = Backup(root: dir.appendingPathComponent("bk"))
+    let snap = try backup.snapshot([lockURL], reason: "t", validate: LockFile.isValidLock)
+
+    var v = backup.verify(snap)
+    #expect(v.isOK && v.files == 1 && v.summary.hasPrefix("verificado"))
+    #expect(try backup.latestVerified()?.lastPathComponent == snap.lastPathComponent)
+
+    // ensaio isolado: confere o manifesto numa copia e valida o lock; o snapshot real nao muda
+    let r = backup.rehearse(snap, fileNamed: "lock.json", validate: LockFile.isValidLock)
+    #expect(r.verification.isOK, "\(r.verification)")
+    #expect(r.restorable)
+    #expect(backup.verify(snap).isOK)
+
+    // arquivo alterado depois de gravado (corrupcao silenciosa): acusado, e a restauracao RECUSA
+    let inSnap = try #require(try fm.subpathsOfDirectory(atPath: snap.path).first { $0.hasSuffix("lock.json") })
+    let target = snap.appendingPathComponent(inSnap)
+    try Data(#"{"version":3,"skills":{}}"#.utf8).write(to: target)                 // ainda um lock "valido", mas diferente do que foi salvo
+    v = backup.verify(snap)
+    #expect(!v.isOK && v.changed == [inSnap] && v.summary.hasPrefix("INCOMPLETO"))
+    #expect(try backup.latestVerified() == nil)
+    let lock = LockFile(url: lockURL, skillsDir: dir.appendingPathComponent("skills"))
+    #expect(throws: Backup.BackupError.self) { try lock.restore(from: snap, backup: backup) }
+    #expect(try Data(contentsOf: lockURL) == good)                                  // o lock real ficou como estava
+
+    // faltando e sobrando
+    try fm.removeItem(at: target)
+    try Data("lixo".utf8).write(to: snap.appendingPathComponent("extra.txt"))
+    v = backup.verify(snap)
+    #expect(v.missing == [inSnap] && v.extra == ["extra.txt"])
+
+    // backup antigo (sem manifesto) nao e "verificado", mas nao e bloqueado se o conteudo for um lock valido
+    let old = dir.appendingPathComponent("bk/2026-01-01T00-00-00Z_old-aaaaaa/x"); try fm.createDirectory(at: old, withIntermediateDirectories: true)
+    try good.write(to: old.appendingPathComponent("lock.json"))
+    let o = backup.verify(old.deletingLastPathComponent())
+    #expect(!o.hasManifest && !o.isOK && o.summary.hasPrefix("sem manifesto"))
+    try lock.restore(from: old.deletingLastPathComponent(), backup: backup)
+}

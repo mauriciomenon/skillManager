@@ -161,6 +161,9 @@ public struct LockFile: Sendable {
         guard let rel = try fm.subpathsOfDirectory(atPath: snapshot.path).first(where: {
             ($0 as NSString).lastPathComponent == name || ($0.hasPrefix("_outside/") && ($0 as NSString).lastPathComponent.hasSuffix("-" + name)) })
         else { throw Backup.BackupError.missing(snapshot.path) }
+        // Snapshot com manifesto que nao confere (arquivo alterado/faltando/sobrando) NAO e restaurado: pode ser um backup meio gravado.
+        let check = backup.verify(snapshot)
+        if check.hasManifest, !check.isOK { throw Backup.BackupError.invalidContent("\(snapshot.path): \(check.summary)") }
         let bytes = try Data(contentsOf: snapshot.appendingPathComponent(rel))
         guard Self.isValidLock(bytes) else { throw Backup.BackupError.invalidContent(snapshot.path) }
         if fm.fileExists(atPath: url.path) { try backup.safeEdit(url, reason: "pre-restore") { _ in bytes } }

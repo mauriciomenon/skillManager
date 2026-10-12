@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 /// Timestamp ISO-8601 seguro para nome de arquivo (sem ':'), ex.: 2026-10-12T13-45-02Z
 public func isoStamp(_ d: Date = Date()) -> String {
@@ -45,6 +46,7 @@ public struct Backup: Sendable {
                     try bytes.write(to: dest)
                 }
             }
+            try Self.writeManifest(in: tmp)        // hash de cada arquivo ANTES de publicar: um snapshot sem manifesto nunca e "bom"
             try fm.createDirectory(at: root, withIntermediateDirectories: true)
             try fm.moveItem(at: tmp, to: final)
         } catch { try? fm.removeItem(at: tmp); throw error }
