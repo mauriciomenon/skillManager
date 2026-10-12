@@ -154,6 +154,63 @@ struct CLIReportSheet: View {
     }
 }
 
+// MARK: Diff da reconstrucao do lock (ciclo E): o usuario escolhe entrada por entrada; o que diverge do hash vem desmarcado
+struct RebuildSheet: View {
+    let model: Model
+    let plan: LockRebuildPlan
+    @State private var picked: Set<String>
+    @Environment(\.skin) private var skin
+    @Environment(\.dismiss) private var dismiss
+
+    init(model: Model, plan: LockRebuildPlan) {
+        self.model = model; self.plan = plan
+        _picked = State(initialValue: Set(plan.add.filter { $0.hash != .differs }.map(\.name)))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(plan.base == .create ? "Recriar o lock" : "Reconstruir o lock").font(.title3.weight(.semibold))
+            Text(plan.base == .create ? "O arquivo do lock não existe. Será criado só com as entradas marcadas." : "O lock tem \(plan.existing) entrada(s). Serão acrescentadas só as marcadas; nenhuma existente muda. Backup antes de gravar.")
+                .font(.callout).foregroundStyle(skin.muted)
+            HStack {
+                Button("Todas") { picked = Set(plan.add.map(\.name)) }
+                Button("Nenhuma") { picked = [] }
+                Button("Inverter") { picked = Set(plan.add.map(\.name)).subtracting(picked) }
+                Spacer()
+                Text("\(picked.count) de \(plan.add.count)").font(.caption).foregroundStyle(skin.muted)
+            }.controlSize(.small)
+            List(plan.add, id: \.name) { i in
+                Toggle(isOn: Binding(get: { picked.contains(i.name) }, set: { if $0 { picked.insert(i.name) } else { picked.remove(i.name) } })) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack { Text(i.name).font(.callout.weight(.medium)); Spacer(); hashBadge(i.hash) }
+                        Text(i.source ?? "sem origem na evidência").font(.caption).foregroundStyle(skin.muted)
+                    }
+                }
+            }.frame(height: 240).scrollContentBackground(.hidden)
+            if !plan.skipped.isEmpty {
+                Text("Não entram (\(plan.skipped.count)): " + plan.skipped.sorted { $0.key < $1.key }.map { "\($0.key) — \($0.value)" }.joined(separator: "; "))
+                    .font(.caption).foregroundStyle(skin.warn).lineLimit(3)
+            }
+            Text("“Pasta mudou” = o conteúdo atual não bate com o hash que o lock registrou (a skill foi editada ou é outra versão). Vem desmarcado.").font(.caption).foregroundStyle(skin.muted)
+            HStack {
+                Spacer()
+                Button("Cancelar", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Gravar \(picked.count)") { model.applyRebuild(plan, names: picked); dismiss() }.keyboardShortcut(.defaultAction).disabled(picked.isEmpty)
+            }
+        }
+        .padding(20).frame(width: 600).modifier(Themed(skin: skin))
+    }
+
+    private func hashBadge(_ h: LockRebuildPlan.HashStatus) -> some View {
+        let (t, c, i): (String, Color, String) = switch h {
+        case .matches: ("hash confere", skin.ok, "checkmark.seal.fill")
+        case .differs: ("pasta mudou", skin.warn, "exclamationmark.triangle.fill")
+        case .unknown: ("hash desconhecido", skin.muted, "questionmark.circle")
+        }
+        return Label(t, systemImage: i).font(.caption).foregroundStyle(c)
+    }
+}
+
 struct InstallSheet: View {
     let model: Model
     @State private var source = ""

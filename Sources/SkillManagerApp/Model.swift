@@ -10,6 +10,10 @@ import SkillCore
         let url: URL; let date: Date; let kind: String; let verification: BackupVerification; var rehearsal: Bool?
         var id: String { url.path }
     }
+    /// Reconstrucao do lock (ciclo E): o plano atual (se ha o que acrescentar) e a folha de aprovacao do diff.
+    struct RebuildBox: Identifiable { let id = UUID(); let plan: LockRebuildPlan }
+    var rebuildPlan: LockRebuildPlan?
+    var rebuilding: RebuildBox?
     var backupRows: [BackupRow] = []
     var confirmingLockRestore: BackupRow?
     var recoveries: [Database.Row] = []              // diario duravel (restaurar, links, comandos do CLI, mudancas de evidencia)
@@ -216,10 +220,27 @@ import SkillCore
         canUndo = ((try? await db.lastLinkBatch())?.isEmpty == false)
         lost = (try? await db.restoreCandidates()) ?? [:]
         suggestions = (try? await db.suggestions()) ?? []
+        rebuildPlan = (try? await db.lockRebuildPlan()).flatMap { $0.isEmpty ? nil : $0 }
         if let r = try? await db.rootProposals() { proposedFolders = r.proposed; approvedFolders = r.approved }
         recoveries = (try? await db.recoveries(limit: 500)) ?? []
         logRows = (try? await db.recentLog(300)) ?? []
         await refreshBackups()
+    }
+
+    /// Aplica SO as entradas que o usuario marcou no diff; o core revalida contra o disco e recusa se algo mudou.
+    func applyRebuild(_ plan: LockRebuildPlan, names: Set<String>) {
+        guard let db else { return }
+        rebuilding = nil
+        var p = plan; p.add = plan.add.filter { names.contains($0.name) }
+        guard !p.add.isEmpty else { return }
+        Task {
+            do {
+                let backup = Backup(root: StateBackup.appSupport.appendingPathComponent("backups"))
+                let added = try await db.applyLockRebuild(p, backup: backup)
+                status = "lock reconstruído: \(added.count) entrada(s) acrescentada(s)"
+                await rescan(); await refreshActions(); await refreshBackups()
+            } catch { status = "reconstrução recusada: \(error)" }
+        }
     }
 
     // MARK: Backups verificaveis (ciclo C): verificar, ensaiar a restauracao, restaurar o lock de um snapshot que PROVA estar completo

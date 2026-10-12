@@ -8,15 +8,15 @@ struct SuggestionsBanner: View {
     @State private var open = false   // recolhido por padrao: uma linha; aberto, rola dentro de uma altura limitada (nunca empurra a lista para fora)
 
     var body: some View {
-        if !model.suggestions.isEmpty {
+        if !model.suggestions.isEmpty || model.rebuildPlan != nil {
             VStack(alignment: .leading, spacing: 8) {
                 Button { withAnimation(.snappy) { open.toggle() } } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "wand.and.stars").foregroundStyle(skin.accent)
                         Text("Correções automáticas").font(.callout.weight(.semibold))
-                        Text("\(model.suggestions.count)").font(.caption.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 1)
+                        Text("\(model.suggestions.count + (model.rebuildPlan == nil ? 0 : 1))").font(.caption.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 1)
                             .background(skin.accent.opacity(0.18), in: Capsule())
-                        Text(model.suggestions.map { "\($0.items.count)" }.joined(separator: " · ") + " skills").font(.caption).foregroundStyle(skin.muted)
+                        Text((model.suggestions.map { "\($0.items.count)" } + (model.rebuildPlan.map { ["lock +\($0.add.count)"] } ?? [])).joined(separator: " · ")).font(.caption).foregroundStyle(skin.muted)
                         Spacer()
                         Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption).foregroundStyle(skin.muted)
                     }.contentShape(Rectangle())
@@ -32,6 +32,17 @@ struct SuggestionsBanner: View {
                                     }
                                     Spacer(minLength: 8)
                                     Button("Revisar…") { model.propose(s.kind, items: s.items) }.controlSize(.small).buttonStyle(.borderedProminent)
+                                }
+                            }
+                            if let rp = model.rebuildPlan {
+                                HStack(alignment: .center, spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(rp.base == .create ? "Recriar o lock a partir da evidência (\(rp.add.count) entradas)" : "Reconstruir o lock: \(rp.add.count) entrada(s) conhecida(s) faltam")
+                                            .font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                                        Text("Só acrescenta o que você aprovar, de skills cuja pasta existe no depósito. Nada existente é alterado; há backup antes.").font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
+                                    }
+                                    Spacer(minLength: 8)
+                                    Button("Revisar…") { model.rebuilding = Model.RebuildBox(plan: rp) }.controlSize(.small).buttonStyle(.borderedProminent)
                                 }
                             }
                         }

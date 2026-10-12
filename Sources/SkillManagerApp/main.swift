@@ -43,6 +43,7 @@ struct ContentView: View {
         .sheet(item: $model.proposal) { ProposalSheet(model: model, proposal: $0) }
         .sheet(item: $model.editingRestriction) { RestrictionSheet(model: model, group: $0.items) }
         .sheet(item: $model.editingTheme) { ThemeSheet(model: model, group: $0.items) }
+        .sheet(item: $model.rebuilding) { RebuildSheet(model: model, plan: $0.plan) }
         .sheet(item: $model.cliPlan) { CLIPlanSheet(model: model, plan: $0) }
         .sheet(item: $model.cliReport) { CLIReportSheet(report: $0) }
         .sheet(isPresented: $model.installing) { InstallSheet(model: model) }
