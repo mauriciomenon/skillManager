@@ -28,6 +28,7 @@ struct HistoryView: View {
                 if tab == 0 { ForEach(Array(actions.enumerated()), id: \.offset) { _, r in actionRow(r) } }
                 else if tab == 1 { ForEach(Array(logs.enumerated()), id: \.offset) { _, r in logRow(r) } }
                 else {
+                    Section { HStack { Button("Fazer backup agora") { model.backupNow() }; Button("Reverificar") { Task { await model.refreshBackups() } }; Spacer() }.controlSize(.small) }
                     Section { Text("Cada backup guarda o hash de cada arquivo. “Verificado” prova que está completo; “Ensaiar” restaura numa pasta temporária para provar que funciona. Só um backup verificado deveria ser a sua cópia boa.").font(.caption).foregroundStyle(skin.muted) }
                     ForEach(model.backupRows) { backupRow($0) }
                 }

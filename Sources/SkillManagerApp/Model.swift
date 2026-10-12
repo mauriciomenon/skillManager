@@ -235,6 +235,22 @@ import SkillCore
         backupRows = rows
     }
 
+    /// Backup verificavel agora: lock (so se o guard o considera `.ok`: nunca guarda um lock suspeito como "bom") e estado do app.
+    func backupNow() {
+        guard let db else { return }
+        Task {
+            do {
+                let lock = LockFile.standard()
+                guard case .ok = lock.inspect().integrity else { status = "lock fora de .ok: backup do lock não feito (não guardo lock suspeito)"; return }
+                let lockB = Backup(root: StateBackup.appSupport.appendingPathComponent("backups"))
+                try await Task.detached { _ = try lockB.snapshot([lock.url], reason: "manual", validate: LockFile.isValidLock) }.value
+                try await db.backupState(to: Backup(root: StateBackup.backupRoot, keep: 30), file: StateBackup.stateFile)
+                status = "backup feito (lock e estado)"
+                await refreshBackups()
+            } catch { status = "backup falhou: \(error)" }
+        }
+    }
+
     func rehearse(_ row: BackupRow) {
         Task {
             let ok = await Task.detached(priority: .utility) { () -> Bool in

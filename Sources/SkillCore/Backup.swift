@@ -56,7 +56,12 @@ public struct Backup: Sendable {
 
     /// Backup diario: so cria se o mais recente for mais velho que `interval`.
     public func dailyIfDue(_ files: [URL], now: Date = Date(), validate: ((Data) -> Bool)? = nil) throws -> URL? {
-        if let last = try list().last, now.timeIntervalSince(last.date) < interval { return nil }
+        // Vence pelo prazo OU porque o ultimo backup nao PROVA estar completo (antigo, sem manifesto, ou alterado). O intervalo minimo de
+        // 60 s evita refazer a cada scan se a verificacao falhar por um motivo sistematico.
+        if let last = try list().last {
+            let age = now.timeIntervalSince(last.date)
+            if age < 60 || (age < interval && verify(last.url).isOK) { return nil }
+        }
         return try snapshot(files, reason: "auto", now: now, validate: validate)
     }
 

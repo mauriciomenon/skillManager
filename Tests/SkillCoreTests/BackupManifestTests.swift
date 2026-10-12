@@ -2,6 +2,22 @@ import Foundation
 import Testing
 @testable import SkillCore
 
+/// Um backup recente que nao prova estar completo (sem manifesto) NAO adia o proximo: o app refaz um verificavel na hora.
+@Test func dailyBackupIsRedoneWhenTheLatestOneCannotProveItIsComplete() throws {
+    let fm = FileManager.default
+    let dir = fm.temporaryDirectory.appendingPathComponent("sm-due-\(UUID().uuidString)"); try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: dir) }
+    let lockURL = dir.appendingPathComponent("lock.json")
+    try Data(#"{"version":3,"skills":{"a":{"source":"o/a"}}}"#.utf8).write(to: lockURL)
+    let backup = Backup(root: dir.appendingPathComponent("bk"))
+    let legacy = dir.appendingPathComponent("bk/\(isoStamp(Date().addingTimeInterval(-120)))_old-aaaaaa/_outside")      // 2 min atras, sem manifesto
+    try fm.createDirectory(at: legacy, withIntermediateDirectories: true)
+    try Data("x".utf8).write(to: legacy.appendingPathComponent("0-lock.json"))
+    let first = try backup.dailyIfDue([lockURL], validate: LockFile.isValidLock)
+    #expect(first != nil && backup.verify(first!).isOK)
+    #expect(try backup.dailyIfDue([lockURL], validate: LockFile.isValidLock) == nil)       // agora o ultimo prova estar completo: respeita o prazo
+}
+
 /// Ciclo C: backup que PROVA que esta completo. Faltando, alterado ou sobrando = nao confiavel e nunca usado para restaurar.
 @Test func snapshotsCarryAManifestAndVerificationCatchesIncompleteOrTamperedBackups() throws {
     let fm = FileManager.default
