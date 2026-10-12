@@ -131,6 +131,8 @@ public enum SkillScanner {
                     info.description = fm.fields["description"] ?? ""
                     info.bodyChars = fm.body.count
                     info.issues += lint.check(name: info.name, dirName: dir, description: info.description)
+                    // Invalida para o parser estrito do `skills`: ele PULA a skill (fica invisivel para instalar/atualizar).
+                    if !fm.problems.isEmpty { info.issues.append(Issue(code: "YAML_INVALID", severity: .bad, detail: fm.problems.joined(separator: "; "))) }
                 } else if fm.fileExists(atPath: real.appendingPathComponent("SKILL.md").path) {
                     // Existe mas nao leu (permissao/IO transitorio): NAO e "sem SKILL.md" (nao gravar health=bad por engano).
                     info.issues.append(Issue(code: "SKILL_MD_UNREADABLE", severity: .warn, detail: "SKILL.md existe e nao pode ser lido"))
@@ -202,19 +204,28 @@ public enum SkillScanner {
 
 /// Parser minimo de frontmatter YAML (`key: value`, `>`/`|` multilinha, aspas). Suficiente para SKILL.md.
 public enum Frontmatter {
-    public static func parse(_ text: String) -> (fields: [String: String], body: String) {
+    /// `problems`: o que um parser YAML ESTRITO (o do `skills`) rejeitaria e este parser leniente aceita. O CLI PULA a skill inteira
+    /// nesse caso ("YAML parse error: Nested mappings are not allowed in compact mappings"), entao a skill fica invisivel para ele.
+    public static func parse(_ text: String) -> (fields: [String: String], body: String, problems: [String]) {
+        var problems: [String] = []
+        func strictCheck(_ key: String, _ raw: String) {
+            guard let f = raw.first, !"\"'>|[{&*!#".contains(f) else { return }
+            if raw.contains(": ") { problems.append("\(key): valor sem aspas contem ': ' (use aspas ou '>')") }
+            else if "@`%".contains(f) { problems.append("\(key): valor comeca com indicador reservado '\(f)'") }
+        }
         // BOM e CRLF (arquivos de Windows) nao podem esconder o frontmatter: ".whitespaces" nao inclui "\r".
         let text = text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
         let lines = text.components(separatedBy: "\n").map { $0.hasSuffix("\r") ? String($0.dropLast()) : $0 }
         guard lines.first?.trimmingCharacters(in: .whitespaces) == "---",
               let end = lines.dropFirst().firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "---" })
-        else { return ([:], text) }
+        else { return ([:], text, []) }
         var fields: [String: String] = [:]
         var key: String?
         for line in lines[1..<end] {
             if let c = line.firstIndex(of: ":"), !line.hasPrefix(" "), !line.hasPrefix("\t") {
                 key = String(line[..<c]).trimmingCharacters(in: .whitespaces)
                 var v = String(line[line.index(after: c)...]).trimmingCharacters(in: .whitespaces)
+                strictCheck(key!, v)
                 if v == ">" || v == "|" || v == ">-" || v == "|-" { v = "" }
                 if v.count >= 2, (v.hasPrefix("\"") && v.hasSuffix("\"")) || (v.hasPrefix("'") && v.hasSuffix("'")) {
                     v = String(v.dropFirst().dropLast())
@@ -225,6 +236,6 @@ public enum Frontmatter {
                 fields[k] = ((fields[k] ?? "") + " " + add).trimmingCharacters(in: .whitespaces)
             }
         }
-        return (fields, lines[(end + 1)...].joined(separator: "\n"))
+        return (fields, lines[(end + 1)...].joined(separator: "\n"), problems)
     }
 }

@@ -1,0 +1,151 @@
+import Foundation
+
+/// Gestao de exposicao por SYMLINK: o mecanismo padrao que o proprio `skills` usa. O app so cria/troca/remove LINKS; pasta real
+/// nunca e removida nem sobrescrita aqui (isso e dado do usuario). Tudo e PLANEJADO primeiro (sem tocar no disco), mostrado ao
+/// usuario, e so entao aplicado; cada passo e REVALIDADO contra o disco no momento de aplicar e tem inverso (desfazer).
+public struct LinkStep: Equatable, Sendable {
+    public enum Kind: String, Sendable { case create, remove, replace }
+    public let kind: Kind
+    public let path: String        // onde o link vive
+    public let target: String?     // para onde deve apontar (create/replace)
+    public let expectedOld: String? // destino atual esperado (remove/replace): se mudou desde o plano, o passo e recusado
+
+    /// Passo que desfaz este.
+    public var inverse: LinkStep {
+        switch kind {
+        case .create: LinkStep(kind: .remove, path: path, target: nil, expectedOld: target)
+        case .remove: LinkStep(kind: .create, path: path, target: expectedOld, expectedOld: nil)
+        case .replace: LinkStep(kind: .replace, path: path, target: expectedOld, expectedOld: target)
+        }
+    }
+}
+
+public struct LinkRefusal: Equatable, Sendable {
+    public enum Why: String, Sendable {
+        case notASymlink          // pasta/arquivo REAL: nunca tocado
+        case outsideAllowedRoots  // fora das raizes conhecidas/aprovadas
+        case targetMissing        // o destino (no deposito) nao existe: nao ha para onde apontar
+        case rootIsAlias          // a raiz inteira e um symlink (ex.: ~/.claude/skills -> deposito): criar la seria criar no deposito
+        case readsDepotDirectly   // a ferramenta le o deposito diretamente: nao ha link para remover (so mover a skill do deposito)
+        case exists               // ja existe algo no caminho
+        case changedSincePlan     // o disco mudou entre planejar e aplicar
+    }
+    public let path: String
+    public let why: Why
+}
+
+public struct LinkPlan: Equatable, Sendable {
+    public var steps: [LinkStep] = []
+    public var refused: [LinkRefusal] = []
+    public var isEmpty: Bool { steps.isEmpty }
+}
+
+public enum LinkOps {
+    // MARK: Planejamento (puro: so le o disco)
+
+    /// Conserta links QUEBRADOS cujo nome existe no deposito (aponta de volta). Sem skill correspondente no deposito => recusado
+    /// (`targetMissing`): remover um link quebrado e decisao do usuario (`planRemove`), nao automatica.
+    public static func planRepairBroken(_ exposures: [Exposure], depot: URL, allowed: [Root]) -> LinkPlan {
+        var plan = LinkPlan()
+        for e in exposures where e.realPath == nil && e.mode == "symlink" {
+            guard inside(e.path, allowed) else { plan.refused.append(.init(path: e.path, why: .outsideAllowedRoots)); continue }
+            let old = try? FileManager.default.destinationOfSymbolicLink(atPath: e.path)
+            guard let old else { plan.refused.append(.init(path: e.path, why: .notASymlink)); continue }
+            let target = depot.appendingPathComponent(e.skillDir)
+            guard isDirectory(target) else { plan.refused.append(.init(path: e.path, why: .targetMissing)); continue }
+            plan.steps.append(.init(kind: .replace, path: e.path, target: relative(from: URL(fileURLWithPath: e.path).deletingLastPathComponent(), to: target), expectedOld: old))
+        }
+        return plan
+    }
+
+    /// Remove LINKS (por exemplo exposicoes indevidas de uma skill restrita). Pasta real => `notASymlink`. Ferramenta que le o
+    /// deposito direto => `readsDepotDirectly` (nao existe link dela para remover).
+    public static func planRemove(_ exposures: [Exposure], depot: URL, allowed: [Root]) -> LinkPlan {
+        var plan = LinkPlan()
+        let depotPath = depot.resolvingSymlinksInPath().path
+        for e in exposures {
+            let parent = URL(fileURLWithPath: e.path).deletingLastPathComponent().resolvingSymlinksInPath().path
+            if parent == depotPath { plan.refused.append(.init(path: e.path, why: .readsDepotDirectly)); continue }
+            guard inside(e.path, allowed) else { plan.refused.append(.init(path: e.path, why: .outsideAllowedRoots)); continue }
+            guard let old = try? FileManager.default.destinationOfSymbolicLink(atPath: e.path) else { plan.refused.append(.init(path: e.path, why: .notASymlink)); continue }
+            plan.steps.append(.init(kind: .remove, path: e.path, target: nil, expectedOld: old))
+        }
+        return plan
+    }
+
+    /// Expoe `skillDir` do deposito em raizes de ferramentas por symlink RELATIVO (o estilo que o proprio CLI usa).
+    public static func planExpose(skillDir: String, depot: URL, roots: [Root]) -> LinkPlan {
+        var plan = LinkPlan()
+        let target = depot.appendingPathComponent(skillDir)
+        let depotReal = depot.resolvingSymlinksInPath().path
+        for r in roots {
+            let path = r.url.appendingPathComponent(skillDir).path
+            let isRootLink = (try? r.url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
+            if r.url.resolvingSymlinksInPath().path == depotReal || isRootLink { plan.refused.append(.init(path: path, why: .rootIsAlias)); continue }
+            guard isDirectory(target) else { plan.refused.append(.init(path: path, why: .targetMissing)); continue }
+            if (try? FileManager.default.attributesOfItem(atPath: path)) != nil { plan.refused.append(.init(path: path, why: .exists)); continue }
+            plan.steps.append(.init(kind: .create, path: path, target: relative(from: r.url, to: target), expectedOld: nil))
+        }
+        return plan
+    }
+
+    // MARK: Aplicacao (revalida cada passo; nunca toca em algo que nao seja symlink)
+
+    public struct Result: Equatable, Sendable { public var applied: [LinkStep] = []; public var refused: [LinkRefusal] = [] }
+
+    /// Aplica os passos, revalidando contra o disco. `allowed` e checado DE NOVO aqui (o plano pode ter vindo de outro lugar).
+    public static func apply(_ plan: LinkPlan, allowed: [Root]) -> Result {
+        let fm = FileManager.default
+        var res = Result(applied: [], refused: plan.refused)
+        for s in plan.steps {
+            func refuse(_ w: LinkRefusal.Why) { res.refused.append(.init(path: s.path, why: w)) }
+            guard inside(s.path, allowed) else { refuse(.outsideAllowedRoots); continue }
+            let current = try? fm.destinationOfSymbolicLink(atPath: s.path)          // nil = nao e symlink (ou nao existe)
+            let existsAtAll = (try? fm.attributesOfItem(atPath: s.path)) != nil
+            do {
+                switch s.kind {
+                case .create:
+                    guard !existsAtAll else { refuse(.exists); continue }
+                    try fm.createSymbolicLink(atPath: s.path, withDestinationPath: s.target ?? "")
+                case .remove:
+                    guard let current else { refuse(existsAtAll ? .notASymlink : .changedSincePlan); continue }
+                    guard current == s.expectedOld else { refuse(.changedSincePlan); continue }
+                    try fm.removeItem(atPath: s.path)                                    // em symlink remove SO o link
+                case .replace:
+                    guard let current else { refuse(existsAtAll ? .notASymlink : .changedSincePlan); continue }
+                    guard current == s.expectedOld else { refuse(.changedSincePlan); continue }
+                    try fm.removeItem(atPath: s.path)
+                    try fm.createSymbolicLink(atPath: s.path, withDestinationPath: s.target ?? "")
+                }
+                res.applied.append(s)
+            } catch { refuse(.changedSincePlan) }
+        }
+        return res
+    }
+
+    /// Desfaz o que foi aplicado (ordem inversa). Cada inverso tambem e revalidado.
+    public static func undo(_ applied: [LinkStep], allowed: [Root]) -> Result {
+        apply(LinkPlan(steps: applied.reversed().map(\.inverse)), allowed: allowed)
+    }
+
+    // MARK: Utilidades
+
+    static func isDirectory(_ u: URL) -> Bool {
+        var d: ObjCBool = false
+        return FileManager.default.fileExists(atPath: u.path, isDirectory: &d) && d.boolValue
+    }
+
+    /// `path` mora DIRETAMENTE dentro de uma raiz permitida (comparando o PAI resolvido; o item em si pode ser um link).
+    static func inside(_ path: String, _ roots: [Root]) -> Bool {
+        let parent = URL(fileURLWithPath: path).deletingLastPathComponent().resolvingSymlinksInPath().path
+        return roots.contains { $0.url.resolvingSymlinksInPath().path == parent }
+    }
+
+    /// Caminho relativo de `dir` ate `target` (ex.: `../../.agents/skills/x`), como os links que o proprio CLI cria.
+    static func relative(from dir: URL, to target: URL) -> String {
+        let a = dir.resolvingSymlinksInPath().pathComponents, b = target.resolvingSymlinksInPath().pathComponents
+        var i = 0
+        while i < a.count, i < b.count, a[i] == b[i] { i += 1 }
+        return (Array(repeating: "..", count: a.count - i) + b[i...]).joined(separator: "/")
+    }
+}

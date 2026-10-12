@@ -64,7 +64,13 @@ Tudo que volta de modelo externo é DADO não confiável: verificar no código a
 Consenso corrigido: alias de root ≠ cópia; proveniência sem `includeLost` no lock suspeito; hash só combina com a MESMA evidência; aceite de encolhimento preso ao número aprovado; guard do depósito canônico; `GitTree` (symlink ilegível, leitura em blocos, bit executável só do dono, EOF do `FileHandle`); `pluginRoots` com `errorHandler` e roots obrigatórios; `skill_compat` por tipo e `target_dir`; `user_version` futuro recusado; `left-lock` registrado; backup valida os bytes copiados; dot-dirs reais; raiz opcional symlink quebrado = ilegível; arquivo solto não é skill; `newerVersion` antes de validar entradas; `doctor` com baseline e códigos de saída.
 Rejeitado/adiado: NFC×NFD nos nomes (sem caso real); cache de hash por mtime (otimização, ciclo C); tema por ferramenta (rework, fora do B); `ScanRefused.empty` sem caminho de aceite (restaurar o depósito primeiro); estado `HashResult` separando "grande demais" de "ilegível" (hoje ambos = não verificado).
 
+## Lançadores do `skills` e plano de links (medição real, 2026-10-12)
+- Instalado: `skills 1.7.2` via **Homebrew** (`/opt/homebrew/bin/skills`); runners presentes: `npx` (o shell do usuário o passa por `socket`), `bunx`, `pnpm dlx`. O shell do usuário envolve npx/pnpm/bun em funções de segurança (`socket`): um `Process` do Swift as contornaria, por isso o app prefere binário instalado e, para runner, usa `socket npx` e exige confirmação.
+- O CLI **pula** skills com YAML inválido (`description` com `: ` sem aspas): achado real em `~/.config/devin/skills/w11arm-vm-access`. O app agora marca `YAML_INVALID`.
+- `skillctl plan`: dos links quebrados, **0 podem ser reapontados** e 57 não têm destino no depósito: `orchestration×52`, `visual-regression-testing×2`, `qt-qml-patterns×2`, `plugin-creator×1`. Não existe cópia de `orchestration` na máquina ⇒ restauração impossível; a ação é **remover os links** (coleção "ecc" que o usuário removeu), com plano, confirmação e desfazer.
+
 ## Como reverificar (read-only)
+- `swift run skillctl plan` (simulação do reparo de links; nada é aplicado).
 - `swift run skillctl doctor [--baseline N]` (mesmo código do app, não escreve nada; sai 1 se o lock não estiver `.ok`).
 - `gh repo view <repo> --json pushedAt,...`; `gh api "repos/<r>/contents/<path>" -H "Accept: application/vnd.github.raw"`
 - Quebrados por harness: `find /Users/menon -maxdepth 3 -path "*/skills/*" -type l -xtype l -printf "%h\n" | sort | uniq -c | sort -rn`

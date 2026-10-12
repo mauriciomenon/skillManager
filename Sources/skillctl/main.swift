@@ -5,12 +5,37 @@ import SkillCore
 ///   skillctl doctor [--baseline N]   (N = contagem de entradas do lock considerada normal; ativa o guard "shrunk")
 /// Codigo de saida: 0 = tudo ok; 1 = lock fora de .ok, roots ilegiveis ou drift nao verificavel; 2 = uso.
 var args = Array(CommandLine.arguments.dropFirst())
-guard args.first == "doctor" || args.isEmpty else { print("uso: skillctl doctor [--baseline N]"); exit(2) }
+guard args.first == "doctor" || args.first == "plan" || args.isEmpty else { print("uso: skillctl doctor|plan [--baseline N]"); exit(2) }
+let planOnly = args.first == "plan"
 var baseline: Int?
 if let i = args.firstIndex(of: "--baseline"), i + 1 < args.count { baseline = Int(args[i + 1]) }
 
 var failed = false
 let lock = LockFile.standard()
+
+if planOnly {
+    // SIMULACAO: mostra o que o app faria para consertar links, sem aplicar nada (o app so aplica apos confirmacao do usuario).
+    let r = SkillScanner.inspect(StandardRoots.all())
+    let allowed = StandardRoots.all()
+    let plan = LinkOps.planRepairBroken(r.exposures, depot: lock.skillsDir, allowed: allowed)
+    var why: [String: Int] = [:]
+    for x in plan.refused { why[x.why.rawValue, default: 0] += 1 }
+    print("plano de reparo de links quebrados (simulacao): \(plan.steps.count) a reapontar para o deposito, \(plan.refused.count) recusados \(why)")
+    for s in plan.steps.prefix(5) { print("  \(s.kind.rawValue) \(s.path) -> \(s.target ?? "-")  (era \(s.expectedOld ?? "-"))") }
+    // Quem esta quebrado e por que: agrupado por NOME de skill (a decisao do usuario e por skill: restaurar ou remover os links).
+    var names: [String: Int] = [:]
+    for x in plan.refused where x.why == .targetMissing { names[URL(fileURLWithPath: x.path).lastPathComponent, default: 0] += 1 }
+    if !names.isEmpty { print("  skills sem destino no deposito (restaurar de copia verificada OU remover os links): \(names.sorted { $0.value > $1.value }.map { "\($0.key)×\($0.value)" })") }
+    exit(0)
+}
+
+// Lancadores do CLI `skills` (local/brew/bun/pnpm/npm + runners). O app delega a eles e valida antes de cada execucao.
+let launchers = SkillsCLI.discover(projectDir: URL(fileURLWithPath: FileManager.default.currentDirectoryPath))
+print("lancadores do `skills` encontrados:")
+for l in launchers { print("  [\(l.kind.rawValue)] \(l.origin) \(l.version.map { "v\($0)" } ?? "(sem versao validada)") \(l.argv.joined(separator: " "))\(l.note.map { "  — \($0)" } ?? "")") }
+let skew = SkillsCLI.versionSkew(launchers)
+if !skew.isEmpty { print("  ATENCAO versoes diferentes entre instalacoes: \(skew) — quem escreve o lock importa") }
+print("  escolhido: \(SkillsCLI.choose(launchers).map { "\($0.origin) \($0.version ?? "?")" } ?? "NENHUM binario instalado validado (runner exige confirmacao)")")
 let insp = lock.inspect(previousCount: baseline)
 print("lock: \(lock.url.path)")
 print("  integridade: \(insp.integrity)\(baseline == nil ? "  (sem --baseline: 'shrunk' nao e checado)" : "")")

@@ -10,6 +10,8 @@ Princípios: toda escrita em arquivo de terceiros via `Backup.safeEdit`; **nunca
 - **Pendências conhecidas**: `GitTree` (tree SHA do Git = `skillFolderHash`; **38/40 conferem** na máquina real), `verified`/`origin_inherited`, exposições `symlink`/`real`/`copy`, scanner de passada única, erros tipados (`ScanRefused`) + confirmação na UI presa ao número aprovado, `skillctl doctor`.
 - **B Catálogo e escopo**: 79 harnesses gerados do upstream (`scripts/gen-harness-catalog.mjs` → `HarnessCatalogData.swift`), uma raiz por ferramenta (relações compartilhadas preservadas), `exposure` por (caminho, ferramenta) com `kind` e `target_dir`, `skill_compat` por tipo, `.system` como root próprio, contêiner `synced`, dot-dirs reais inventariados, candidatos fora do catálogo só **propostos**, `approved_root` (candidatos e projetos aprovados pelo usuário), guard do depósito canônico separado do total, backup do lock valida os bytes copiados.
 
+- **Ações que delegam (D-núcleo)**: `SkillsCLI`/`GuardedRun` (lançadores validados, backup do lock antes, lock conferido depois), `LinkOps` (consertar/expor/remover symlinks com plano, revalidação e desfazer), `Restore` (cópia verificada pelo hash do lock, sem sobrescrever), lint de YAML estrito (o CLI pula a skill), `skillctl plan` (simulação). Falta ligar à UI.
+
 ## Próximos
 | # | Entrega | Fecha quando |
 |---|---|---|
