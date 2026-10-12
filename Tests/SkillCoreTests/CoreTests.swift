@@ -345,7 +345,7 @@ private func git(_ args: [String], in dir: URL) throws -> String {
     let r = SkillScanner.inspect([Root(tool: "agents", url: depot, required: true), Root(tool: "claude-code", url: claude), Root(tool: "codex", url: codex)])
     #expect(r.exposures.first { $0.tool == "claude-code" && $0.skillDir == "x" }?.mode == "symlink")        // alias, nao copy
     #expect(!r.exposures.contains { $0.mode == "copy" })
-    #expect(r.exposures.contains { $0.tool == "codex-system" && $0.skillDir == "imagegen" })                 // .system visivel como root proprio
+    #expect(r.exposures.contains { $0.tool == "codex:system" && $0.skillDir == "imagegen" })                 // .system visivel como root proprio
     let synced = try #require(r.infos.first { $0.dirName == "synced" })
     #expect(synced.issues.map(\.code) == ["CONTAINER"] && Lint.health(synced.issues) == "warn")             // nao e "skill ruim"
 }
@@ -622,6 +622,111 @@ private func fakeExe(_ dir: URL, _ name: String, _ body: String) throws -> URL {
     let wrong = RestoreCandidate(name: "w", source: other.appendingPathComponent("x").path, tool: "kilo", verified: true, expectedHash: "0000", localHash: "0000")
     #expect(throws: (any Error).self) { try Restore.apply(wrong, depot: depot) }
     #expect(!fm.fileExists(atPath: depot.appendingPathComponent("w").path))
+}
+
+/// Achados omp/Muse/Codex da rodada 3: o runner nunca pendura, o ambiente do filho e allowlist, binario inseguro nao roda.
+@Test func processRunnerKillsStubbornChildAndDropsDangerousEnv() async throws {
+    let dir = tmp(), bin = dir.appendingPathComponent("bin")
+    let stubborn = try fakeExe(bin, "teimoso", "trap '' TERM; echo comecou; while true; do sleep 1; done")      // ignora SIGTERM
+    let t0 = Date()
+    let r = try await ProcessRunner.run([stubborn.path], env: ["PATH": "/usr/bin:/bin"], timeout: 0.5, killGrace: 0.5)
+    #expect(r.timedOut && Date().timeIntervalSince(t0) < 8 && r.stdout.contains("comecou"))                       // SIGKILL; nao pendura
+    let envDump = try fakeExe(bin, "env", "echo \"NODE=$NODE_OPTIONS|HOME=$HOME|CI=$CI\"; case \"$PATH\" in /*) echo pathok;; esac")
+    let childEnv = SkillsCLI.childEnvironment(from: ["NODE_OPTIONS": "--require /tmp/evil", "NODE_PATH": "/tmp", "HOME": "/Users/x", "SECRET": "s"], home: dir)
+    #expect(childEnv["NODE_OPTIONS"] == nil && childEnv["NODE_PATH"] == nil && childEnv["SECRET"] == nil && childEnv["HOME"] == "/Users/x" && childEnv["CI"] == "1")
+    #expect(childEnv["PATH"]?.contains("/usr/bin") == true && childEnv["PATH"]?.split(separator: ":").allSatisfy { $0.hasPrefix("/") } == true)
+    let out = try await ProcessRunner.run([envDump.path], env: childEnv, timeout: 10)
+    #expect(out.stdout.contains("NODE=|") && out.stdout.contains("pathok") && !out.timedOut)
+    // saida gigante e truncada no limite, sem estourar memoria
+    let flood = try fakeExe(bin, "flood", "yes xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx | head -c 3000000")
+    let f = try await ProcessRunner.run([flood.path], env: ["PATH": "/usr/bin:/bin"], timeout: 20, maxBytes: 1000)
+    #expect(f.stdout.utf8.count <= 1000)
+}
+
+@Test func untrustedLauncherIsNeverExecutedNorChosen() async throws {
+    let dir = tmp(), bin = dir.appendingPathComponent("bin"), marker = dir.appendingPathComponent("rodou")
+    let evil = try fakeExe(bin, "skills", "touch '\(marker.path)'; echo 1.0.0")
+    try FileManager.default.setAttributes([.posixPermissions: 0o777], ofItemAtPath: evil.path)               // gravavel por outros
+    let found = SkillsCLI.discover(env: ["PATH": bin.path], home: dir, includeSystemDirs: false, probe: SkillsCLI.probeVersion)
+    let l = try #require(found.first { $0.kind == .installed })
+    #expect(!l.trusted && l.version == nil && !FileManager.default.fileExists(atPath: marker.path) && SkillsCLI.choose(found) == nil)  // nem `--version` roda
+    let lockURL = dir.appendingPathComponent("l.json"); try Data(#"{"version":3,"skills":{"a":{"source":"o/a"}}}"#.utf8).write(to: lockURL)
+    await #expect(throws: GuardedRun.Refused.launcherNotTrusted(evil.path)) {
+        try await GuardedRun.run([], launcher: l, lock: LockFile(url: lockURL, skillsDir: dir), backup: Backup(root: dir.appendingPathComponent("bk")))
+    }
+    #expect(throws: SkillsCommands.Invalid.self) { try SkillsCommands.add(source: "a/../../etc") }
+    #expect(throws: SkillsCommands.Invalid.self) { try SkillsCommands.remove(names: []) }                      // erro tipado, nao crash
+}
+
+@Test func linkOpsNeverDeleteARealFolderThatReplacedTheLinkAndRestoreStaysInsideDepot() throws {
+    let dir = tmp(), fm = FileManager.default, depot = dir.appendingPathComponent("agents/skills"), tool = dir.appendingPathComponent("t/skills")
+    try skillDir(depot, "a"); try fm.createDirectory(at: tool, withIntermediateDirectories: true)
+    let path = tool.appendingPathComponent("a")
+    try fm.createSymbolicLink(at: path, withDestinationURL: depot.appendingPathComponent("a"))
+    let dest = try fm.destinationOfSymbolicLink(atPath: path.path)
+    let plan = LinkPlan(steps: [LinkStep(kind: .remove, path: path.path, target: nil, expectedOld: dest),
+                                LinkStep(kind: .replace, path: path.path, target: "x", expectedOld: dest)])
+    // na janela entre planejar e aplicar, o usuario troca o LINK por uma PASTA REAL com dados
+    try fm.removeItem(at: path); try fm.createDirectory(at: path, withIntermediateDirectories: true)
+    try Data("meus dados".utf8).write(to: path.appendingPathComponent("importante.txt"))
+    let r = LinkOps.apply(plan, allowed: [Root(tool: "t", url: tool)])
+    #expect(r.applied.isEmpty && r.refused.count == 2)
+    #expect(fm.fileExists(atPath: path.appendingPathComponent("importante.txt").path))                          // nada foi apagado
+    // replace valido e atomico: nao deixa temporarios nem janela sem link
+    try fm.removeItem(at: path); try fm.createSymbolicLink(at: path, withDestinationURL: URL(fileURLWithPath: "/tmp/antigo"))
+    let old = try fm.destinationOfSymbolicLink(atPath: path.path)
+    let ok = LinkOps.apply(LinkPlan(steps: [LinkStep(kind: .replace, path: path.path, target: "../../agents/skills/a", expectedOld: old)]), allowed: [Root(tool: "t", url: tool)])
+    #expect(ok.applied.count == 1 && fm.fileExists(atPath: path.appendingPathComponent("SKILL.md").path))
+    #expect(try fm.contentsOfDirectory(atPath: tool.path).filter { $0.contains(".sm-") }.isEmpty)
+    #expect(LinkOps.planExpose(skillDir: "../fora", depot: depot, roots: [Root(tool: "t", url: tool)]).steps.isEmpty)   // nome nao escapa da raiz
+    // restore: origem dentro do deposito ou alias dele e recusada; nome com ponto inicial tambem
+    let inside = RestoreCandidate(name: "b", source: depot.appendingPathComponent("a").path, tool: "x", verified: true, expectedHash: nil, localHash: nil)
+    #expect(throws: Restore.Refused.sourceInsideDepot(inside.source)) { try Restore.apply(inside, depot: depot) }
+    #expect(throws: Restore.Refused.badName(".restore-x")) { try Restore.apply(RestoreCandidate(name: ".restore-x", source: tool.path, tool: "x", verified: true, expectedHash: nil, localHash: nil), depot: depot) }
+}
+
+@Test func lockRestoreFromBackupJournalAndRestoreHistoryAreDurable() async throws {
+    let dir = tmp(), lockURL = dir.appendingPathComponent("l.json"), bk = Backup(root: dir.appendingPathComponent("bk"))
+    let good = #"{"version":3,"skills":{"a":{"source":"o/a"},"b":{"source":"o/b"}}}"#
+    try Data(good.utf8).write(to: lockURL)
+    let lf = LockFile(url: lockURL, skillsDir: dir)
+    let snap = try bk.snapshot([lockURL], reason: "pre", validate: LockFile.isValidLock)
+    try Data(#"{"version":3,"skills":{}}"#.utf8).write(to: lockURL)                 // o CLI zerou
+    try lf.restore(from: snap, backup: bk)
+    #expect(lf.inspect().integrity == .ok(count: 2))                                // voltou
+    #expect(try bk.list().count >= 2)                                               // e restaurar tambem deixou backup do estado anterior
+    // snapshot invalido nunca restaura
+    let badSnap = dir.appendingPathComponent("bad"); try FileManager.default.createDirectory(at: badSnap, withIntermediateDirectories: true)
+    try Data("{lixo".utf8).write(to: badSnap.appendingPathComponent("l.json"))
+    #expect(throws: Backup.BackupError.self) { try lf.restore(from: badSnap, backup: bk) }
+    // diario de links sobrevive ao app: grava, reabre como desfazivel, marca como desfeito
+    let db = try Database(path: ":memory:")
+    let steps = [LinkStep(kind: .create, path: "/x/t/a", target: "../a", expectedOld: nil), LinkStep(kind: .remove, path: "/x/t/b", target: nil, expectedOld: "../b")]
+    try await db.recordLinkResult(steps)
+    let pend = try await db.undoableLinkSteps()
+    #expect(pend.map(\.step) == steps)
+    try await db.markLinkSteps(pend.map(\.id), result: "undone")
+    #expect(try await db.undoableLinkSteps().isEmpty)
+    // restore pela porta do Database registra sucesso E recusa no historico
+    let depot = dir.appendingPathComponent("agents/skills"), src = dir.appendingPathComponent("o/x")
+    try skillDir(dir.appendingPathComponent("o"), "x"); try FileManager.default.createDirectory(at: depot, withIntermediateDirectories: true)
+    let c = RestoreCandidate(name: "x", source: src.path, tool: "o", verified: false, expectedHash: nil, localHash: nil)
+    await #expect(throws: Restore.Refused.unverifiedNeedsConfirmation) { try await db.restore(c, depot: depot) }
+    _ = try await db.restore(c, depot: depot, allowUnverified: true)
+    let results = try await db.recoveries().filter { $0["kind"]?.string == "restore" }.compactMap { $0["result"]?.string }
+    #expect(results.sorted() == ["ok", "refused"])
+}
+
+@Test func yamlStrictExtrasAndSystemToolNamesDoNotCollide() async throws {
+    #expect(Frontmatter.parse("---\nname: a\nname: b\n---\n").problems.contains { $0.contains("duplicada") })
+    #expect(Frontmatter.parse("---\nname: a\ndescription: - foo\n---\n").problems.count == 1)
+    #expect(Frontmatter.parse("---\nname: a\n\tdescription: x\n---\n").problems.contains { $0.contains("TAB") })
+    let db = try Database(path: ":memory:"), dir = tmp(), r = dir.appendingPathComponent("foo-system/skills")
+    try skillDir(r, "k")
+    let ex = SkillScanner.inspect([Root(tool: "foo-system", url: r)])      // ferramenta REAL chamada "foo-system": nao e '<tool>-system' de "foo"
+    try await db.ingest(ex.infos, origins: [:], exposures: ex.exposures)
+    try await db.setCompat("k", tools: ["foo-system"])
+    #expect(try await db.incompatibleExposures().isEmpty)
 }
 
 @Test func missingRequiredDepotAbortsScanInsteadOfPartialInventory() throws {

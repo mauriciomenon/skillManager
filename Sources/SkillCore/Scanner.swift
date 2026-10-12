@@ -61,11 +61,11 @@ public enum SkillScanner {
             }
             guard let names = try? fm.contentsOfDirectory(atPath: r.url.path) else { bad.append(r); continue }
             listed.append(Listing(root: r, names: names.sorted()))
-            // `.system` (skills embutidas da ferramenta, ex.: ~/.codex/skills/.system) e um root proprio, rotulado "<tool>-system".
+            // `.system` (skills embutidas da ferramenta, ex.: ~/.codex/skills/.system) e um root proprio, rotulado "<tool>:system" (o ":" nunca aparece em id do catalogo).
             let sys = r.url.appendingPathComponent(".system")
             var isDir: ObjCBool = false
             if names.contains(".system"), fm.fileExists(atPath: sys.path, isDirectory: &isDir), isDir.boolValue {
-                let sysRoot = Root(tool: r.tool + "-system", url: sys, kind: r.kind, scope: r.scope, projectRoot: r.projectRoot)
+                let sysRoot = Root(tool: r.tool + ":system", url: sys, kind: r.kind, scope: r.scope, projectRoot: r.projectRoot)
                 if let sn = try? fm.contentsOfDirectory(atPath: sys.path) { listed.append(Listing(root: sysRoot, names: sn.sorted())) } else { bad.append(sysRoot) }
             }
         }
@@ -208,10 +208,13 @@ public enum Frontmatter {
     /// nesse caso ("YAML parse error: Nested mappings are not allowed in compact mappings"), entao a skill fica invisivel para ele.
     public static func parse(_ text: String) -> (fields: [String: String], body: String, problems: [String]) {
         var problems: [String] = []
+        var seenKeys = Set<String>()
         func strictCheck(_ key: String, _ raw: String) {
+            if !seenKeys.insert(key).inserted { problems.append("\(key): chave duplicada") }
             guard let f = raw.first, !"\"'>|[{&*!#".contains(f) else { return }
             if raw.contains(": ") { problems.append("\(key): valor sem aspas contem ': ' (use aspas ou '>')") }
             else if "@`%".contains(f) { problems.append("\(key): valor comeca com indicador reservado '\(f)'") }
+            else if raw.hasPrefix("- ") || raw.hasPrefix("? ") { problems.append("\(key): valor comeca com indicador de bloco '\(raw.prefix(1))'") }
         }
         // BOM e CRLF (arquivos de Windows) nao podem esconder o frontmatter: ".whitespaces" nao inclui "\r".
         let text = text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
@@ -222,6 +225,8 @@ public enum Frontmatter {
         var fields: [String: String] = [:]
         var key: String?
         for line in lines[1..<end] {
+            // TAB na indentacao e invalido em YAML (o parser estrito do `skills` rejeita)
+            if line.prefix(while: { $0 == " " || $0 == "\t" }).contains("\t") { problems.append("TAB na indentacao") }
             if let c = line.firstIndex(of: ":"), !line.hasPrefix(" "), !line.hasPrefix("\t") {
                 key = String(line[..<c]).trimmingCharacters(in: .whitespaces)
                 var v = String(line[line.index(after: c)...]).trimmingCharacters(in: .whitespaces)

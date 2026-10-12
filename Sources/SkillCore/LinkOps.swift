@@ -76,6 +76,8 @@ public enum LinkOps {
     /// Expoe `skillDir` do deposito em raizes de ferramentas por symlink RELATIVO (o estilo que o proprio CLI usa).
     public static func planExpose(skillDir: String, depot: URL, roots: [Root]) -> LinkPlan {
         var plan = LinkPlan()
+        // O nome vira CAMINHO dentro de cada raiz: uma pasta so (sem separador, sem `..`, sem ponto inicial).
+        guard Restore.safeName(skillDir) else { plan.refused.append(.init(path: skillDir, why: .outsideAllowedRoots)); return plan }
         let target = depot.appendingPathComponent(skillDir)
         let depotReal = depot.resolvingSymlinksInPath().path
         for r in roots {
@@ -102,23 +104,28 @@ public enum LinkOps {
             guard inside(s.path, allowed) else { refuse(.outsideAllowedRoots); continue }
             let current = try? fm.destinationOfSymbolicLink(atPath: s.path)          // nil = nao e symlink (ou nao existe)
             let existsAtAll = (try? fm.attributesOfItem(atPath: s.path)) != nil
-            do {
-                switch s.kind {
-                case .create:
-                    guard !existsAtAll else { refuse(.exists); continue }
-                    try fm.createSymbolicLink(atPath: s.path, withDestinationPath: s.target ?? "")
-                case .remove:
-                    guard let current else { refuse(existsAtAll ? .notASymlink : .changedSincePlan); continue }
-                    guard current == s.expectedOld else { refuse(.changedSincePlan); continue }
-                    try fm.removeItem(atPath: s.path)                                    // em symlink remove SO o link
-                case .replace:
-                    guard let current else { refuse(existsAtAll ? .notASymlink : .changedSincePlan); continue }
-                    guard current == s.expectedOld else { refuse(.changedSincePlan); continue }
-                    try fm.removeItem(atPath: s.path)
-                    try fm.createSymbolicLink(atPath: s.path, withDestinationPath: s.target ?? "")
-                }
-                res.applied.append(s)
-            } catch { refuse(.changedSincePlan) }
+            // Chamadas POSIX diretas, nunca `removeItem` (recursivo): se o link virou pasta real na janela entre a checagem e a acao,
+            // `unlink` FALHA em diretorio e `rename` de link sobre pasta tambem; o dado do usuario nao e tocado.
+            switch s.kind {
+            case .create:
+                guard let target = s.target, !target.isEmpty else { refuse(.targetMissing); continue }
+                guard !existsAtAll else { refuse(.exists); continue }
+                guard symlink(target, s.path) == 0 else { refuse(.exists); continue }          // EEXIST se apareceu algo no meio
+            case .remove:
+                guard let current else { refuse(existsAtAll ? .notASymlink : .changedSincePlan); continue }
+                guard current == s.expectedOld else { refuse(.changedSincePlan); continue }
+                guard unlink(s.path) == 0 else { refuse(.changedSincePlan); continue }
+            case .replace:
+                guard let target = s.target, !target.isEmpty else { refuse(.targetMissing); continue }
+                guard let current else { refuse(existsAtAll ? .notASymlink : .changedSincePlan); continue }
+                guard current == s.expectedOld else { refuse(.changedSincePlan); continue }
+                // cria o link novo com nome temporario e troca por rename ATOMICO: nunca ha instante sem link, e se algo der errado
+                // o link antigo continua la (e o passo nao entra em `applied`, entao nada fica "meio desfeito").
+                let tmp = s.path + ".sm-\(UUID().uuidString.prefix(8))"
+                guard symlink(target, tmp) == 0 else { refuse(.changedSincePlan); continue }
+                guard rename(tmp, s.path) == 0 else { unlink(tmp); refuse(.changedSincePlan); continue }
+            }
+            res.applied.append(s)
         }
         return res
     }

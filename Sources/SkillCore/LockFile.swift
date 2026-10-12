@@ -151,6 +151,21 @@ public struct LockFile: Sendable {
         return s
     }
 
+    /// Remedio do `GuardedRun.Report.suspect`: devolve o lock a partir de um snapshot do `Backup`. Valida os bytes do snapshot, faz
+    /// backup do estado atual (restaurar tambem e reversivel) e grava atomico preservando o modo do arquivo.
+    public func restore(from snapshot: URL, backup: Backup) throws {
+        let fm = FileManager.default
+        let name = url.lastPathComponent
+        // O snapshot guarda por caminho relativo ao HOME, ou `_outside/<i>-<nome>` para arquivos fora dele.
+        guard let rel = try fm.subpathsOfDirectory(atPath: snapshot.path).first(where: {
+            ($0 as NSString).lastPathComponent == name || ($0.hasPrefix("_outside/") && ($0 as NSString).lastPathComponent.hasSuffix("-" + name)) })
+        else { throw Backup.BackupError.missing(snapshot.path) }
+        let bytes = try Data(contentsOf: snapshot.appendingPathComponent(rel))
+        guard Self.isValidLock(bytes) else { throw Backup.BackupError.invalidContent(snapshot.path) }
+        if fm.fileExists(atPath: url.path) { try backup.safeEdit(url, reason: "pre-restore") { _ in bytes } }
+        else { try bytes.write(to: url, options: .atomic) }
+    }
+
     /// Erro de IO no deposito PROPAGA: deposito ilegivel nao e deposito vazio. So DIRETORIOS contam como skills.
     public func drift() throws -> Drift {
         let fm = FileManager.default
@@ -183,7 +198,9 @@ public struct LockFile: Sendable {
             removed = candidates.filter { !FileManager.default.fileExists(atPath: skillsDir.appendingPathComponent($0).path) }
             removed.forEach { skills.removeValue(forKey: $0) }
             root["skills"] = skills
-            return try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
+            let out = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
+            guard Self.isValidLock(out) else { throw LockError.malformedEntry("resultado") }   // nunca publica um lock que o proprio guard recusaria
+            return out
         }
         return removed
     }

@@ -14,12 +14,28 @@ public struct RestoreCandidate: Equatable, Sendable {
 
 public enum Restore {
     public enum Refused: Error, Equatable {
-        case unverifiedNeedsConfirmation, exists(String), hashMismatchAfterCopy(expected: String, got: String?), sourceMissing(String), badName(String)
+        case unverifiedNeedsConfirmation, exists(String), hashMismatchAfterCopy(expected: String, got: String?), sourceMissing(String), badName(String),
+             sourceInsideDepot(String), tooLarge(String)
     }
 
     /// Valida o nome como UMA pasta (sem separador, sem `..`): ele vira caminho dentro do deposito.
     static func safeName(_ n: String) -> Bool {
-        !n.isEmpty && n != "." && n != ".." && !n.contains("/") && !n.contains("\0") && n.count <= 128
+        // sem ponto inicial: `.restore-*` e o prefixo de staging e `.`/`..` sao navegacao
+        !n.isEmpty && !n.hasPrefix(".") && !n.contains("/") && !n.contains("\0") && n.count <= 128
+    }
+
+    /// Teto de bytes de uma restauracao NAO verificada (a verificada tem o orcamento do `GitTree`): `allowUnverified` nao pode
+    /// copiar um disco inteiro para dentro do deposito.
+    static let maxUnverifiedBytes = 256 << 20
+
+    static func treeSize(_ root: URL, limit: Int) -> Int? {
+        var total = 0
+        guard let en = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey]) else { return nil }
+        for case let u as URL in en {
+            let v = try? u.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+            if v?.isRegularFile == true { total += v?.fileSize ?? 0; if total > limit { return nil } }
+        }
+        return total
     }
 
     /// Copia `candidate` para `depot/name` via staging na MESMA pasta (rename atomico, mesmo volume). Nunca sobrescreve: se o destino
@@ -31,6 +47,10 @@ public enum Restore {
         guard safeName(c.name) else { throw Refused.badName(c.name) }
         guard c.verified || allowUnverified else { throw Refused.unverifiedNeedsConfirmation }
         guard LinkOps.isDirectory(URL(fileURLWithPath: c.source)) else { throw Refused.sourceMissing(c.source) }
+        // A origem nao pode ser o proprio deposito, estar dentro dele nem conter ele (alias do deposito != copia independente).
+        let src = URL(fileURLWithPath: c.source).resolvingSymlinksInPath().path, dep = depot.resolvingSymlinksInPath().path
+        guard src != dep, !src.hasPrefix(dep + "/"), !dep.hasPrefix(src + "/") else { throw Refused.sourceInsideDepot(c.source) }
+        if !c.verified, Restore.treeSize(URL(fileURLWithPath: src), limit: maxUnverifiedBytes) == nil { throw Refused.tooLarge(c.source) }
         let dest = depot.appendingPathComponent(c.name)
         if (try? fm.attributesOfItem(atPath: dest.path)) != nil { throw Refused.exists(dest.path) }   // lstat: pega ate link quebrado
         let staging = depot.appendingPathComponent(".restore-\(UUID().uuidString)")
@@ -64,8 +84,40 @@ public extension Database {
                 return RestoreCandidate(name: name, source: rp, tool: r["tool"]?.string ?? "?", verified: want != nil && local == want,
                                         expectedHash: want, localHash: local)
             }
-            if !cands.isEmpty { out[name] = cands.sorted { $0.verified && !$1.verified } }
+            if !cands.isEmpty { out[name] = cands.sorted { ($0.verified ? 0 : 1, $0.source) < ($1.verified ? 0 : 1, $1.source) } }   // ordem estavel
         }
         return out
+    }
+
+    /// Restaura E registra no historico duravel (sucesso ou falha). Esta e a porta que a UI usa.
+    @discardableResult
+    func restore(_ c: RestoreCandidate, depot: URL, allowUnverified: Bool = false) throws -> URL {
+        do {
+            let dest = try Restore.apply(c, depot: depot, allowUnverified: allowUnverified)
+            try recordRecovery(kind: "restore", skill: c.name, source: c.source, dest: dest.path, evidence: c.expectedHash, after: c.verified ? "verified" : "unverified-confirmed", result: "ok")
+            return dest
+        } catch {
+            try? recordRecovery(kind: "restore", skill: c.name, source: c.source, evidence: c.expectedHash, result: "refused", error: "\(error)")
+            throw error
+        }
+    }
+
+    // MARK: Diario dos links aplicados (sobrevive ao app: desfazer depois de um crash)
+    func recordLinkResult(_ applied: [LinkStep]) throws {
+        for s in applied {
+            try recordRecovery(kind: "link-\(s.kind.rawValue)", skill: URL(fileURLWithPath: s.path).lastPathComponent, source: s.expectedOld, dest: s.target, evidence: s.path, result: "applied")
+        }
+    }
+
+    /// Passos de link ainda desfazíveis, na ordem em que foram aplicados.
+    func undoableLinkSteps() throws -> [(id: Int64, step: LinkStep)] {
+        try query("SELECT id, kind, source_path, dest_path, evidence FROM recovery_history WHERE kind LIKE 'link-%' AND result='applied' ORDER BY id").compactMap { r in
+            guard let id = r["id"]?.int, let k = r["kind"]?.string, let kind = LinkStep.Kind(rawValue: String(k.dropFirst(5))), let path = r["evidence"]?.string else { return nil }
+            return (id, LinkStep(kind: kind, path: path, target: r["dest_path"]?.string, expectedOld: r["source_path"]?.string))
+        }
+    }
+
+    func markLinkSteps(_ ids: [Int64], result: String) throws {
+        for id in ids { try exec("UPDATE recovery_history SET result=? WHERE id=?", [.text(result), .int(id)]) }
     }
 }

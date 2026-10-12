@@ -252,7 +252,7 @@ public extension Database {
         try query("""
             SELECT e.* FROM exposure e JOIN skill_compat c ON c.skill_name = e.target_dir AND c.kind = e.kind
             WHERE e.tool <> 'agents'  -- 'agents' = deposito canonico (armazenamento), nao e um harness
-              AND instr(',' || c.tools || ',', ',' || replace(e.tool, '-system', '') || ',') = 0  -- '<tool>-system' conta como '<tool>'
+              AND instr(',' || c.tools || ',', ',' || (CASE WHEN instr(e.tool, ':') > 0 THEN substr(e.tool, 1, instr(e.tool, ':') - 1) ELSE e.tool END) || ',') = 0  -- '<tool>:system' conta como '<tool>'
             ORDER BY e.target_dir, e.tool
             """)
     }
