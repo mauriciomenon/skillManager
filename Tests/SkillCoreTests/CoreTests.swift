@@ -489,15 +489,23 @@ private func fakeExe(_ dir: URL, _ name: String, _ body: String) throws -> URL {
     let home = tmp(), brew = home.appendingPathComponent("brew"), bun = home.appendingPathComponent(".bun/bin"), proj = tmp()
     _ = try fakeExe(brew, "skills", "echo 1.7.2"); _ = try fakeExe(brew, "npx", "true"); _ = try fakeExe(brew, "socket", "true")
     _ = try fakeExe(bun, "skills", "echo 1.5.0"); _ = try fakeExe(bun, "bunx", "true")
-    _ = try fakeExe(proj.appendingPathComponent("node_modules/.bin"), "skills", "echo 1.8.0")
-    let found = SkillsCLI.discover(env: ["PATH": brew.path], home: home, projectDir: proj, includeSystemDirs: false, probe: SkillsCLI.probeVersion)
-    #expect(found.first?.kind == .projectLocal && found.first?.version == "1.8.0")            // local do projeto vence
+    // binario do PROJETO e codigo de terceiros: se for executado na descoberta, deixa este marcador
+    let marker = proj.appendingPathComponent("EXECUTADO")
+    _ = try fakeExe(proj.appendingPathComponent("node_modules/.bin"), "skills", "touch '\(marker.path)'; echo 9.9.9")
+    try FileManager.default.createDirectory(at: proj.appendingPathComponent("node_modules/skills"), withIntermediateDirectories: true)
+    try Data(#"{"name":"skills","version":"1.8.0"}"#.utf8).write(to: proj.appendingPathComponent("node_modules/skills/package.json"))
+    let found = SkillsCLI.discover(env: ["PATH": brew.path + ":.:relativo"], home: home, projectDir: proj, includeSystemDirs: false, probe: SkillsCLI.probeVersion)
+    #expect(!FileManager.default.fileExists(atPath: marker.path))                              // NUNCA executado na descoberta
+    #expect(found.first?.kind == .projectLocal && found.first?.version == "1.8.0")            // versao vem do package.json
+    #expect(SkillsCLI.choose(found)?.kind == .installed)                                       // projeto so com confianca explicita
+    #expect(SkillsCLI.choose(found, trustProjectLocal: true)?.kind == .projectLocal)
+    #expect(SkillsCLI.searchDirs(env: ["PATH": ".:rel:/abs"], home: home, includeSystem: false).filter { $0.path.hasSuffix("/abs") }.count == 1
+        && !SkillsCLI.searchDirs(env: ["PATH": ".:rel"], home: home, includeSystem: false).contains { $0.lastPathComponent == "rel" })  // PATH relativo ignorado
     #expect(found.filter { $0.kind == .installed }.compactMap(\.version).sorted() == ["1.5.0", "1.7.2"])
     #expect(SkillsCLI.versionSkew(found).keys.sorted() == ["1.5.0", "1.7.2", "1.8.0"])         // versoes divergentes sao reportadas
     let npx = try #require(found.first { $0.kind == .runnerNpx })
     #expect(npx.argv.suffix(2) == ["npx", "skills"] && npx.argv.first?.hasSuffix("/socket") == true)  // runner passa pelo filtro `socket`
     #expect(found.contains { $0.kind == .runnerBunx } && found.filter(\.downloadsCode).allSatisfy { $0.version == nil })
-    #expect(SkillsCLI.choose(found)?.kind == .projectLocal)
     let onlyRunners = found.filter(\.downloadsCode)
     #expect(SkillsCLI.choose(onlyRunners) == nil)                                              // sem binario validado: NAO baixa sozinho
     #expect(SkillsCLI.choose(onlyRunners, allowDownloading: true)?.kind == .runnerNpx)         // so com confirmacao do usuario

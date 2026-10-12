@@ -18,7 +18,8 @@ public struct SkillsLauncher: Sendable, Equatable {
 public enum SkillsCLI {
     /// Pastas procuradas alem do PATH (um app GUI herda um PATH minimo, sem Homebrew/bun/pnpm).
     static func searchDirs(env: [String: String], home: URL, includeSystem: Bool = true) -> [URL] {
-        let fromPath = (env["PATH"] ?? "").split(separator: ":").map { URL(fileURLWithPath: String($0)) }
+        // So entradas ABSOLUTAS do PATH: "." ou "bin" seriam resolvidos contra o diretorio atual e executariam binario de repo nao confiavel.
+        let fromPath = (env["PATH"] ?? "").split(separator: ":").filter { $0.hasPrefix("/") }.map { URL(fileURLWithPath: String($0)) }
         let names: [String] = (includeSystem ? ["/opt/homebrew/bin", "/usr/local/bin"] : []) + [".bun/bin", "Library/pnpm", ".local/bin", ".npm-global/bin", ".volta/bin"]
         let extra = names.map { $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : home.appendingPathComponent($0) }
         var seen = Set<String>()
@@ -45,9 +46,12 @@ public enum SkillsCLI {
         var seenReal = Set<String>()
 
         if let p = projectDir {
+            // Binario de PROJETO e codigo de terceiros: NUNCA e executado na descoberta (nem `--version`). A versao vem de dado estatico
+            // (`node_modules/skills/package.json`) e `choose` so o usa se o usuario CONFIAR naquele projeto explicitamente.
             let local = p.appendingPathComponent("node_modules/.bin/skills")
             if isExec(local), seenReal.insert(local.resolvingSymlinksInPath().path).inserted {
-                out.append(SkillsLauncher(kind: .projectLocal, argv: [local.path], origin: "projeto", version: probe(local), note: nil))
+                out.append(SkillsLauncher(kind: .projectLocal, argv: [local.path], origin: "projeto", version: staticVersion(projectDir: p),
+                                          note: "codigo do projeto: so com confianca explicita; versao lida do package.json, nao executada"))
             }
         }
         for d in searchDirs(env: env, home: home, includeSystem: includeSystemDirs) {
@@ -74,8 +78,8 @@ public enum SkillsCLI {
 
     /// Escolhe o lancador: o primeiro BINARIO instalado e validado (versao conhecida). Runner so se `allowDownloading` (confirmado pelo
     /// usuario). Nunca baixa codigo por conta propria.
-    public static func choose(_ l: [SkillsLauncher], allowDownloading: Bool = false) -> SkillsLauncher? {
-        if let installed = l.first(where: { !$0.downloadsCode && $0.version != nil }) { return installed }
+    public static func choose(_ l: [SkillsLauncher], allowDownloading: Bool = false, trustProjectLocal: Bool = false) -> SkillsLauncher? {
+        if let installed = l.first(where: { !$0.downloadsCode && $0.version != nil && ($0.kind != .projectLocal || trustProjectLocal) }) { return installed }
         return allowDownloading ? l.first(where: \.downloadsCode) : nil
     }
 
@@ -84,6 +88,15 @@ public enum SkillsCLI {
         var byVersion: [String: [String]] = [:]
         for x in l where !x.downloadsCode { if let v = x.version { byVersion[v, default: []].append(x.origin) } }
         return byVersion.count > 1 ? byVersion : [:]
+    }
+
+    /// Versao do `skills` de um projeto lida do JSON (sem executar nada).
+    static func staticVersion(projectDir: URL) -> String? {
+        let pkg = projectDir.appendingPathComponent("node_modules/skills/package.json")
+        guard let d = try? Data(contentsOf: pkg), d.count < 1 << 20,
+              let v = ((try? JSONSerialization.jsonObject(with: d)) as? [String: Any])?["version"] as? String,
+              v.range(of: #"^\d+\.\d+\.\d+[\w.+-]*$"#, options: .regularExpression) != nil else { return nil }
+        return v
     }
 
     /// `skills --version` (binario instalado: nao baixa nada). nil se nao responde em 15 s ou nao imprime algo parecido com versao.

@@ -30,7 +30,11 @@ if planOnly {
 }
 
 // Lancadores do CLI `skills` (local/brew/bun/pnpm/npm + runners). O app delega a eles e valida antes de cada execucao.
-let launchers = SkillsCLI.discover(projectDir: URL(fileURLWithPath: FileManager.default.currentDirectoryPath))
+// NAO passa o diretorio atual como projeto: rodar o doctor dentro de um repo desconhecido nao pode considerar (muito menos executar)
+// o node_modules dele. Projeto so por --project explicito, e mesmo assim so e listado, nunca executado.
+var projectArg: URL?
+if let i = args.firstIndex(of: "--project"), i + 1 < args.count { projectArg = URL(fileURLWithPath: args[i + 1]) }
+let launchers = SkillsCLI.discover(projectDir: projectArg)
 print("lancadores do `skills` encontrados:")
 for l in launchers { print("  [\(l.kind.rawValue)] \(l.origin) \(l.version.map { "v\($0)" } ?? "(sem versao validada)") \(l.argv.joined(separator: " "))\(l.note.map { "  — \($0)" } ?? "")") }
 let skew = SkillsCLI.versionSkew(launchers)
