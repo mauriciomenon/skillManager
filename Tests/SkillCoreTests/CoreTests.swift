@@ -137,6 +137,36 @@ private func tmp() -> URL {
     #expect(try await db.recoveries().count == 1)                                       // historico duravel, independente do log ciclico
 }
 
+/// Padrao: global + symlink. Projeto pode ter copia real. Skill restrita (ex.: clawness = so claude) exposta em outra ferramenta e sinalizada.
+@Test func exposuresKeepScopeModeAndFlagIncompatibleTools() async throws {
+    let dir = tmp(), depot = dir.appendingPathComponent("agents/skills"), codex = dir.appendingPathComponent("codex/skills")
+    let claude = dir.appendingPathComponent("claude/skills"), proj = dir.appendingPathComponent("proj/.claude/skills")
+    for n in ["clawness", "plain"] {
+        let d = depot.appendingPathComponent(n); try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        try Data("---\nname: \(n)\ndescription: d\n---\n".utf8).write(to: d.appendingPathComponent("SKILL.md"))
+    }
+    for r in [codex, claude, proj] { try FileManager.default.createDirectory(at: r, withIntermediateDirectories: true) }
+    for n in ["clawness", "plain"] {   // global por symlink (padrao)
+        try FileManager.default.createSymbolicLink(at: claude.appendingPathComponent(n), withDestinationURL: depot.appendingPathComponent(n))
+    }
+    try FileManager.default.createSymbolicLink(at: codex.appendingPathComponent("clawness"), withDestinationURL: depot.appendingPathComponent("clawness"))
+    try FileManager.default.copyItem(at: depot.appendingPathComponent("plain"), to: proj.appendingPathComponent("plain")) // copia real no projeto
+    let roots = [Root(tool: "agents", url: depot), Root(tool: "claude", url: claude), Root(tool: "codex", url: codex),
+                 Root(tool: "claude", url: proj, scope: "project", projectRoot: dir.appendingPathComponent("proj").path)]
+    let db = try Database(path: ":memory:")
+    try await db.ingest(Scanner.scan(roots), origins: [:], exposures: Scanner.exposures(roots))
+    try await db.setCompat("clawness", tools: ["claude"])
+    let bad = try await db.incompatibleExposures()
+    #expect(bad.map { $0["tool"]?.string } == ["codex"])                                  // clawness no codex = indevido
+    #expect(bad.first?["mode"]?.string == "symlink")
+    let proj1 = try await db.exposures(of: "plain", scope: "project")
+    #expect(proj1.count == 1 && proj1[0]["mode"]?.string == "real" && proj1[0]["project_root"]?.string != nil)
+    #expect(try await db.exposures(of: "plain", scope: "global").count == 2)               // agents(real) + claude(symlink)
+    #expect(try await db.exposures(of: "plain").count == 3)                                // dedupe de inventario NAO perde exposicoes
+    try await db.setCompat("clawness", tools: nil)
+    #expect(try await db.incompatibleExposures().isEmpty)
+}
+
 @Test func snapshotFailsLoudlyOnMissingOrEmpty() throws {
     let dir = tmp(), b = Backup(root: dir.appendingPathComponent("bk"))
     #expect(throws: Backup.BackupError.self) { try b.snapshot([], reason: "t") }

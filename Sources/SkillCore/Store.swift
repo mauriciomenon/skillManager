@@ -28,7 +28,7 @@ public extension Database {
     /// `lock` != nil (so quando `integrity() == .ok`) grava a evidencia + `lock_count` NA MESMA transacao do inventario.
     /// Temas ja atribuidos sobrevivem ao re-scan (chave: path); `themes` sobrescreve.
     func ingest(_ infos: [SkillInfo], origins: [String: String], hashes: [String: String] = [:],
-                themes: [String: String] = [:], lock: LockFile.Snapshot? = nil) throws {
+                themes: [String: String] = [:], lock: LockFile.Snapshot? = nil, exposures: [Exposure]? = nil) throws {
         let now = isoStamp()
         let kept = Dictionary(uniqueKeysWithValues: try query("SELECT path, theme FROM skill WHERE theme IS NOT NULL")
             .compactMap { r in r["path"]?.string.flatMap { p in r["theme"]?.string.map { (p, $0) } } })
@@ -56,6 +56,14 @@ public extension Database {
             }
             try exec("INSERT INTO stat_snapshot VALUES(?,?,?,?,?)",
                       [.text(now), .int(Int64(infos.count)), .int(Int64(broken)), .int(Int64(bad)), .int(Int64(tokens))])
+            if let exposures {  // nil = nao re-escaneou exposicoes: mantem as existentes
+                try exec("DELETE FROM exposure")
+                for e in exposures {
+                    try exec("INSERT OR REPLACE INTO exposure(path,skill_dir,tool,scope,project_root,mode,real_path) VALUES(?,?,?,?,?,?,?)",
+                             [.text(e.path), .text(e.skillDir), .text(e.tool), .text(e.scope), e.projectRoot.map { .text($0) } ?? .null,
+                              .text(e.mode), e.realPath.map { .text($0) } ?? .null])
+                }
+            }
             if let lock {
                 // Evidencia: upsert da entrada completa; quem saiu do lock vira in_lock=0 mas NUNCA e apagado.
                 try exec("UPDATE lock_evidence SET in_lock=0")
@@ -88,6 +96,29 @@ public extension Database {
     /// Entradas que o lock perdeu mas a evidencia lembra: candidatas a restauracao/reconstrucao (ciclos D/E).
     func lostFromLock() throws -> [String] {
         try query("SELECT name FROM lock_evidence WHERE in_lock=0 ORDER BY name").compactMap { $0["name"]?.string }
+    }
+
+    // MARK: Compatibilidade por ferramenta (skill que so funciona em algumas: ex. .clawness = so claude)
+    /// `tools` vazio/nil remove a restricao (volta a "todas").
+    func setCompat(_ skill: String, tools: [String]?) throws {
+        guard let tools, !tools.isEmpty else { return try exec("DELETE FROM skill_compat WHERE skill_name=?", [.text(skill)]) }
+        try exec("INSERT INTO skill_compat(skill_name,tools) VALUES(?,?) ON CONFLICT(skill_name) DO UPDATE SET tools=excluded.tools",
+                 [.text(skill), .text(tools.joined(separator: ","))])
+    }
+
+    /// Exposicoes de skills RESTRITAS em ferramentas fora da lista permitida (instalacao indevida; candidata a remocao de link).
+    func incompatibleExposures() throws -> [Row] {
+        try query("""
+            SELECT e.* FROM exposure e JOIN skill_compat c ON c.skill_name = e.skill_dir
+            WHERE e.tool <> 'agents'  -- 'agents' = deposito canonico (armazenamento), nao e um harness
+              AND instr(',' || c.tools || ',', ',' || e.tool || ',') = 0 ORDER BY e.skill_dir, e.tool
+            """)
+    }
+
+    /// Exposicoes de uma skill filtradas por escopo ("global"/"project"/nil=todas).
+    func exposures(of skill: String, scope: String? = nil) throws -> [Row] {
+        guard let scope else { return try query("SELECT * FROM exposure WHERE skill_dir=? ORDER BY scope, tool, path", [.text(skill)]) }
+        return try query("SELECT * FROM exposure WHERE skill_dir=? AND scope=? ORDER BY tool, path", [.text(skill), .text(scope)])
     }
 
     // MARK: Historico duravel de recuperacao (o log ciclico NAO serve para isso: e podado)

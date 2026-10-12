@@ -21,9 +21,20 @@ public struct SkillInfo: Sendable {
 }
 
 /// Um local onde skills moram. `tool` = rotulo exibido ("claude", "codex", "agents").
+/// `scope`: "global" (~/.<tool>/skills) ou "project" (<projeto>/.<tool>/skills, com `projectRoot`).
 public struct Root: Sendable { public let tool: String; public let url: URL; public let kind: SkillKind?
+    public let scope: String; public let projectRoot: String?
     /// `kind` forca plugin/pura; nil = inferir pelo caminho.
-    public init(tool: String, url: URL, kind: SkillKind? = nil) { self.tool = tool; self.url = url; self.kind = kind } }
+    public init(tool: String, url: URL, kind: SkillKind? = nil, scope: String = "global", projectRoot: String? = nil) {
+        self.tool = tool; self.url = url; self.kind = kind; self.scope = scope; self.projectRoot = projectRoot } }
+
+/// Uma aparicao de skill em um caminho: o dedupe de `scan` mantem 1 conteudo, mas CADA exposicao (harness x escopo x link)
+/// e registrada aqui para auditoria e reparo. Padrao desejado: global + symlink; projeto pode ser copia real ("real").
+public struct Exposure: Sendable, Equatable {
+    public let path: String, skillDir: String, tool: String, scope: String, projectRoot: String?
+    public let mode: String        // symlink | real
+    public let realPath: String?   // nil = symlink quebrado
+}
 
 public enum Scanner {
     /// Varre os roots (rodar fora da main thread). Nao toca em nada: somente leitura.
@@ -55,6 +66,24 @@ public enum Scanner {
                     info.issues.append(Issue(code: "NO_SKILL_MD", severity: .bad, detail: "sem SKILL.md"))
                 }
                 out.append(info)
+            }
+        }
+        return out
+    }
+
+    /// TODAS as exposicoes (sem dedupe), inclusive links quebrados e skills de escopo de projeto. Somente leitura.
+    public static func exposures(_ roots: [Root]) -> [Exposure] {
+        let fm = FileManager.default
+        var out: [Exposure] = []
+        for root in roots {
+            guard let names = try? fm.contentsOfDirectory(atPath: root.url.path) else { continue }
+            for dir in names.sorted() where !dir.hasPrefix(".") {
+                let link = root.url.appendingPathComponent(dir)
+                let real = link.resolvingSymlinksInPath()
+                let isLink = (try? link.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
+                let broken = isLink && !fm.fileExists(atPath: real.path)
+                out.append(Exposure(path: link.path, skillDir: dir, tool: root.tool, scope: root.scope, projectRoot: root.projectRoot,
+                                    mode: isLink ? "symlink" : "real", realPath: broken ? nil : real.path))
             }
         }
         return out

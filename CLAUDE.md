@@ -11,6 +11,7 @@ App macOS (SwiftUI + SwiftPM). `SkillCore` = toda a lógica, sem UI e sem deps; 
 2. **Nunca espelhar nem duplicar** `~/.agents/skills` (depósito canônico). O app só lê, repara links e edita no lugar.
 3. **Lock**: caminho via `LockFile.standard()` (respeita `XDG_STATE_HOME`). Rodar `integrity()` antes de qualquer `npx skills add/update/remove`; se != `.ok`, parar.
 3b. **Deposito ilegivel ≠ vazio; muitas órfãs ≠ drift.** Nunca `try?` em inventário de disco. `repairOrphans` recusa >50% órfãs (restaurar, não podar). Scan com root ilegível ou lock suspeito NÃO substitui o inventário.
+3c. **Modelo de instalação** (decisão do usuário): padrão = **global + symlink** (conteúdo único em `~/.agents/skills`). Projeto (`<proj>/.<tool>/skills`) é separado do global e pode ser symlink OU cópia real. Skill pode ser **restrita a ferramentas** (`skill_compat`, ex.: `.clawness` só Claude): expor fora da lista = `incompatibleExposures()`. `tool='agents'` é armazenamento, não harness. Dedupe vale para *inventário*; cada caminho fica em `exposure`.
 4. SQLite é a única fonte de estado; só o actor `Database` o toca. Sem `try?` em escrita no banco.
 5. Scan sempre fora da main thread; dedupe por caminho real (`~/.claude/skills` é symlink p/ `~/.agents/skills`).
 

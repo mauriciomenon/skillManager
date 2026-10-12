@@ -19,5 +19,10 @@ Princípios: toda escrita em arquivo de terceiros via `Backup.safeEdit`; **nunca
 
 Tela mínima de evidências/histórico acompanha A–E.
 
+### Instalação por escopo e por ferramenta (requisito do usuário, 12/10)
+- Padrão: **global + symlink**. Projeto separado do global, com symlink **ou cópia real** (escolha por skill/projeto).
+- Skills que só funcionam em algumas ferramentas (ex.: `.clawness`, só Claude): política em `skill_compat`; o app **sinaliza e oferece remover** exposições fora da lista, e nunca instala/linka nelas por padrão.
+- Já no schema (ciclo A): `exposure` (path, tool, scope, project_root, mode, real_path), `skill_compat`, `Scanner.exposures`, `incompatibleExposures()`. Falta: descobrir projetos (roots explícitos), detectar *cópia idêntica* por hash (mode `copy`), operações de converter copy↔symlink com backup, e UI de escopo.
+
 ## Depois
 Editor de SKILL.md e de configs (só campos conhecidos, ver lista NUNCA-editar em `docs/research.md`), skills protegidas (superpowers, ponytail, surgical-patch, i-have-adhd, coderabbit-review, systematic-debugging, external-model-audit-coordinator), bom×ruim, orçamento de contexto, gráficos, log na UI, botão Atualizar, convenções configuráveis, busca com slider de fuzziness.

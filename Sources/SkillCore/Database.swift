@@ -134,6 +134,19 @@ public actor Database {
           last_seen TEXT NOT NULL,             -- ultima leitura com lock integro que continha a entrada
           in_lock INTEGER NOT NULL DEFAULT 1   -- 0 = sumiu do lock depois (evidencia mantida)
         );
+        -- v2 tambem prepara o ciclo B: exposure = UMA linha por caminho onde uma skill aparece (conteudo x harness x escopo).
+        CREATE TABLE exposure (
+          path TEXT PRIMARY KEY,                 -- caminho como visto (link ou pasta)
+          skill_dir TEXT NOT NULL,               -- nome da pasta da skill
+          tool TEXT NOT NULL,                    -- harness (claude, codex, ...)
+          scope TEXT NOT NULL DEFAULT 'global',  -- global | project
+          project_root TEXT,                     -- so para scope=project
+          mode TEXT NOT NULL,                    -- symlink | real  (copia identica = detectada no ciclo B por hash)
+          real_path TEXT                         -- NULL = symlink quebrado
+        );
+        CREATE INDEX exposure_skill ON exposure(skill_dir);
+        -- Politica do usuario: skill que so funciona em algumas ferramentas (ex.: .clawness = so claude). Ausente = todas.
+        CREATE TABLE skill_compat (skill_name TEXT PRIMARY KEY, tools TEXT NOT NULL); -- csv: "claude,codex"
         CREATE TABLE recovery_history (
           id INTEGER PRIMARY KEY, ts TEXT NOT NULL, kind TEXT NOT NULL,   -- restore | link-repair | lock-repair | lock-rebuild
           skill TEXT NOT NULL, source_path TEXT, dest_path TEXT, evidence TEXT, backup TEXT,

@@ -32,7 +32,8 @@ import SkillCore
         let backup = Backup(root: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("SkillManager/backups"))
         struct Scan: Sendable { var infos: [SkillInfo]; var origins: [String: String]; var hashes: [String: String]
-            var snapshot: LockFile.Snapshot?; var lock: LockFile.Integrity; var unreadable: [String]; var backupError: String? }
+            var snapshot: LockFile.Snapshot?; var lock: LockFile.Integrity; var unreadable: [String]; var backupError: String?
+            var exposures: [Exposure] }
         let prev = (try? await db.setting("lock_count")).flatMap { $0 }.flatMap(Int.init)
         let s = await Task.detached(priority: .userInitiated) { () -> Scan in
             // Disco (plugins, scan, lock, backup) fora da main thread.
@@ -47,7 +48,8 @@ import SkillCore
                 catch { backupError = "\(error)" }
             }
             return Scan(infos: Scanner.scan(all), origins: origins, hashes: hashes, snapshot: snap, lock: integrity,
-                        unreadable: Scanner.unreadable(all).map(\.url.path), backupError: backupError)
+                        unreadable: Scanner.unreadable(all).map(\.url.path), backupError: backupError,
+                        exposures: Scanner.exposures(all))
         }.value
         do {
             if let e = s.backupError { try await db.log("error", "backup do lock falhou: \(e)") } // visivel no log, nao silencioso
@@ -55,11 +57,11 @@ import SkillCore
             // origem vem da ULTIMA EVIDENCIA BOA (lock_evidence); a evidencia so e escrita com lock integro.
             if !s.unreadable.isEmpty { try await db.log("error", "scan abortado, roots ilegiveis: \(s.unreadable)"); status = "scan abortado (root ilegivel)"; return }
             if case .ok = s.lock {
-                try await db.ingest(s.infos, origins: s.origins, hashes: s.hashes, lock: s.snapshot)
+                try await db.ingest(s.infos, origins: s.origins, hashes: s.hashes, lock: s.snapshot, exposures: s.exposures)
                 status = "\(s.infos.count) skills"
             } else {
                 let k = try await db.knownProvenance()
-                try await db.ingest(s.infos, origins: k.origins, hashes: k.hashes)
+                try await db.ingest(s.infos, origins: k.origins, hashes: k.hashes, exposures: s.exposures)
                 try await db.log("error", "lock suspeito: \(s.lock); origens vieram da evidencia")
                 status = "LOCK SUSPEITO (\(s.lock)) — nao rode npx skills; origens da ultima evidencia boa"
             }
