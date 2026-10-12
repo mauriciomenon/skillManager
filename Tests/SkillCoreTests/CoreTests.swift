@@ -494,7 +494,7 @@ private func fakeExe(_ dir: URL, _ name: String, _ body: String) throws -> URL {
     _ = try fakeExe(proj.appendingPathComponent("node_modules/.bin"), "skills", "touch '\(marker.path)'; echo 9.9.9")
     try FileManager.default.createDirectory(at: proj.appendingPathComponent("node_modules/skills"), withIntermediateDirectories: true)
     try Data(#"{"name":"skills","version":"1.8.0"}"#.utf8).write(to: proj.appendingPathComponent("node_modules/skills/package.json"))
-    let found = SkillsCLI.discover(env: ["PATH": brew.path + ":.:relativo"], home: home, projectDir: proj, includeSystemDirs: false, probe: SkillsCLI.probeVersion)
+    let found = SkillsCLI.discover(env: ["PATH": brew.path + ":.:relativo"], home: home, projectDir: proj, includeSystemDirs: false, probe: { SkillsCLI.probeVersion($0) })
     #expect(!FileManager.default.fileExists(atPath: marker.path))                              // NUNCA executado na descoberta
     #expect(found.first?.kind == .projectLocal && found.first?.version == "1.8.0")            // versao vem do package.json
     #expect(SkillsCLI.choose(found)?.kind == .installed)                                       // projeto so com confianca explicita
@@ -656,7 +656,7 @@ private func fakeExe(_ dir: URL, _ name: String, _ body: String) throws -> URL {
     let dir = tmp(), bin = dir.appendingPathComponent("bin"), marker = dir.appendingPathComponent("rodou")
     let evil = try fakeExe(bin, "skills", "touch '\(marker.path)'; echo 1.0.0")
     try FileManager.default.setAttributes([.posixPermissions: 0o777], ofItemAtPath: evil.path)               // gravavel por outros
-    let found = SkillsCLI.discover(env: ["PATH": bin.path], home: dir, includeSystemDirs: false, probe: SkillsCLI.probeVersion)
+    let found = SkillsCLI.discover(env: ["PATH": bin.path], home: dir, includeSystemDirs: false, probe: { SkillsCLI.probeVersion($0) })
     let l = try #require(found.first { $0.kind == .installed })
     #expect(!l.trusted && l.version == nil && !FileManager.default.fileExists(atPath: marker.path) && SkillsCLI.choose(found) == nil)  // nem `--version` roda
     let lockURL = dir.appendingPathComponent("l.json"); try Data(#"{"version":3,"skills":{"a":{"source":"o/a"}}}"#.utf8).write(to: lockURL)
@@ -1019,4 +1019,24 @@ private func fakeExe(_ dir: URL, _ name: String, _ body: String) throws -> URL {
     try await db.log("info", "x", cap: 1)
     try await db.log("info", "y", cap: 1)
     #expect(try await db.recentLog().count <= 2) // anel ciclico
+}
+
+/// Revisao pi (altas): `probeVersion` nao pendura com neto segurando o pipe; copia RENOMEADA e candidata pelo hash do lock.
+@Test func probeVersionSurvivesGrandchildHoldingPipeAndRenamedCopyIsACandidate() async throws {
+    let dir = tmp(), bin = dir.appendingPathComponent("bin")
+    // o neto herda o stdout e dorme: o antigo readDataToEndOfFile esperava esse EOF para sempre
+    let holder = try fakeExe(bin, "skills", "echo 2.3.4; (sleep 30) &")
+    let t0 = Date()
+    #expect(SkillsCLI.probeVersion(holder, timeout: 5) == "2.3.4" && Date().timeIntervalSince(t0) < 8)
+
+    let depot = dir.appendingPathComponent("agents/skills"), other = dir.appendingPathComponent("codex/skills")
+    try skillDir(depot, "y"); try skillDir(other, "bar")                       // "bar" e, na verdade, a skill perdida "foo"
+    let h = try #require(try GitTree.sha(of: other.appendingPathComponent("bar")))
+    let r = SkillScanner.inspect([Root(tool: "agents", url: depot, required: true), Root(tool: "codex", url: other)])
+    let db = try Database(path: ":memory:")
+    let snap = LockFile.Snapshot(version: 3, entries: ["foo": #"{"source":"o/foo","skillFolderHash":"\#(h)"}"#, "y": #"{"source":"o/y"}"#])
+    try await db.ingest(r.infos, origins: ["foo": "o/foo", "y": "o/y"], hashes: ["foo": h], lock: snap, exposures: r.exposures)
+    let c = try #require(try await db.restoreCandidates()["foo"]?.first)
+    #expect(c.verified && c.name == "foo" && c.source.hasSuffix("codex/skills/bar"))
+    #expect(try GitTree.sha(of: Restore.apply(c, depot: depot)) == h)          // restaura sob o nome do lock
 }

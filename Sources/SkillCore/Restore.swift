@@ -64,6 +64,11 @@ public enum Restore {
         let staging = depot.deletingLastPathComponent().appendingPathComponent(".sm-restore-\(UUID().uuidString)")
         do {
             try fm.copyItem(at: URL(fileURLWithPath: src), to: staging)   // clone APFS quando possivel
+            // A inspecao da ORIGEM acima e so recusa rapida: um link plantado entre ela e a copia entraria no deposito. O que vale e o
+            // que foi realmente COPIADO (staging, que ninguem mais conhece) -- inspecionado antes de publicar.
+            let copied = Restore.inspectSource(staging, limit: maxUnverifiedBytes)
+            if let link = copied.symlink { throw Refused.containsSymlink(link) }
+            if !verified, copied.size == nil { throw Refused.tooLarge(c.source) }
             if verified, let want = c.expectedHash {
                 let got = try? GitTree.sha(of: staging)
                 guard got == want else { throw Refused.hashMismatchAfterCopy(expected: want, got: got ?? nil) }
@@ -88,8 +93,11 @@ public extension Database {
             let want = prov.hashes[name]
             let rows = try query("SELECT path, real_path, tool, local_hash FROM skill WHERE real_path IS NOT NULL AND tool <> 'agents'")
             let cands: [RestoreCandidate] = rows.compactMap { r in
-                guard let p = r["path"]?.string, URL(fileURLWithPath: p).lastPathComponent == name, let rp = r["real_path"]?.string else { return nil }
+                guard let p = r["path"]?.string, let rp = r["real_path"]?.string else { return nil }
                 let local = r["local_hash"]?.string
+                // Casa por nome da pasta OU pelo hash do lock: `~/.codex/bar` que e, de fato, a skill perdida `foo` (conteudo identico)
+                // tambem e candidata. A prova e o hash; o destino continua sendo o nome do lock.
+                guard URL(fileURLWithPath: p).lastPathComponent == name || (want != nil && local == want) else { return nil }
                 return RestoreCandidate(name: name, source: rp, tool: r["tool"]?.string ?? "?", verified: want != nil && local == want,
                                         expectedHash: want, localHash: local)
             }

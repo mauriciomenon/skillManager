@@ -54,7 +54,7 @@ public enum SkillsCLI {
     public static func discover(env: [String: String] = ProcessInfo.processInfo.environment,
                                 home: URL = FileManager.default.homeDirectoryForCurrentUser,
                                 projectDir: URL? = nil, includeSystemDirs: Bool = true,
-                                probe: (URL) -> String? = SkillsCLI.probeVersion) -> [SkillsLauncher] {
+                                probe: (URL) -> String? = { SkillsCLI.probeVersion($0) }) -> [SkillsLauncher] {
         let fm = FileManager.default
         func isExec(_ u: URL) -> Bool { fm.isExecutableFile(atPath: u.path) }
         var out: [SkillsLauncher] = []
@@ -133,23 +133,21 @@ public enum SkillsCLI {
         return out
     }
 
-    /// `skills --version` (binario instalado e confiavel: nao baixa nada). nil se nao responde em 15 s (SIGKILL em 18 s) ou nao imprime versao.
-    public static func probeVersion(_ exe: URL) -> String? {
-        let p = Process(), out = Pipe()
-        // stderr descartado (um Pipe sem leitor travaria o filho que escrever >64 KB)
-        p.executableURL = exe; p.arguments = ["--version"]; p.standardOutput = out; p.standardError = FileHandle.nullDevice
-        p.environment = childEnvironment(from: ProcessInfo.processInfo.environment)
-        guard (try? p.run()) != nil else { return nil }
-        let pid = p.processIdentifier
-        let killer = DispatchWorkItem { if p.isRunning { p.terminate() } }
-        let hard = DispatchWorkItem { if p.isRunning { kill(pid, SIGKILL) } }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 15, execute: killer)
-        DispatchQueue.global().asyncAfter(deadline: .now() + 18, execute: hard)
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit(); killer.cancel(); hard.cancel()
+    /// `skills --version` (binario instalado e confiavel: nao baixa nada). nil se nao responde em `timeout` s (SIGKILL +3 s) ou nao imprime versao.
+    /// Usa o `ProcessRunner` (o mesmo com timeout/limite de bytes): ele retoma pelo termino do FILHO, entao um processo neto que segura o
+    /// pipe aberto nao trava mais a descoberta (o antigo `readDataToEndOfFile` esperava o EOF, que nunca chegava).
+    /// Chamar fora da main thread. O semaforo e um teto duro extra: mesmo que o runner falhe, o chamador volta.
+    public static func probeVersion(_ exe: URL, timeout: TimeInterval = 10) -> String? {
+        let sem = DispatchSemaphore(value: 0)
+        final class Slot: @unchecked Sendable { var out: ProcessOutput? }
+        let slot = Slot(), env = childEnvironment(from: ProcessInfo.processInfo.environment)
+        Task.detached {
+            slot.out = try? await ProcessRunner.run([exe.path, "--version"], env: env, timeout: timeout, killGrace: 3, maxBytes: 4096)
+            sem.signal()
+        }
+        guard sem.wait(timeout: .now() + timeout + 8) == .success, let o = slot.out, o.exit == 0, !o.timedOut else { return nil }
         // Aceita "1.7.2" e "skills 1.7.2": pega o primeiro token com cara de versao.
-        let s = String(decoding: data.prefix(4096), as: UTF8.self)
-        return s.range(of: #"\d+\.\d+\.\d+[\w.+-]*"#, options: .regularExpression).map { String(s[$0]) }
+        return o.stdout.range(of: #"\d+\.\d+\.\d+[\w.+-]*"#, options: .regularExpression).map { String(o.stdout[$0]) }
     }
 }
 
