@@ -26,6 +26,9 @@ struct SidebarView: View {
             Section("Pastas") {
                 row(Entry(id: .folders, title: "Candidatas e projetos", icon: "folder.badge.plus", tint: skin.accent))
             }
+            Section("Registro") {
+                row(Entry(id: .history, title: "Histórico e log", icon: "clock.arrow.circlepath"))
+            }
             if !model.tools.isEmpty {
                 Section("Ferramentas") { ForEach(model.tools, id: \.self) { row(Entry(id: .filter(.tool($0)), title: $0, icon: "terminal")) } }
             }
@@ -41,7 +44,7 @@ struct SidebarView: View {
 
     private func row(_ e: Entry) -> some View {
         let n: Int
-        switch e.id { case .filter(let f): n = model.count(f); case .recovery: n = model.lostNames.count; case .folders: n = model.proposedFolders.count }
+        switch e.id { case .filter(let f): n = model.count(f); case .recovery: n = model.lostNames.count; case .folders: n = model.proposedFolders.count; case .history: n = model.recoveries.count }
         return HStack {
             Label { Text(e.title).lineLimit(1) } icon: { Image(systemName: e.icon).foregroundStyle(e.tint ?? skin.muted) }
             Spacer(minLength: 4)
@@ -61,6 +64,7 @@ struct SkillList: View {
         switch model.sidebar {
         case .recovery: RecoveryView(model: model)
         case .folders: FoldersView(model: model)
+        case .history: HistoryView(model: model)
         case .filter: list
         }
     }

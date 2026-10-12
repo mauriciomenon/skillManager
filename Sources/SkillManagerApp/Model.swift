@@ -5,7 +5,9 @@ import SkillCore
 @MainActor @Observable final class Model {
     enum Sort: String, CaseIterable, Identifiable { case name = "Nome", health = "Saúde", origin = "Origem"; var id: String { rawValue } }
 
-    enum SidebarItem: Hashable { case filter(CatalogFilter), recovery, folders }
+    enum SidebarItem: Hashable { case filter(CatalogFilter), recovery, folders, history }
+    var recoveries: [Database.Row] = []              // diario duravel (restaurar, links, comandos do CLI, mudancas de evidencia)
+    var logRows: [Database.Row] = []                 // log ciclico (erros e avisos do app)
     // Instalar/atualizar/remover = o CLI `skills` (o app delega; nunca vira dono do conteudo). Lancadores descobertos fora da main.
     var launchers: [SkillsLauncher] = []
     var cliPlan: CLIPlan?
@@ -209,6 +211,8 @@ import SkillCore
         lost = (try? await db.restoreCandidates()) ?? [:]
         suggestions = (try? await db.suggestions()) ?? []
         if let r = try? await db.rootProposals() { proposedFolders = r.proposed; approvedFolders = r.approved }
+        recoveries = (try? await db.recoveries(limit: 500)) ?? []
+        logRows = (try? await db.recentLog(300)) ?? []
     }
 
     // MARK: Pastas aprovadas pelo usuario (candidatas fora do catalogo e projetos). O app nunca varre o HOME.
