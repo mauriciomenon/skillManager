@@ -21,6 +21,8 @@ public struct HarnessSpec: Sendable, Equatable {
 /// (isso o upstream nao prova): capacidade de edicao e uma decisao separada, por ferramenta e por campo.
 public enum Harnesses {
     public static var all: [HarnessSpec] { HarnessCatalogData.entries }
+    /// Catalogo gerado + correcoes locais: o conjunto completo de ferramentas que o app conhece (a UI lista daqui).
+    public static var everything: [HarnessSpec] { all + supplement }
 
     /// Caminhos reais que existem e o upstream nao lista (corrigidos a mao). Cada linha precisa de evidencia local.
     static let supplement: [HarnessSpec] = [

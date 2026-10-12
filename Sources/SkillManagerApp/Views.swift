@@ -6,24 +6,28 @@ struct SidebarView: View {
     @Bindable var model: Model
     @Environment(\.skin) private var skin
 
-    private struct Entry: Identifiable { let id: CatalogFilter; let title: String; let icon: String; var tint: Color? = nil }
+    private struct Entry: Identifiable { let id: Model.SidebarItem; let title: String; let icon: String; var tint: Color? = nil }
 
     var body: some View {
-        List(selection: Binding<CatalogFilter?>(get: { model.filter }, set: { if let f = $0 { model.filter = f } })) {
+        List(selection: Binding<Model.SidebarItem?>(get: { model.sidebar }, set: { if let s = $0 { model.sidebar = s } })) {
             Section("Biblioteca") {
-                row(Entry(id: .all, title: "Todas", icon: "square.stack.3d.up"))
-                row(Entry(id: .problems, title: "Com problema", icon: "exclamationmark.triangle", tint: skin.warn))
-                row(Entry(id: .broken, title: "Links quebrados", icon: "link.badge.plus", tint: skin.bad))
-                row(Entry(id: .verified, title: "Verificadas", icon: "checkmark.seal", tint: skin.ok))
-                row(Entry(id: .restricted, title: "Restritas", icon: "lock"))
-                row(Entry(id: .plugins, title: "De plugins", icon: "puzzlepiece.extension"))
-                row(Entry(id: .noOrigin, title: "Locais, sem origem", icon: "questionmark.folder"))
+                row(Entry(id: .filter(.all), title: "Todas", icon: "square.stack.3d.up"))
+                row(Entry(id: .filter(.problems), title: "Com problema", icon: "exclamationmark.triangle", tint: skin.warn))
+                row(Entry(id: .filter(.broken), title: "Links quebrados", icon: "link.badge.plus", tint: skin.bad))
+                row(Entry(id: .filter(.verified), title: "Verificadas", icon: "checkmark.seal", tint: skin.ok))
+                row(Entry(id: .filter(.misplaced), title: "Fora da regra", icon: "exclamationmark.lock", tint: skin.warn))
+                row(Entry(id: .filter(.restricted), title: "Restritas", icon: "lock"))
+                row(Entry(id: .filter(.plugins), title: "De plugins", icon: "puzzlepiece.extension"))
+                row(Entry(id: .filter(.noOrigin), title: "Locais, sem origem", icon: "questionmark.folder"))
+            }
+            Section("Recuperação") {
+                row(Entry(id: .recovery, title: "Perdidas do depósito", icon: "arrow.uturn.backward.circle", tint: skin.bad))
             }
             if !model.tools.isEmpty {
-                Section("Ferramentas") { ForEach(model.tools, id: \.self) { row(Entry(id: .tool($0), title: $0, icon: "terminal")) } }
+                Section("Ferramentas") { ForEach(model.tools, id: \.self) { row(Entry(id: .filter(.tool($0)), title: $0, icon: "terminal")) } }
             }
             if !model.themes.isEmpty {
-                Section("Temas") { ForEach(model.themes, id: \.self) { row(Entry(id: .theme($0), title: $0, icon: "tag")) } }
+                Section("Temas") { ForEach(model.themes, id: \.self) { row(Entry(id: .filter(.theme($0)), title: $0, icon: "tag")) } }
             }
         }
         .listStyle(.sidebar)
@@ -33,14 +37,15 @@ struct SidebarView: View {
     }
 
     private func row(_ e: Entry) -> some View {
-        let n = model.count(e.id)
+        let n: Int
+        switch e.id { case .filter(let f): n = model.count(f); case .recovery: n = model.lost.count }
         return HStack {
             Label { Text(e.title).lineLimit(1) } icon: { Image(systemName: e.icon).foregroundStyle(e.tint ?? skin.muted) }
             Spacer(minLength: 4)
             Text("\(n)").font(.callout.monospacedDigit()).foregroundStyle(skin.muted)
         }
         .tag(e.id)
-        .opacity(n == 0 && e.id != .all ? 0.55 : 1)
+        .opacity(n == 0 && e.id != .filter(.all) ? 0.55 : 1)
     }
 }
 
@@ -50,6 +55,10 @@ struct SkillList: View {
     @Environment(\.skin) private var skin
 
     var body: some View {
+        if model.sidebar == .recovery { RecoveryView(model: model) } else { list }
+    }
+
+    private var list: some View {
         List(model.visible, selection: $model.selectedID) { item in
             SkillRow(item: item).tag(item.id)
         }
@@ -122,6 +131,7 @@ struct StatusBar: View {
                 .font(.caption.weight(.medium))
             Text(model.status).font(.caption).foregroundStyle(skin.muted).lineLimit(1).truncationMode(.tail)
             Spacer()
+            if model.canUndo { Button("Desfazer último") { model.undoLast() }.controlSize(.small) }
             if let p = model.pending {
                 Button("Revisar…") { confirming = true }.controlSize(.small).buttonStyle(.borderedProminent)
                     .confirmationDialog(p.message, isPresented: $confirming, titleVisibility: .visible) {
@@ -170,11 +180,29 @@ struct DetailView: View {
                 fact("Caminho", item.key, mono: true)
             }
 
-            if let only = item.restrictedTo {
-                group("Restrição") {
-                    fact("Só funciona em", only.joined(separator: ", "))
-                    let outside = item.harnesses.filter { !only.contains($0.split(separator: ":").first.map(String.init) ?? $0) }
-                    if !outside.isEmpty { note("Exposta fora da lista: \(outside.joined(separator: ", ")).", color: skin.warn) }
+            group("Restrição") {
+                if let only = item.restrictedTo {
+                    fact("Só deve aparecer em", only.joined(separator: ", "))
+                    if !item.misplacedTools.isEmpty {
+                        note("Vista fora da lista por: \(item.misplacedTools.joined(separator: ", ")).", color: skin.warn)
+                        Button("Remover links indevidos…") { model.propose(.removeMisplaced, for: item) }
+                    }
+                } else {
+                    note("Sem restrição: pode aparecer em qualquer ferramenta.")
+                }
+                Button(item.restrictedTo == nil ? "Restringir a ferramentas…" : "Editar restrição…") { model.editingRestriction = item }
+            }
+
+            if item.broken {
+                group("Link quebrado") {
+                    note("O destino não existe mais. Restaure uma cópia verificada, reaponte ao depósito ou remova o link.")
+                    if let cands = model.lost[item.dir], !cands.isEmpty {
+                        ForEach(cands, id: \.source) { c in CandidateRow(model: model, c: c) }
+                    }
+                    HStack {
+                        Button("Reapontar ao depósito…") { model.propose(.repairBroken, for: item) }
+                        Button("Remover link…", role: .destructive) { model.propose(.removeBroken, for: item) }
+                    }
                 }
             }
 

@@ -33,6 +33,13 @@ public struct CatalogItem: Identifiable, Hashable, Sendable {
         if c[j].range(of: #"^[0-9a-f]{8}-[0-9a-f-]{4,}"#, options: .regularExpression) != nil { return "sincronizado \(c[j].prefix(8))" }
         return c[j]
     }
+    /// Nome da pasta da skill (identidade estavel; chave de `skill_compat` e de `exposure`).
+    public var dir: String = ""
+    /// Ferramentas que a enxergam FORA da lista permitida (`<tool>:system` conta como `<tool>`). Vazio = sem regra ou tudo certo.
+    public var misplacedTools: [String] {
+        guard let only = restrictedTo else { return [] }
+        return harnesses.filter { !only.contains(String($0.split(separator: ":").first ?? Substring($0))) }
+    }
     public var inDepot: Bool { tools.contains("agents") }
     /// Ferramentas que de fato USAM a skill (o deposito e armazenamento, nao um harness).
     public var harnesses: [String] { tools.filter { $0 != "agents" } }
@@ -40,7 +47,7 @@ public struct CatalogItem: Identifiable, Hashable, Sendable {
 
 /// Filtros da barra lateral. Predicado puro (testavel), sem UI.
 public enum CatalogFilter: Hashable, Sendable {
-    case all, problems, broken, plugins, noOrigin, verified, restricted
+    case all, problems, broken, plugins, noOrigin, verified, restricted, misplaced
     case tool(String), theme(String)
 
     public func matches(_ i: CatalogItem) -> Bool {
@@ -52,6 +59,7 @@ public enum CatalogFilter: Hashable, Sendable {
         case .noOrigin: i.kind == .pure && i.origin == nil
         case .verified: i.verified
         case .restricted: i.restrictedTo != nil
+        case .misplaced: !i.misplacedTools.isEmpty
         case .tool(let t): i.tools.contains(t)
         case .theme(let t): i.theme == t
         }
@@ -87,12 +95,14 @@ public extension Database {
             let kind = SkillKind(rawValue: r["kind"]?.string ?? "pure") ?? .pure
             let tools = Set((r["tools"]?.string ?? "").split(separator: ",").map(String.init)).union(expTools["\(kind.rawValue)|\(key)"] ?? [])
             let dir = URL(fileURLWithPath: r["path"]?.string ?? key).lastPathComponent
-            return CatalogItem(key: key, name: name, kind: kind, origin: r["origin"]?.string, originInherited: r["inh"]?.int == 1,
+            var item = CatalogItem(key: key, name: name, kind: kind, origin: r["origin"]?.string, originInherited: r["inh"]?.int == 1,
                                verified: r["ver"]?.int == 1, theme: r["theme"]?.string, description: r["description"]?.string ?? "",
                                health: CatalogItem.Health(rawValue: Int(r["h"]?.int ?? 0)) ?? .ok,
                                tools: tools.sorted(),
                                copies: max(Int(r["copies"]?.int ?? 1), expPaths["\(kind.rawValue)|\(key)"]?.count ?? 0), broken: r["broken"]?.int == 1,
                                restrictedTo: compat["\(kind.rawValue)/\(dir)"])
+            item.dir = dir
+            return item
         }
     }
 

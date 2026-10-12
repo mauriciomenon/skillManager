@@ -33,6 +33,13 @@ struct ContentView: View {
                 } label: { Label("Tema", systemImage: "paintpalette") }.help("Tema de cores")
             }
         }
+        .sheet(item: $model.proposal) { ProposalSheet(model: model, proposal: $0) }
+        .sheet(item: $model.editingRestriction) { RestrictionSheet(model: model, item: $0) }
+        .confirmationDialog("Restaurar uma cópia que não confere com o lock?", isPresented: Binding(get: { model.restoring != nil }, set: { if !$0 { model.restoring = nil } }),
+                            titleVisibility: .visible, presenting: model.restoring) { c in
+            Button("Restaurar mesmo assim", role: .destructive) { model.restore(c, confirmedUnverified: true) }
+            Button("Cancelar", role: .cancel) { model.restoring = nil }
+        } message: { c in Text("Copia \(c.source) para o depósito como “\(c.name)”. O conteúdo pode ser de outra versão.") }
         .modifier(Themed(skin: model.skin))
         .frame(minWidth: 1000, minHeight: 560)
         .task { await model.start() }

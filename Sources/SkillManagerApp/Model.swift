@@ -5,9 +5,17 @@ import SkillCore
 @MainActor @Observable final class Model {
     enum Sort: String, CaseIterable, Identifiable { case name = "Nome", health = "Saúde", origin = "Origem"; var id: String { rawValue } }
 
+    enum SidebarItem: Hashable { case filter(CatalogFilter), recovery }
+
     var items: [CatalogItem] = []
     var query = ""
-    var filter: CatalogFilter = .all
+    var sidebar: SidebarItem = .filter(.all)
+    var filter: CatalogFilter { if case .filter(let f) = sidebar { f } else { .all } }
+    var lost: [String: [RestoreCandidate]] = [:]     // skills que o lock conhece e o deposito perdeu, com copias reais achadas
+    var canUndo = false
+    var proposal: Proposal?
+    var editingRestriction: CatalogItem?
+    var restoring: RestoreCandidate?                 // candidata NAO verificada aguardando confirmacao explicita
     var sort: Sort = .name
     var selectedID: String? { didSet { if selectedID != oldValue { Task { await loadDetail() } } } }
     var detail: CatalogDetail?
@@ -66,6 +74,89 @@ import SkillCore
         } catch { status = "erro: \(error)" }
     }
 
+    // MARK: Acoes sobre links (plano -> aprovacao -> aplicacao -> desfazer). Nada muda no disco antes de "Aplicar".
+    struct Proposal: Identifiable {
+        enum Kind { case removeMisplaced, repairBroken, removeBroken }
+        let id = UUID(); let kind: Kind; let item: CatalogItem; let plan: LinkPlan
+        var title: String {
+            switch kind {
+            case .removeMisplaced: "Remover links de “\(item.name)” fora da regra"
+            case .repairBroken: "Reapontar links quebrados de “\(item.name)” ao depósito"
+            case .removeBroken: "Remover links quebrados de “\(item.name)”"
+            }
+        }
+    }
+
+    func propose(_ kind: Proposal.Kind, for item: CatalogItem) {
+        guard let db else { return }
+        Task {
+            do {
+                let plan: LinkPlan
+                switch kind {
+                case .removeMisplaced: plan = try await db.planRemoveMisplaced(item)
+                case .repairBroken: plan = try await db.planRepairLinks(item)
+                case .removeBroken: plan = try await db.planRemoveBrokenLinks(item)
+                }
+                proposal = Proposal(kind: kind, item: item, plan: plan)
+            } catch { status = "não foi possível planejar: \(error)" }
+        }
+    }
+
+    func applyProposal(_ p: Proposal) {
+        guard let db, proposal?.id == p.id else { return }
+        proposal = nil
+        Task {
+            do {
+                let r = try await db.applyLinks(p.plan)
+                status = "\(r.applied.count) link(s) alterado(s)" + (r.refused.isEmpty ? "" : ", \(r.refused.count) recusado(s)")
+                await rescan(); await refreshActions()
+            } catch { status = "erro ao aplicar: \(error)" }
+        }
+    }
+
+    func undoLast() {
+        guard let db else { return }
+        Task {
+            do {
+                let r = try await db.undoLastLinkBatch()
+                status = "desfeito: \(r.applied.count) link(s)" + (r.refused.isEmpty ? "" : ", \(r.refused.count) recusado(s)")
+                await rescan(); await refreshActions()
+            } catch { status = "erro ao desfazer: \(error)" }
+        }
+    }
+
+    /// Regra "so estas ferramentas" (`nil`/vazio remove). Validada contra o catalogo: nome errado nunca vira restricao silenciosa.
+    func setRestriction(_ item: CatalogItem, tools: [String]?) {
+        guard let db else { return }
+        editingRestriction = nil
+        Task {
+            do {
+                try await db.setCompat(item.dir, kind: item.kind, tools: tools, validateAgainstCatalog: true)
+                items = try await db.catalog()
+                status = (tools?.isEmpty ?? true) ? "restrição removida" : "“\(item.name)” restrita a \(tools!.joined(separator: ", "))"
+            } catch { status = "restrição não salva: \(error)" }
+        }
+    }
+
+    func restore(_ c: RestoreCandidate, confirmedUnverified: Bool = false) {
+        guard let db else { return }
+        restoring = nil
+        Task {
+            do {
+                let dest = try await db.restore(c, depot: LockFile.standard().skillsDir, allowUnverified: confirmedUnverified)
+                status = "“\(c.name)” restaurada em \(dest.path)"
+                await rescan(); await refreshActions()
+            } catch { status = "restauração recusada: \(error)" }
+        }
+    }
+
+    /// Estado que depende do banco e nao do scan: ha o que desfazer? o que o deposito perdeu?
+    func refreshActions() async {
+        guard let db else { return }
+        canUndo = ((try? await db.lastLinkBatch())?.isEmpty == false)
+        lost = (try? await db.restoreCandidates()) ?? [:]
+    }
+
     func setPalette(_ name: String?) {
         paletteName = name
         guard let db else { return }
@@ -85,6 +176,7 @@ import SkillCore
             self.db = db
             if let p = try await db.setting("palette"), !p.isEmpty { paletteName = p }
             items = try await db.catalog()  // ultimo estado conhecido aparece ANTES do scan e sobrevive a scan abortado
+            await refreshActions()
             await rescan()
         } catch { status = "erro: \(error)" }
     }
@@ -132,6 +224,7 @@ import SkillCore
             case .aborted: status = "scan abortado (root ilegivel) — mostrando ultimo estado"; return
             }
             items = fresh
+            await refreshActions()
             await loadDetail()
         } catch let refused as ScanRefused {
             try? await db.log("error", "scan recusado: \(refused)")
