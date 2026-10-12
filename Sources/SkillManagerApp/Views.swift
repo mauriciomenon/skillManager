@@ -58,7 +58,17 @@ struct SkillList: View {
         if model.sidebar == .recovery { RecoveryView(model: model) } else { list }
     }
 
+    /// Filtros e sugestoes ficam FORA da lista (VStack): `safeAreaInset` no topo de uma List do macOS rola junto com o conteudo e some.
     private var list: some View {
+        VStack(spacing: 0) {
+            SuggestionsBanner(model: model)
+            FilterBar(model: model)
+            rows
+        }
+        .navigationSplitViewColumnWidth(min: 460, ideal: 560)
+    }
+
+    private var rows: some View {
         List(model.visible, selection: $model.selection) { item in
             SkillRow(item: item).tag(item.id)
         }
@@ -71,11 +81,7 @@ struct SkillList: View {
                                        description: Text(model.items.isEmpty ? model.status : "Ajuste a busca ou escolha outro filtro."))
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 0) { SuggestionsBanner(model: model); FilterBar(model: model) }
-        }
         .safeAreaInset(edge: .bottom, spacing: 0) { StatusBar(model: model) }
-        .navigationSplitViewColumnWidth(min: 460, ideal: 560)
     }
 }
 

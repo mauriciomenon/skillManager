@@ -5,7 +5,7 @@ import SkillCore
 struct SuggestionsBanner: View {
     @Bindable var model: Model
     @Environment(\.skin) private var skin
-    @State private var open = true
+    @State private var open = false   // recolhido por padrao: uma linha; aberto, rola dentro de uma altura limitada (nunca empurra a lista para fora)
 
     var body: some View {
         if !model.suggestions.isEmpty {
@@ -16,24 +16,29 @@ struct SuggestionsBanner: View {
                         Text("Correções automáticas").font(.callout.weight(.semibold))
                         Text("\(model.suggestions.count)").font(.caption.weight(.semibold)).padding(.horizontal, 6).padding(.vertical, 1)
                             .background(skin.accent.opacity(0.18), in: Capsule())
+                        Text(model.suggestions.map { "\($0.items.count)" }.joined(separator: " · ") + " skills").font(.caption).foregroundStyle(skin.muted)
                         Spacer()
                         Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption).foregroundStyle(skin.muted)
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain)
                 if open {
-                    ForEach(model.suggestions) { s in
-                        HStack(alignment: .center, spacing: 10) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(s.title).font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
-                                Text(s.detail).font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 10) {
+                            ForEach(model.suggestions) { s in
+                                HStack(alignment: .center, spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(s.title).font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                                        Text(s.detail).font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
+                                    }
+                                    Spacer(minLength: 8)
+                                    Button("Revisar…") { model.propose(s.kind, items: s.items) }.controlSize(.small).buttonStyle(.borderedProminent)
+                                }
                             }
-                            Spacer(minLength: 8)
-                            Button("Revisar…") { model.propose(s.kind, items: s.items) }.controlSize(.small).buttonStyle(.borderedProminent)
                         }
-                    }
+                    }.frame(maxHeight: 170)
                 }
             }
-            .padding(12).background(skin.panel).overlay(alignment: .bottom) { Divider() }
+            .padding(.horizontal, 12).padding(.vertical, 8).background(skin.panel).overlay(alignment: .bottom) { Divider() }
         }
     }
 }
@@ -48,6 +53,7 @@ struct FilterBar: View {
         VStack(spacing: 6) {
             HStack(spacing: 6) {
                 Button { showTools.toggle() } label: { chipLabel("Ferramentas", count: model.criteria.tools.count + (model.criteria.noTool ? 1 : 0), icon: "terminal") }
+                    .buttonStyle(.plain).fixedSize()
                     .popover(isPresented: $showTools, arrowEdge: .bottom) { ToolFilterPopover(model: model) }
                 menu("Tipo", count: model.criteria.kinds.count, icon: "square.stack") {
                     toggle("Pura", on: model.criteria.kinds.contains(.pure)) { flip(&model.criteria.kinds, .pure, $0) }
@@ -62,8 +68,8 @@ struct FilterBar: View {
                     Picker("Origem", selection: $model.criteria.origin) { ForEach(CatalogCriteria.OriginRule.allCases, id: \.self) { Text($0.label).tag($0) } }.pickerStyle(.inline)
                 }
                 if model.criteria.isActive || !model.query.isEmpty || model.sidebar != .filter(.all) {
-                    Button { model.clearFilters() } label: { Label("Limpar", systemImage: "xmark.circle.fill") }
-                        .buttonStyle(.plain).foregroundStyle(skin.muted).help("Remove todos os filtros e a busca")
+                    Button { model.clearFilters() } label: { Label("Limpar filtros", systemImage: "xmark.circle.fill").labelStyle(.iconOnly) }
+                        .buttonStyle(.plain).foregroundStyle(skin.muted).help("Limpar filtros e busca")
                 }
                 Spacer()
             }
@@ -86,7 +92,7 @@ struct FilterBar: View {
     }
     private func chipLabel(_ t: String, count: Int, icon: String) -> some View {
         HStack(spacing: 4) {
-            Image(systemName: icon).font(.caption); Text(t).font(.callout)
+            Image(systemName: icon).font(.caption); Text(t).font(.callout).lineLimit(1).fixedSize()
             if count > 0 { Text("\(count)").font(.caption2.weight(.bold)).padding(.horizontal, 5).background(skin.accent, in: Capsule()).foregroundStyle(.white) }
             Image(systemName: "chevron.down").font(.caption2).foregroundStyle(skin.muted)
         }
