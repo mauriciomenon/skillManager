@@ -65,15 +65,15 @@ struct ProposalSheet: View {
 // MARK: Editor da regra "so estas ferramentas"
 struct RestrictionSheet: View {
     let model: Model
-    let item: CatalogItem
+    let group: [CatalogItem]
     @State private var picked: Set<String>
     @State private var filter = ""
     @Environment(\.skin) private var skin
     @Environment(\.dismiss) private var dismiss
 
-    init(model: Model, item: CatalogItem) {
-        self.model = model; self.item = item
-        _picked = State(initialValue: Set(item.restrictedTo ?? []))
+    init(model: Model, group: [CatalogItem]) {
+        self.model = model; self.group = group
+        _picked = State(initialValue: group.count == 1 ? Set(group[0].restrictedTo ?? []) : [])
     }
 
     private var specs: [HarnessSpec] {
@@ -83,19 +83,26 @@ struct RestrictionSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Onde “\(item.name)” pode aparecer").font(.title3.weight(.semibold))
+            Text(group.count == 1 ? "Onde “\(group[0].name)” pode aparecer" : "Onde \(group.count) skills podem aparecer").font(.title3.weight(.semibold))
             Text("Marque as ferramentas permitidas. Qualquer outra que a enxergue vira alerta em “Fora da regra”.").font(.caption).foregroundStyle(skin.muted)
             TextField("Filtrar ferramentas", text: $filter).textFieldStyle(.roundedBorder)
+            HStack {   // atua so sobre o que o filtro mostra
+                Button("Todas") { picked.formUnion(specs.map(\.id)) }
+                Button("Nenhuma") { picked.subtract(specs.map(\.id)) }
+                Button("Inverter") { picked = picked.symmetricDifference(Set(specs.map(\.id))) }
+                Spacer()
+                Text("\(picked.count) marcada(s)").font(.caption).foregroundStyle(skin.muted)
+            }.controlSize(.small)
             List(specs, id: \.id) { s in
                 Toggle(isOn: Binding(get: { picked.contains(s.id) }, set: { if $0 { picked.insert(s.id) } else { picked.remove(s.id) } })) {
                     HStack { Text(s.name); Text(s.id).font(.caption).foregroundStyle(skin.muted) }
                 }
             }.frame(height: 260).scrollContentBackground(.hidden)
             HStack {
-                if item.restrictedTo != nil { Button("Remover restrição", role: .destructive) { model.setRestriction(item, tools: nil); dismiss() } }
+                if group.contains(where: { $0.restrictedTo != nil }) { Button("Remover restrição", role: .destructive) { model.setRestriction(group, tools: nil); dismiss() } }
                 Spacer()
                 Button("Cancelar", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Salvar") { model.setRestriction(item, tools: picked.sorted()); dismiss() }
+                Button("Salvar") { model.setRestriction(group, tools: picked.sorted()); dismiss() }
                     .keyboardShortcut(.defaultAction).disabled(picked.isEmpty)
             }
         }

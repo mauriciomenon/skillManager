@@ -59,7 +59,7 @@ struct SkillList: View {
     }
 
     private var list: some View {
-        List(model.visible, selection: $model.selectedID) { item in
+        List(model.visible, selection: $model.selection) { item in
             SkillRow(item: item).tag(item.id)
         }
         .listStyle(.inset)
@@ -71,8 +71,11 @@ struct SkillList: View {
                                        description: Text(model.items.isEmpty ? model.status : "Ajuste a busca ou escolha outro filtro."))
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) { SuggestionsBanner(model: model); FilterBar(model: model) }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) { StatusBar(model: model) }
-        .navigationSplitViewColumnWidth(min: 340, ideal: 440)
+        .navigationSplitViewColumnWidth(min: 460, ideal: 560)
     }
 }
 
@@ -154,6 +157,8 @@ struct DetailView: View {
         Group {
             if let item = model.selected {
                 ScrollView { content(item).padding(20).frame(maxWidth: .infinity, alignment: .leading) }
+            } else if model.selection.count > 1 {
+                BulkDetail(model: model)
             } else {
                 ContentUnavailableView("Selecione uma skill", systemImage: "sidebar.right", description: Text("Origem, onde aparece e problemas ficam aqui."))
             }
@@ -186,12 +191,12 @@ struct DetailView: View {
                     fact("Só deve aparecer em", only.joined(separator: ", "))
                     if !item.misplacedTools.isEmpty {
                         note("Vista fora da lista por: \(item.misplacedTools.joined(separator: ", ")).", color: skin.warn)
-                        Button("Remover links indevidos…") { model.propose(.removeMisplaced, for: item) }
+                        Button("Remover links indevidos…") { model.propose(.removeMisplaced, items: [item]) }
                     }
                 } else {
                     note("Sem restrição: pode aparecer em qualquer ferramenta.")
                 }
-                Button(item.restrictedTo == nil ? "Restringir a ferramentas…" : "Editar restrição…") { model.editingRestriction = item }
+                Button(item.restrictedTo == nil ? "Restringir a ferramentas…" : "Editar restrição…") { model.editingRestriction = Model.ItemGroup(items: [item]) }
             }
 
             if item.broken {
@@ -205,8 +210,8 @@ struct DetailView: View {
                         Text("npx skills add \(o) -g").font(.callout.monospaced()).textSelection(.enabled)
                     }
                     HStack {
-                        Button("Reapontar…") { model.propose(.repairBroken, for: item) }.help("Aponta os links de volta para a pasta de mesmo nome no depósito")
-                        Button("Remover links…", role: .destructive) { model.propose(.removeBroken, for: item) }
+                        Button("Reapontar…") { model.propose(.repairLinks, items: [item]) }.help("Aponta os links de volta para a pasta de mesmo nome no depósito")
+                        Button("Remover links…", role: .destructive) { model.propose(.removeDeadLinks, items: [item]) }
                     }
                 }
             }

@@ -32,6 +32,7 @@ public struct Suggestion: Identifiable, Sendable {
     public var id: String { kind.rawValue }
     public let kind: Kind
     public let items: [CatalogItem]
+    public init(kind: Kind, items: [CatalogItem]) { self.kind = kind; self.items = items }
     public var title: String {
         let n = items.count
         switch kind {

@@ -34,7 +34,13 @@ struct ContentView: View {
             }
         }
         .sheet(item: $model.proposal) { ProposalSheet(model: model, proposal: $0) }
-        .sheet(item: $model.editingRestriction) { RestrictionSheet(model: model, item: $0) }
+        .sheet(item: $model.editingRestriction) { RestrictionSheet(model: model, group: $0.items) }
+        .sheet(item: $model.editingTheme) { ThemeSheet(model: model, group: $0.items) }
+        .confirmationDialog("Restaurar cópias verificadas?", isPresented: Binding(get: { model.confirmingRestore != nil }, set: { if !$0 { model.confirmingRestore = nil } }),
+                            titleVisibility: .visible, presenting: model.confirmingRestore) { g in
+            Button("Restaurar \(g.items.count)") { model.restoreVerified(g.items) }
+            Button("Cancelar", role: .cancel) { model.confirmingRestore = nil }
+        } message: { g in Text("Copia, de uma pasta que bate com o hash do lock, \(g.items.count) skill(s) para o depósito. Nunca sobrescreve.") }
         .confirmationDialog("Restaurar uma cópia que não confere com o lock?", isPresented: Binding(get: { model.restoring != nil }, set: { if !$0 { model.restoring = nil } }),
                             titleVisibility: .visible, presenting: model.restoring) { c in
             Button("Restaurar mesmo assim", role: .destructive) { model.restore(c, confirmedUnverified: true) }

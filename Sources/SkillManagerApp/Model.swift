@@ -14,10 +14,16 @@ import SkillCore
     var lost: [String: [RestoreCandidate]] = [:]     // skills que o lock conhece e o deposito perdeu, com copias reais achadas
     var canUndo = false
     var proposal: Proposal?
-    var editingRestriction: CatalogItem?
+    /// Grupo de itens alvo de uma folha (restricao, tema, restaurar em lote): vale para 1 ou para a selecao inteira.
+    struct ItemGroup: Identifiable { let id = UUID(); let items: [CatalogItem] }
+    var editingRestriction: ItemGroup?
+    var editingTheme: ItemGroup?
+    var confirmingRestore: ItemGroup?                // restaurar em lote (so copias VERIFICADAS) aguardando confirmacao
     var restoring: RestoreCandidate?                 // candidata NAO verificada aguardando confirmacao explicita
     var sort: Sort = .name
-    var selectedID: String? { didSet { if selectedID != oldValue { Task { await loadDetail() } } } }
+    var criteria = CatalogCriteria()
+    var suggestions: [Suggestion] = []
+    var selection: Set<String> = [] { didSet { if selection != oldValue { Task { await loadDetail() } } } }
     var detail: CatalogDetail?
     var paletteName: String? = nil          // nil = visual nativo do macOS
     var status = "pronto"
@@ -26,7 +32,15 @@ import SkillCore
     private var generation = 0   // descarta resultado de scan antigo quando dois rescans se sobrepoem
 
     var skin: Skin { Skin(palette: paletteName.map(Palette.named)) }
-    var selected: CatalogItem? { items.first { $0.id == selectedID } }
+    /// A skill do painel de detalhe: so existe com EXATAMENTE uma selecionada (com varias, o painel mostra as acoes em massa).
+    var selected: CatalogItem? { selection.count == 1 ? items.first { $0.id == selection.first } : nil }
+    /// Selecao presa ao que esta VISIVEL: um filtro novo nunca deixa uma acao em massa agir sobre itens que o usuario nao esta vendo.
+    var selectedItems: [CatalogItem] { visible.filter { selection.contains($0.id) } }
+
+    func selectAllVisible() { selection = Set(visible.map(\.id)) }
+    func clearSelection() { selection = [] }
+    func invertSelection() { selection = Set(visible.map(\.id)).subtracting(selection) }
+    func clearFilters() { criteria = CatalogCriteria(); query = ""; sidebar = .filter(.all) }
 
     /// Decisao que so o usuario pode tomar (nunca automatica): o app mostra o motivo e pede confirmacao.
     /// A aprovacao fica presa ao NUMERO que o usuario viu: se o disco mudou e o resultado e outro, o app pergunta de novo.
@@ -44,7 +58,7 @@ import SkillCore
 
     // MARK: Derivados (puros, baratos: a lista e de poucos milhares)
     var visible: [CatalogItem] {
-        var out = items.filter { filter.matches($0) }
+        var out = items.filter { filter.matches($0) && criteria.matches($0) }
         if !query.isEmpty {
             let hit = Set(Search.run(out.map(\.name), query: query, mode: .fuzzy(tolerance: 0.5)))
             out = out.filter { hit.contains($0.name) }
@@ -79,29 +93,39 @@ import SkillCore
 
     // MARK: Acoes sobre links (plano -> aprovacao -> aplicacao -> desfazer). Nada muda no disco antes de "Aplicar".
     struct Proposal: Identifiable {
-        enum Kind { case removeMisplaced, repairBroken, removeBroken }
-        let id = UUID(); let kind: Kind; let item: CatalogItem; let plan: LinkPlan
+        let id = UUID(); let kind: Suggestion.Kind; let items: [CatalogItem]; let plan: LinkPlan
         var title: String {
-            switch kind {
-            case .removeMisplaced: "Remover links de “\(item.name)” fora da regra"
-            case .repairBroken: "Reapontar links quebrados de “\(item.name)” ao depósito"
-            case .removeBroken: "Remover links quebrados de “\(item.name)”"
+            if items.count == 1, let i = items.first {
+                switch kind {
+                case .removeMisplaced: return "Remover links de “\(i.name)” fora da regra"
+                case .repairLinks: return "Reapontar links quebrados de “\(i.name)” ao depósito"
+                case .removeDeadLinks: return "Remover links quebrados de “\(i.name)”"
+                case .restoreVerified: return "Restaurar “\(i.name)”"
+                }
             }
+            return Suggestion(kind: kind, items: items).title
         }
     }
 
-    func propose(_ kind: Proposal.Kind, for item: CatalogItem) {
+    /// Plano de links para 1 ou N itens (sugestao automatica ou selecao em massa). Nada muda antes de "Aplicar".
+    func propose(_ kind: Suggestion.Kind, items: [CatalogItem]) {
+        guard let db, !items.isEmpty else { return }
+        if kind == .restoreVerified { confirmingRestore = ItemGroup(items: items); return }
+        Task {
+            do { proposal = Proposal(kind: kind, items: items, plan: try await db.bulkPlan(kind, items: items)) }
+            catch { status = "não foi possível planejar: \(error)" }
+        }
+    }
+
+    func restoreVerified(_ items: [CatalogItem]) {
         guard let db else { return }
+        confirmingRestore = nil
         Task {
             do {
-                let plan: LinkPlan
-                switch kind {
-                case .removeMisplaced: plan = try await db.planRemoveMisplaced(item)
-                case .repairBroken: plan = try await db.planRepairLinks(item)
-                case .removeBroken: plan = try await db.planRemoveBrokenLinks(item)
-                }
-                proposal = Proposal(kind: kind, item: item, plan: plan)
-            } catch { status = "não foi possível planejar: \(error)" }
+                let r = try await db.restoreVerified(items)
+                status = "\(r.restored.count) restaurada(s)" + (r.refused.isEmpty ? "" : ", \(r.refused.count) recusada(s)")
+                await rescan(); await refreshActions()
+            } catch { status = "erro ao restaurar: \(error)" }
         }
     }
 
@@ -129,15 +153,31 @@ import SkillCore
     }
 
     /// Regra "so estas ferramentas" (`nil`/vazio remove). Validada contra o catalogo: nome errado nunca vira restricao silenciosa.
-    func setRestriction(_ item: CatalogItem, tools: [String]?) {
+    func setRestriction(_ group: [CatalogItem], tools: [String]?) {
         guard let db else { return }
         editingRestriction = nil
         Task {
             do {
-                try await db.setCompat(item.dir, kind: item.kind, tools: tools, validateAgainstCatalog: true)
+                for i in group { try await db.setCompat(i.dir, kind: i.kind, tools: tools, validateAgainstCatalog: true) }
                 items = try await db.catalog()
-                status = (tools?.isEmpty ?? true) ? "restrição removida" : "“\(item.name)” restrita a \(tools!.joined(separator: ", "))"
+                await refreshActions()
+                let n = group.count == 1 ? "“\(group[0].name)”" : "\(group.count) skills"
+                status = (tools?.isEmpty ?? true) ? "restrição removida de \(n)" : "\(n) restrita(s) a \(tools!.joined(separator: ", "))"
             } catch { status = "restrição não salva: \(error)" }
+        }
+    }
+
+    /// Tema (tag livre) para 1 ou N skills; vazio/nil limpa.
+    func setTheme(_ group: [CatalogItem], _ theme: String?) {
+        guard let db else { return }
+        editingTheme = nil
+        let t = theme?.trimmingCharacters(in: .whitespaces)
+        Task {
+            do {
+                for i in group { try await db.setTheme(i.dir, kind: i.kind, (t?.isEmpty ?? true) ? nil : t) }
+                items = try await db.catalog()
+                status = (t?.isEmpty ?? true) ? "tema removido de \(group.count)" : "tema “\(t!)” em \(group.count) skill(s)"
+            } catch { status = "tema não salvo: \(error)" }
         }
     }
 
@@ -158,6 +198,7 @@ import SkillCore
         guard let db else { return }
         canUndo = ((try? await db.lastLinkBatch())?.isEmpty == false)
         lost = (try? await db.restoreCandidates()) ?? [:]
+        suggestions = (try? await db.suggestions()) ?? []
     }
 
     func setPalette(_ name: String?) {
@@ -170,7 +211,7 @@ import SkillCore
         guard let db, let item = selected else { detail = nil; return }
         let id = item.id
         let d = try? await db.detail(of: item)
-        if selectedID == id { detail = d }
+        if selected?.id == id { detail = d }
     }
 
     func start() async {
