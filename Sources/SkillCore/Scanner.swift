@@ -213,7 +213,10 @@ public enum Frontmatter {
         var openQuotes: [String: Character] = [:]
         func strictCheck(_ key: String, _ raw: String) {
             if !seenKeys.insert(key).inserted { problems.append("\(key): chave duplicada") }
-            guard let f = raw.first, !"\"'>|[{&*!#".contains(f) else { return }
+            // Colecao/ancora/tag/comentario no lugar do texto: o valor deixa de ser uma string (ou fica vazio) para o parser estrito.
+            if let f = raw.first, "[{".contains(f) { problems.append("\(key): valor e uma colecao YAML, nao texto"); return }
+            if let f = raw.first, "&*!#".contains(f) { problems.append("\(key): valor comeca com '\(f)' (ancora, tag ou comentario)"); return }
+            guard let f = raw.first, !"\"'>|".contains(f) else { return }
             if raw.contains(": ") { problems.append("\(key): valor sem aspas contem ': ' (use aspas ou '>')") }
             else if "@`%".contains(f) { problems.append("\(key): valor comeca com indicador reservado '\(f)'") }
             else if raw.hasPrefix("- ") || raw.hasPrefix("? ") { problems.append("\(key): valor comeca com indicador de bloco '\(raw.prefix(1))'") }

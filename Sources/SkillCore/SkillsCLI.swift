@@ -180,10 +180,10 @@ public enum SkillsCommands {
     public static let list = Command(["ls", "-g", "--json"])
 }
 
-public struct ProcessOutput: Sendable, Equatable { public let exit: Int32; public let stdout: String; public let stderr: String; public let timedOut: Bool }
+public struct ProcessOutput: Sendable, Equatable { public let exit: Int32; public let stdout: String; public let stderr: String; public let timedOut: Bool; public var truncated = false }
 
 enum ProcessRunner {
-    private final class Box: @unchecked Sendable { let lock = NSLock(); var out = Data(), err = Data(), timedOut = false, resumed = false }
+    private final class Box: @unchecked Sendable { let lock = NSLock(); var out = Data(), err = Data(), timedOut = false, resumed = false, truncated = false }
 
     /// Executa `argv` (argv[0] absoluto) lendo stdout/stderr em paralelo (sem deadlock), com limite de bytes e de tempo. No estouro do
     /// tempo: SIGTERM e, 5 s depois, SIGKILL; a continuation e retomada pelo `terminationHandler` (nunca pendura esperando o filho).
@@ -197,8 +197,8 @@ enum ProcessRunner {
                     let d = h.availableData
                     if d.isEmpty { h.readabilityHandler = nil; return }
                     box.lock.lock(); defer { box.lock.unlock() }
-                    if out { let room = maxBytes - box.out.count; if room > 0 { box.out.append(d.prefix(room)) } }
-                    else { let room = maxBytes - box.err.count; if room > 0 { box.err.append(d.prefix(room)) } }
+                    if out { let room = maxBytes - box.out.count; if room > 0 { box.out.append(d.prefix(room)) }; if d.count > max(room, 0) { box.truncated = true } }
+                    else { let room = maxBytes - box.err.count; if room > 0 { box.err.append(d.prefix(room)) }; if d.count > max(room, 0) { box.truncated = true } }
                 }
             }
             pump(o, out: true); pump(e, out: false)
@@ -210,7 +210,7 @@ enum ProcessRunner {
                     guard !box.resumed else { box.lock.unlock(); return }
                     box.resumed = true
                     let result = ProcessOutput(exit: proc.terminationStatus, stdout: String(decoding: box.out, as: UTF8.self),
-                                               stderr: String(decoding: box.err, as: UTF8.self), timedOut: box.timedOut)
+                                               stderr: String(decoding: box.err, as: UTF8.self), timedOut: box.timedOut, truncated: box.truncated)
                     box.lock.unlock()
                     cont.resume(returning: result)
                 }
