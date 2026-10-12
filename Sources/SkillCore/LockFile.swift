@@ -22,6 +22,7 @@ public struct LockFile: Sendable {
         case missing
         case invalid            // JSON ilegivel ou sem "skills": o npx skills trataria como lock VAZIO
         case oldVersion(Int)    // version < 3: o npx skills zera
+        case newerVersion(Int)  // version > 3: CLI mais novo que este app; tratar como nao-ok ate suportarmos
         case shrunk(from: Int, to: Int) // perdeu >50% das entradas desde a ultima checagem
     }
 
@@ -30,6 +31,7 @@ public struct LockFile: Sendable {
         guard FileManager.default.fileExists(atPath: url.path) else { return .missing }
         guard let root = try? load(), let skills = root["skills"] as? [String: Any], let v = root["version"] as? Int else { return .invalid }
         if v < 3 { return .oldVersion(v) }
+        if v > 3 { return .newerVersion(v) } // formato desconhecido: nao validamos entradas que nao entendemos
         if let p = previousCount, p >= 4, skills.count * 2 < p { return .shrunk(from: p, to: skills.count) }
         return .ok(count: skills.count)
     }

@@ -93,6 +93,13 @@ private func tmp() -> URL {
     #expect(try Data(contentsOf: s2.appendingPathComponent(saved!)) == Data("{\"v\":1}".utf8)) // bytes, nao symlink
 }
 
+@Test func snapshotFailsLoudlyOnMissingOrEmpty() throws {
+    let dir = tmp(), b = Backup(root: dir.appendingPathComponent("bk"))
+    #expect(throws: Backup.BackupError.self) { try b.snapshot([], reason: "t") }
+    #expect(throws: Backup.BackupError.self) { try b.snapshot([dir.appendingPathComponent("nope")], reason: "t") }
+    #expect(try b.list().isEmpty) // nenhum snapshot fantasma
+}
+
 @Test func safeEditRefusesWhenFileChangedMeanwhile() throws {
     let dir = tmp(), f = dir.appendingPathComponent("f.json")
     try Data("old".utf8).write(to: f)
@@ -123,6 +130,8 @@ private func tmp() -> URL {
     #expect(lf.integrity() == .missing)
     try Data("{oops".utf8).write(to: lock); #expect(lf.integrity() == .invalid)
     try Data(#"{"version":2,"skills":{}}"#.utf8).write(to: lock); #expect(lf.integrity() == .oldVersion(2))
+    try Data(#"{"version":3,"skills":{"a":{}}}"#.utf8).write(to: lock)
+    try Data(#"{"version":4,"skills":{"a":{}}}"#.utf8).write(to: lock); #expect(lf.integrity() == .newerVersion(4))
     try Data(#"{"version":3,"skills":{"a":{}}}"#.utf8).write(to: lock)
     #expect(lf.integrity() == .ok(count: 1))
     #expect(lf.integrity(previousCount: 40) == .shrunk(from: 40, to: 1)) // o incidente de 12/10

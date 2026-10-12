@@ -7,7 +7,7 @@ public func isoStamp(_ d: Date = Date()) -> String {
 
 /// Backups com timestamp ISO. Regra de ouro: TODA escrita em arquivo de terceiros passa por `safeEdit`.
 public struct Backup: Sendable {
-    public enum BackupError: Error { case changedDuringEdit(String) }
+    public enum BackupError: Error { case changedDuringEdit(String), missing(String) }
 
     public let root: URL          // ex.: ~/Library/Application Support/SkillManager/backups
     public let keep: Int          // quantidade maxima mantida (>= 1: com 0 o proprio backup recem-feito seria podado)
@@ -28,7 +28,10 @@ public struct Backup: Sendable {
         let tmp = root.appendingPathComponent(".tmp-\(UUID().uuidString)")
         let final = root.appendingPathComponent("\(isoStamp(now))_\(safeReason)-\(UUID().uuidString.prefix(6))")
         do {
-            for f in files where fm.fileExists(atPath: f.path) {
+            // Arquivo pedido e ausente = falha explicita; snapshot "vazio" parece backup mas nao recupera nada.
+            if let missing = files.first(where: { !fm.fileExists(atPath: $0.path) }) { throw BackupError.missing(missing.path) }
+            if files.isEmpty { throw BackupError.missing("(nenhum arquivo)") }
+            for f in files {
                 let rel = f.path.hasPrefix(home) ? String(f.path.dropFirst(home.count + 1)) : f.lastPathComponent
                 let dest = tmp.appendingPathComponent(rel)
                 try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -36,7 +39,6 @@ public struct Backup: Sendable {
                 else { try Data(contentsOf: f).write(to: dest) }
             }
             try fm.createDirectory(at: root, withIntermediateDirectories: true)
-            try fm.createDirectory(at: tmp, withIntermediateDirectories: true) // snapshot vazio ainda e valido
             try fm.moveItem(at: tmp, to: final)
         } catch { try? fm.removeItem(at: tmp); throw error }
         try prune(keeping: final)

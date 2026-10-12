@@ -32,22 +32,24 @@ import SkillCore
         let backup = Backup(root: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("SkillManager/backups"))
         struct Scan: Sendable { var infos: [SkillInfo]; var origins: [String: String]; var hashes: [String: String]
-            var lock: LockFile.Integrity; var unreadable: [String] }
+            var lock: LockFile.Integrity; var unreadable: [String]; var backupError: String? }
         let prev = (try? await db.setting("lock_count")).flatMap { $0 }.flatMap(Int.init)
         let s = await Task.detached(priority: .userInitiated) { () -> Scan in
             // Disco (plugins, scan, lock, backup) fora da main thread.
             let all = roots + Scanner.pluginRoots(under: pluginBase)
             let integrity = lock.integrity(previousCount: prev)
-            var origins: [String: String] = [:], hashes: [String: String] = [:]
+            var origins: [String: String] = [:], hashes: [String: String] = [:], backupError: String?
             if case .ok = integrity, let e = try? lock.entries() {
                 origins = e.compactMapValues { $0["source"] as? String }
                 hashes = e.compactMapValues { $0["skillFolderHash"] as? String }
-                _ = try? backup.dailyIfDue([lock.url]) // so faz backup de lock VALIDO
+                do { _ = try backup.dailyIfDue([lock.url]) } // so faz backup de lock VALIDO
+                catch { backupError = "\(error)" }
             }
             return Scan(infos: Scanner.scan(all), origins: origins, hashes: hashes, lock: integrity,
-                        unreadable: Scanner.unreadable(all).map(\.url.path))
+                        unreadable: Scanner.unreadable(all).map(\.url.path), backupError: backupError)
         }.value
         do {
+            if let e = s.backupError { try await db.log("error", "backup do lock falhou: \(e)") } // visivel no log, nao silencioso
             // Scan incompleto ou lock suspeito NAO substitui o inventario: mantem o ultimo estado bom e avisa.
             if !s.unreadable.isEmpty { try await db.log("error", "scan abortado, roots ilegiveis: \(s.unreadable)"); status = "scan abortado (root ilegivel)"; return }
             guard case .ok(let n) = s.lock else { try await db.log("error", "lock suspeito: \(s.lock)"); status = "lock suspeito: \(s.lock) (nao rode npx skills)"; return }

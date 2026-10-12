@@ -62,4 +62,15 @@ XDG no caminho do lock · `try?` engolindo erro no ingest · duplicação claude
 2. Persistir entrada completa do lock separada do inventário (para recuperar origem de skills ausentes).
 3. Temas persistidos somem no próximo scan (preservar metadados não produzidos pelo scan).
 4. Concorrência real com `npx skills` (sem lock de arquivo cooperativo upstream).
-Revisão de arquitetura/roadmap (SQLite × disco, descoberta dos harnesses): cursor-agent `-p --trust --mode plan` retornou saída VAZIA; gemini/opencode inutilizáveis → pedida ao Codex.
+## Revisão de arquitetura (Codex, 2ª rodada) — verificada
+- **Aplicado**: snapshot vazio/arquivo ausente agora falha; falha de backup no app vai para o log; `integrity()` trata `version>3` como não-ok (`newerVersion`); roadmap reordenado (A–E em `ROADMAP.md`).
+- **Política**: nunca podar entrada do lock só porque a pasta sumiu, mesmo <50% — poda só com aprovação explícita por entrada (a UI deve confirmar).
+- **Dedupe**: deduplicar *conteúdo* é certo; descartar a relação conteúdo×harness (hoje em `Scanner.scan`) impede auditoria/reparo → tabela `exposure` (ciclo B).
+- **NUNCA editar automaticamente**: config desconhecida/versão não suportada/formato inferido pela extensão; credenciais, `.env`, permissões, hooks, comandos executáveis; manifestos/caches de plugins/marketplaces; symlink cujo destino escape dos roots aprovados ou mude durante a operação; campos/comentários que o parser não preserve; links quebrados ou skills protegidas só por "parecerem obsoletos". Configs de projeto: só roots escolhidos explicitamente; não varrer o HOME inteiro nem executar ferramentas para descobrir config.
+- **Descoberta de harnesses**: usar o registro upstream (`vercel-labs/skills/src/agents.ts`: caminhos fora da heurística, roots compartilhados, XDG, overrides por env) como fonte de *caminhos*; ele NÃO prova o formato das configs (caminho de skills ≠ contrato de config).
+- **Lock upstream tem mais campos** (`ref`, `pluginName`…) que os documentados aqui; o instalador exclui arquivos, desreferencia links e tem transformações por agente.
+- **Pontos cegos assumidos**: a causa do incidente (quem apagou as 44 pastas) segue só *relatada*; contagens locais são documentais (não recenseei os ~79 harnesses); `integrity()` não valida cada entrada nem perdas graduais <50%; `.system` é ignorado pelo scan; `synced` pode ser container; parser YAML mínimo; sem fixtures por plataforma nem testes de interrupção/medidas de tempo.
+- **Portabilidade**: os comandos de reverificação usam `find -xtype/-printf` (aqui `find` é `bfs`; no BSD find do macOS não existem) e regex sobre o JSON — válidos só nesta máquina. O app deve usar o parser, não shell.
+- Domínio de falha: não há garantia contra perda simultânea do banco e dos backups; recuperação exige cópia verificada em domínio independente.
+
+Revisão de arquitetura/roadmap (1ª tentativa): cursor-agent `-p --trust --mode plan` retornou saída VAZIA; gemini/opencode inutilizáveis → pedida ao Codex.
