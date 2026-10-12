@@ -8,9 +8,30 @@ public struct LockFile: Sendable {
 
     public init(url: URL, skillsDir: URL) { self.url = url; self.skillsDir = skillsDir }
 
-    public static var standard: LockFile {
+    /// Espelha `getSkillLockPath()` do vercel-labs/skills: `$XDG_STATE_HOME/skills/.skill-lock.json`
+    /// se a variavel existir, senao `~/.agents/.skill-lock.json`. O deposito de skills continua em `~/.agents/skills`.
+    public static func standard(env: [String: String] = ProcessInfo.processInfo.environment) -> LockFile {
         let h = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".agents")
-        return LockFile(url: h.appendingPathComponent(".skill-lock.json"), skillsDir: h.appendingPathComponent("skills"))
+        let lock = env["XDG_STATE_HOME"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) }
+            .map { $0.appendingPathComponent("skills/.skill-lock.json") } ?? h.appendingPathComponent(".skill-lock.json")
+        return LockFile(url: lock, skillsDir: h.appendingPathComponent("skills"))
+    }
+
+    public enum Integrity: Equatable, Sendable {
+        case ok(count: Int)
+        case missing
+        case invalid            // JSON ilegivel ou sem "skills": o npx skills trataria como lock VAZIO
+        case oldVersion(Int)    // version < 3: o npx skills zera
+        case shrunk(from: Int, to: Int) // perdeu >50% das entradas desde a ultima checagem
+    }
+
+    /// Guard anti-incidente: roda ANTES de qualquer `npx skills add/update/remove`. Se != .ok, nao rodar e restaurar backup.
+    public func integrity(previousCount: Int? = nil) -> Integrity {
+        guard FileManager.default.fileExists(atPath: url.path) else { return .missing }
+        guard let root = try? load(), let skills = root["skills"] as? [String: Any], let v = root["version"] as? Int else { return .invalid }
+        if v < 3 { return .oldVersion(v) }
+        if let p = previousCount, p >= 4, skills.count * 2 < p { return .shrunk(from: p, to: skills.count) }
+        return .ok(count: skills.count)
     }
 
     public struct Drift: Equatable, Sendable {

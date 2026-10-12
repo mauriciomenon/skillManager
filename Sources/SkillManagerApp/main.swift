@@ -23,12 +23,15 @@ import SkillCore
         guard let db else { return }
         status = "escaneando..."
         let home = FileManager.default.homeDirectoryForCurrentUser
-        let lock = LockFile.standard
+        let lock = LockFile.standard()
         // ponytail: roots fixos; descobrir os ~79 harnesses por convencao (~/.<x>/skills) e o proximo passo.
+        // Ordem importa: o deposito canonico primeiro (dedupe por caminho real mantem o primeiro).
         let roots = [Root(tool: "agents", url: lock.skillsDir), Root(tool: "claude", url: home.appendingPathComponent(".claude/skills")),
                      Root(tool: "codex", url: home.appendingPathComponent(".codex/skills"))]
+        let pluginBase = home.appendingPathComponent(".claude/plugins")
         let result = await Task.detached(priority: .userInitiated) { () -> ([SkillInfo], [String: String]) in
-            let infos = Scanner.scan(roots)
+            // Descoberta de plugins percorre o disco: fica fora da main thread.
+            let infos = Scanner.scan(roots + Scanner.pluginRoots(under: pluginBase))
             let origins = ((try? lock.entries()) ?? [:]).compactMapValues { $0["source"] as? String }
             return (infos, origins)
         }.value

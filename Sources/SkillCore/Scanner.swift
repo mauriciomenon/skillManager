@@ -21,14 +21,17 @@ public struct SkillInfo: Sendable {
 }
 
 /// Um local onde skills moram. `tool` = rotulo exibido ("claude", "codex", "agents").
-public struct Root: Sendable { public let tool: String; public let url: URL
-    public init(tool: String, url: URL) { self.tool = tool; self.url = url } }
+public struct Root: Sendable { public let tool: String; public let url: URL; public let kind: SkillKind?
+    /// `kind` forca plugin/pura; nil = inferir pelo caminho.
+    public init(tool: String, url: URL, kind: SkillKind? = nil) { self.tool = tool; self.url = url; self.kind = kind } }
 
 public enum Scanner {
     /// Varre os roots (rodar fora da main thread). Nao toca em nada: somente leitura.
+    /// Deduplica por caminho real: `~/.claude/skills -> ~/.agents/skills` conta UMA vez (o primeiro root vence).
     public static func scan(_ roots: [Root], lint: Lint = Lint()) -> [SkillInfo] {
         let fm = FileManager.default
         var out: [SkillInfo] = []
+        var seen = Set<String>()
         for root in roots {
             guard let names = try? fm.contentsOfDirectory(atPath: root.url.path) else { continue }
             for dir in names.sorted() where !dir.hasPrefix(".") {
@@ -36,8 +39,10 @@ public enum Scanner {
                 let real = link.resolvingSymlinksInPath()
                 let isLink = (try? link.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
                 let broken = isLink && !fm.fileExists(atPath: real.path)
+                // Chave de dedupe: destino real; quebrados usam o proprio caminho (cada link quebrado e um problema distinto).
+                guard seen.insert(broken ? link.path : real.path).inserted else { continue }
                 var info = SkillInfo(name: dir, dirName: dir, path: link.path, realPath: broken ? nil : real.path,
-                                     tool: root.tool, kind: kind(of: real), description: "", bodyChars: 0, issues: [])
+                                     tool: root.tool, kind: root.kind ?? kind(of: real), description: "", bodyChars: 0, issues: [])
                 if broken {
                     info.issues.append(Issue(code: "BROKEN_LINK", severity: .bad, detail: "symlink -> \(real.path)"))
                 } else if let text = try? String(contentsOf: real.appendingPathComponent("SKILL.md"), encoding: .utf8) {
@@ -53,6 +58,25 @@ public enum Scanner {
             }
         }
         return out
+    }
+
+    /// Acha pastas `skills/` de plugins (ex.: ~/.claude/plugins/cache/<mkt>/<plugin>/<ver>/skills). Profundidade limitada;
+    /// nao desce dentro de uma `skills/` encontrada nem em node_modules/.git.
+    public static func pluginRoots(under base: URL, tool: String = "claude-plugin", maxDepth: Int = 7) -> [Root] {
+        let fm = FileManager.default
+        guard let en = fm.enumerator(at: base, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsPackageDescendants]) else { return [] }
+        var roots: [Root] = []
+        let baseDepth = base.pathComponents.count
+        for case let u as URL in en {
+            guard u.pathComponents.count - baseDepth <= maxDepth else { en.skipDescendants(); continue }
+            let n = u.lastPathComponent
+            if n == "node_modules" || n == ".git" { en.skipDescendants(); continue }
+            if n == "skills", (try? u.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+                roots.append(Root(tool: tool, url: u, kind: .plugin))
+                en.skipDescendants()
+            }
+        }
+        return roots
     }
 
     /// Plugin = vive dentro de um pacote com `.claude-plugin/plugin.json` (ate 5 niveis acima).

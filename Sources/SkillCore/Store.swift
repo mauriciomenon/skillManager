@@ -26,13 +26,13 @@ public extension Database {
     func ingest(_ infos: [SkillInfo], origins: [String: String], themes: [String: String] = [:]) throws {
         let now = isoStamp()
         try transaction {
-            try? exec("DELETE FROM skill")  // cascade limpa issue
+            try exec("DELETE FROM skill")  // cascade limpa issue
             var tokens = 0, broken = 0, bad = 0
             for i in infos {
                 let health = Lint.health(i.issues)
                 if health == "bad" { bad += 1 }
                 if i.realPath == nil { broken += 1 } else { tokens += Budget.tokens(name: i.name, description: i.description) }
-                try? exec("""
+                try exec("""
                     INSERT INTO skill(name,path,real_path,tool,origin,kind,theme,description,desc_chars,body_chars,health,scanned_at)
                     VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
                     """, [.text(i.name), .text(i.path), i.realPath.map { .text($0) } ?? .null, .text(i.tool),
@@ -40,11 +40,11 @@ public extension Database {
                           themes[i.dirName].map { .text($0) } ?? .null, .text(i.description),
                           .int(Int64(i.description.count)), .int(Int64(i.bodyChars)), .text(health), .text(now)])
                 for iss in i.issues {
-                    try? exec("INSERT INTO issue(skill_id,code,severity,detail) VALUES((SELECT id FROM skill WHERE path=?),?,?,?)",
+                    try exec("INSERT INTO issue(skill_id,code,severity,detail) VALUES((SELECT id FROM skill WHERE path=?),?,?,?)",
                               [.text(i.path), .text(iss.code), .text(iss.severity.rawValue), .text(iss.detail)])
                 }
             }
-            try? exec("INSERT INTO stat_snapshot VALUES(?,?,?,?,?)",
+            try exec("INSERT INTO stat_snapshot VALUES(?,?,?,?,?)",
                       [.text(now), .int(Int64(infos.count)), .int(Int64(broken)), .int(Int64(bad)), .int(Int64(tokens))])
         }
     }

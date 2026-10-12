@@ -66,6 +66,39 @@ private func tmp() -> URL {
     #expect((after["skills"] as! [String: Any]).keys.sorted() == ["alive"])
 }
 
+@Test func lockPathHonorsXDG() {
+    #expect(LockFile.standard(env: ["XDG_STATE_HOME": "/x/state"]).url.path == "/x/state/skills/.skill-lock.json")
+    #expect(LockFile.standard(env: [:]).url.path.hasSuffix("/.agents/.skill-lock.json"))
+}
+
+@Test func lockIntegrityGuard() throws {
+    let dir = tmp(), lock = dir.appendingPathComponent("l.json")
+    let lf = LockFile(url: lock, skillsDir: dir)
+    #expect(lf.integrity() == .missing)
+    try Data("{oops".utf8).write(to: lock); #expect(lf.integrity() == .invalid)
+    try Data(#"{"version":2,"skills":{}}"#.utf8).write(to: lock); #expect(lf.integrity() == .oldVersion(2))
+    try Data(#"{"version":3,"skills":{"a":{}}}"#.utf8).write(to: lock)
+    #expect(lf.integrity() == .ok(count: 1))
+    #expect(lf.integrity(previousCount: 40) == .shrunk(from: 40, to: 1)) // o incidente de 12/10
+}
+
+@Test func scanDedupesSymlinkedRootAndFindsPlugins() throws {
+    let dir = tmp(), store = dir.appendingPathComponent("agents/skills")
+    let s = store.appendingPathComponent("a")
+    try FileManager.default.createDirectory(at: s, withIntermediateDirectories: true)
+    try Data("---\nname: a\ndescription: d\n---\n".utf8).write(to: s.appendingPathComponent("SKILL.md"))
+    let alias = dir.appendingPathComponent("claude-skills") // ~/.claude/skills -> ~/.agents/skills
+    try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: store)
+    let pluginSkills = dir.appendingPathComponent("plugins/cache/m/p/1.0/skills/b")
+    try FileManager.default.createDirectory(at: pluginSkills, withIntermediateDirectories: true)
+    try Data("---\nname: b\ndescription: d\n---\n".utf8).write(to: pluginSkills.appendingPathComponent("SKILL.md"))
+    let roots = [Root(tool: "agents", url: store), Root(tool: "claude", url: alias)] + Scanner.pluginRoots(under: dir.appendingPathComponent("plugins"))
+    let infos = Scanner.scan(roots)
+    #expect(infos.map(\.name).sorted() == ["a", "b"]) // "a" nao duplica
+    #expect(infos.first { $0.name == "b" }?.kind == .plugin)
+    #expect(infos.first { $0.name == "a" }?.kind == .pure)
+}
+
 @Test func scanDetectsBrokenSymlinkAndIngests() async throws {
     let dir = tmp(), root = dir.appendingPathComponent("skills")
     let good = root.appendingPathComponent("good")
