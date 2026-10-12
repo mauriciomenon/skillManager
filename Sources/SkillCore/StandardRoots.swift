@@ -1,17 +1,26 @@
 import Foundation
 
-/// Roots escaneados por padrao (app e CLI compartilham). O deposito canonico vem primeiro e e OBRIGATORIO: o dedupe por caminho
-/// real mantem o primeiro root, e a ausencia dele nunca pode parecer "harness nao instalado".
-/// ponytail: lista fixa ate o catalogo de harnesses (ciclo B) assumir.
+/// Roots escaneados: o deposito canonico (OBRIGATORIO, sempre primeiro: o dedupe por caminho real mantem o primeiro root),
+/// os roots do catalogo que existem, plugins do Claude Code, e o que o USUARIO aprovou (candidatos e projetos).
 public enum StandardRoots {
-    public static func all(home: URL = FileManager.default.homeDirectoryForCurrentUser, lock: LockFile = .standard()) -> [Root] {
-        [Root(tool: "agents", url: lock.skillsDir, required: true),
-         Root(tool: "claude", url: home.appendingPathComponent(".claude/skills")),
-         Root(tool: "codex", url: home.appendingPathComponent(".codex/skills"))]
-            + SkillScanner.pluginRoots(under: pluginBase(home: home))
+    public static func all(home: URL = FileManager.default.homeDirectoryForCurrentUser, lock: LockFile = .standard(),
+                           env: [String: String] = ProcessInfo.processInfo.environment,
+                           approved: Approved = Approved()) -> [Root] {
+        let depot = Root(tool: "agents", url: lock.skillsDir, required: true)
+        let catalog = Harnesses.roots(home: home, env: env)
+        let extras = approved.candidates.map { Root(tool: $0.tool, url: URL(fileURLWithPath: $0.path)) }
+        let projects = approved.projects.flatMap { Harnesses.projectRoots(URL(fileURLWithPath: $0)) }
+        return [depot] + catalog + extras + SkillScanner.pluginRoots(under: pluginBase(home: home)) + projects
     }
 
     public static func pluginBase(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
         home.appendingPathComponent(".claude/plugins")
+    }
+
+    /// Aprovacoes explicitas do usuario (tabela `approved_root`).
+    public struct Approved: Sendable {
+        public var candidates: [(tool: String, path: String)] = []
+        public var projects: [String] = []
+        public init(candidates: [(tool: String, path: String)] = [], projects: [String] = []) { self.candidates = candidates; self.projects = projects }
     }
 }

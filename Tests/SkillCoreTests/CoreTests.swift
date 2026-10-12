@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import Testing
 @testable import SkillCore
 
@@ -235,7 +236,7 @@ private func skillDir(_ root: URL, _ n: String) throws {
     let db2 = try Database(path: ":memory:")
     try await db2.ingest(SkillScanner.scan([Root(tool: "agents", url: big)]), origins: [:])
     await #expect(throws: ScanRefused.shrink(from: 12, to: 3)) { try await db2.ingest(Array(SkillScanner.scan([Root(tool: "agents", url: big)]).prefix(3)), origins: [:]) }
-    try await db2.ingest(Array(SkillScanner.scan([Root(tool: "agents", url: big)]).prefix(3)), origins: [:], allowShrink: true)
+    try await db2.ingest(Array(SkillScanner.scan([Root(tool: "agents", url: big)]).prefix(3)), origins: [:], shrinkApprovedTo: 3)
     #expect(try await db2.skillCount() == 3)
 }
 
@@ -327,6 +328,125 @@ private func git(_ args: [String], in dir: URL) throws -> String {
     let t = try await db3.skills()
     #expect(t.first { $0["tool"]?.string == "agents" && $0["name"]?.string == "x" }?["theme"]?.string == "dracula")
     #expect(t.first { $0["tool"]?.string == "claude-plugin" }?["theme"] == .null)
+}
+
+/// Achado omp/Grok/Codex: root que e symlink para o deposito (~/.claude/skills) e ALIAS, nunca "copia".
+@Test func symlinkedRootIsAliasNotCopyAndSystemRootAndContainerAreHandled() throws {
+    let dir = tmp(), depot = dir.appendingPathComponent("agents/skills"), claude = dir.appendingPathComponent("claude/skills")
+    try skillDir(depot, "x")
+    try FileManager.default.createDirectory(at: claude.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(at: claude, withDestinationURL: depot)         // ~/.claude/skills -> ~/.agents/skills
+    let codex = dir.appendingPathComponent("codex/skills")
+    try skillDir(codex.appendingPathComponent(".system"), "imagegen")                         // skill embutida da ferramenta
+    // balde de plugins sincronizados dentro do deposito (caso real: ~/.agents/skills/synced)
+    let bucket = depot.appendingPathComponent("synced"); try FileManager.default.createDirectory(at: bucket, withIntermediateDirectories: true)
+    FileManager.default.createFile(atPath: bucket.appendingPathComponent(".bucket-abc").path, contents: Data())
+    let r = SkillScanner.inspect([Root(tool: "agents", url: depot, required: true), Root(tool: "claude-code", url: claude), Root(tool: "codex", url: codex)])
+    #expect(r.exposures.first { $0.tool == "claude-code" && $0.skillDir == "x" }?.mode == "symlink")        // alias, nao copy
+    #expect(!r.exposures.contains { $0.mode == "copy" })
+    #expect(r.exposures.contains { $0.tool == "codex-system" && $0.skillDir == "imagegen" })                 // .system visivel como root proprio
+    let synced = try #require(r.infos.first { $0.dirName == "synced" })
+    #expect(synced.issues.map(\.code) == ["CONTAINER"] && Lint.health(synced.issues) == "warn")             // nao e "skill ruim"
+}
+
+@Test func harnessCatalogResolvesEnvXdgSharedPathsAndOnlyProposesCandidates() throws {
+    #expect(Harnesses.all.count >= 70 && Harnesses.all.contains { $0.id == "claude-code" })
+    let home = tmp(), fm = FileManager.default
+    let codexCustom = home.appendingPathComponent("meu-codex")
+    let spec = try #require(Harnesses.supplement.first { $0.id == "codex-home" })
+    #expect(Harnesses.globalDir(spec, home: home, env: ["CODEX_HOME": codexCustom.path])?.path == codexCustom.appendingPathComponent("skills").path)
+    #expect(Harnesses.globalDir(spec, home: home, env: [:])?.path == home.appendingPathComponent(".codex/skills").path)
+    let amp = try #require(Harnesses.all.first { $0.id == "amp" })
+    #expect(Harnesses.globalDir(amp, home: home, env: ["XDG_CONFIG_HOME": "/x/cfg"])?.path == "/x/cfg/agents/skills")
+    // dois harnesses apontando para o MESMO diretorio geram DUAS raizes (cada relacao ferramenta x caminho existe)
+    try fm.createDirectory(at: home.appendingPathComponent(".agents/skills"), withIntermediateDirectories: true)
+    let shared = Harnesses.roots(home: home, env: [:]).filter { $0.url.path == home.appendingPathComponent(".agents/skills").path }
+    #expect(shared.count >= 3)
+    // candidato fora do catalogo: so proposto, nunca vira root sozinho
+    try fm.createDirectory(at: home.appendingPathComponent(".ferramenta-nova/skills"), withIntermediateDirectories: true)
+    let known = Harnesses.roots(home: home, env: [:])
+    #expect(Harnesses.candidates(home: home, known: known, env: [:]).map { $0.path } == [home.appendingPathComponent(".ferramenta-nova/skills").path])
+    #expect(!StandardRoots.all(home: home, lock: LockFile(url: home.appendingPathComponent("l.json"), skillsDir: home.appendingPathComponent(".agents/skills")), env: [:])
+        .contains { $0.url.path.contains(".ferramenta-nova") })
+    // projeto: so com aprovacao explicita e so os diretorios do catalogo que existem
+    let proj = tmp(); try fm.createDirectory(at: proj.appendingPathComponent(".claude/skills"), withIntermediateDirectories: true)
+    #expect(Harnesses.projectRoots(proj).contains { $0.tool == "claude-code" && $0.scope == "project" && $0.projectRoot == proj.path })
+}
+
+@Test func approvedRootsPersistAndFeedStandardRoots() async throws {
+    let home = tmp(), cand = home.appendingPathComponent(".nova/skills"), proj = tmp()
+    try FileManager.default.createDirectory(at: cand, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: proj.appendingPathComponent(".claude/skills"), withIntermediateDirectories: true)
+    let db = try Database(path: ":memory:")
+    try await db.approveRoot(path: cand.path, kind: "candidate", tool: "nova")
+    try await db.approveRoot(path: proj.path, kind: "project")
+    let a = try await db.approvedRoots()
+    let roots = StandardRoots.all(home: home, lock: LockFile(url: home.appendingPathComponent("l.json"), skillsDir: home.appendingPathComponent(".agents/skills")), env: [:], approved: a)
+    #expect(roots.contains { $0.tool == "nova" && $0.url.path == cand.path } && roots.contains { $0.scope == "project" })
+    try await db.revokeRoot(path: cand.path)
+    #expect(try await db.approvedRoots().candidates.isEmpty)
+}
+
+@Test func shrinkApprovalIsBoundToApprovedCountAndDepotHasItsOwnGuard() async throws {
+    let dir = tmp(), big = dir.appendingPathComponent("big"), plug = dir.appendingPathComponent("plug")
+    for i in 0..<12 { try skillDir(big, "s\(i)") }
+    for i in 0..<40 { try skillDir(plug, "p\(i)") }
+    let all = SkillScanner.scan([Root(tool: "agents", url: big), Root(tool: "x", url: plug, kind: .plugin)])
+    let db = try Database(path: ":memory:")
+    try await db.ingest(all, origins: [:])                              // 12 do deposito + 40 de plugin
+    // perde TODO o deposito mas mantem os 40 plugins (>50% do total NAO caiu): guard proprio do deposito
+    let onlyPlugins = all.filter { $0.tool != "agents" }
+    await #expect(throws: ScanRefused.empty) { try await db.ingest(onlyPlugins, origins: [:]) }
+    // deposito 12 -> 4 (-67%) com total 52 -> 44 (-15%): recusado pelo guard do deposito, aprovacao presa ao numero
+    let depot4 = all.filter { $0.tool == "agents" }.prefix(4) + all.filter { $0.tool != "agents" }
+    await #expect(throws: ScanRefused.shrink(from: 12, to: 4)) { try await db.ingest(Array(depot4), origins: [:]) }
+    await #expect(throws: ScanRefused.shrink(from: 12, to: 4)) { try await db.ingest(Array(depot4), origins: [:], shrinkApprovedTo: 9) } // outro numero: recusa
+    try await db.ingest(Array(depot4), origins: [:], shrinkApprovedTo: 4)
+    #expect(try await db.skillCount() == 44)
+}
+
+@Test func evidenceHashNeverMixesWithOtherSource() async throws {
+    let db = try Database(path: ":memory:"), dir = tmp(), depot = dir.appendingPathComponent("skills")
+    try skillDir(depot, "a")
+    let infos = SkillScanner.scan([Root(tool: "agents", url: depot)])
+    try await db.ingest(infos, origins: ["a": "o/a"], hashes: ["a": "H"], lock: LockFile.Snapshot(version: 3, entries: ["a": #"{"source":"o/a","skillFolderHash":"H"}"#]))
+    // lock agora diz source=B sem hash: nao pode herdar o hash H de A (daria verified falso)
+    try await db.ingest(infos, origins: ["a": "o/b"], lock: LockFile.Snapshot(version: 3, entries: ["a": #"{"source":"o/b"}"#]))
+    let r = try await db.skills().first
+    #expect(r?["origin"]?.string == "o/b" && r?["folder_hash"] == .null && r?["verified"]?.int == 0)
+    // saiu do lock: transicao registrada
+    try await db.ingest(infos, origins: [:], lock: LockFile.Snapshot(version: 3, entries: ["z": #"{"source":"o/z"}"#]))
+    #expect(try await db.recoveries().contains { $0["kind"]?.string == "left-lock" && $0["skill"]?.string == "a" })
+}
+
+@Test func compatIsPerKindAndSeesUniversalHarnessesAndAliasNames() async throws {
+    let dir = tmp(), depot = dir.appendingPathComponent("agents/skills")
+    try skillDir(depot, "clawness")
+    let universal = [Root(tool: "agents", url: depot, required: true), Root(tool: "claude-code", url: depot), Root(tool: "cursor", url: depot), Root(tool: "warp", url: depot)]
+    let r = SkillScanner.inspect(universal)
+    let db = try Database(path: ":memory:")
+    try await db.ingest(r.infos, origins: [:], exposures: r.exposures)
+    try await db.setCompat("clawness", tools: ["claude-code"])
+    // 'cursor' e 'warp' leem o mesmo diretorio: a skill "so Claude" esta visivel para eles
+    #expect(try await db.incompatibleExposures().compactMap { $0["tool"]?.string }.sorted() == ["cursor", "warp"])
+    // restricao da skill PURA nao vale para plugin homonimo
+    try await db.setCompat("clawness", kind: .plugin, tools: ["codex"])
+    #expect(try await db.incompatibleExposures().count == 2)
+    // banco de versao futura e recusado, nao ignorado
+    let path = tmp().appendingPathComponent("v.db").path
+    do { _ = try Database(path: path) }
+    var raw: OpaquePointer?; sqlite3_open(path, &raw); sqlite3_exec(raw, "PRAGMA user_version=999", nil, nil, nil); sqlite3_close(raw)
+    #expect(throws: (any Error).self) { try Database(path: path) }
+}
+
+@Test func unreadablePluginSubfolderMakesTheScanAbortInsteadOfShrinkingTheCatalog() throws {
+    let base = tmp(), good = base.appendingPathComponent("cache/m/good/skills"), bad = base.appendingPathComponent("cache/m/bad")
+    try skillDir(good, "a")
+    try FileManager.default.createDirectory(at: bad.appendingPathComponent("skills"), withIntermediateDirectories: true)
+    try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: bad.path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bad.path) }
+    let r = SkillScanner.inspect(SkillScanner.pluginRoots(under: base))
+    #expect(!r.unreadable.isEmpty && r.infos.isEmpty)   // parcial nunca vira inventario
 }
 
 @Test func missingRequiredDepotAbortsScanInsteadOfPartialInventory() throws {

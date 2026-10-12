@@ -11,7 +11,8 @@ import SkillCore
     private var generation = 0   // descarta resultado de scan antigo quando dois rescans se sobrepoem
 
     /// Decisao que so o usuario pode tomar (nunca automatica): o app mostra o motivo e pede confirmacao.
-    enum Pending: Equatable {
+    /// A aprovacao fica presa ao NUMERO que o usuario viu: se o disco mudou e o resultado e outro, o app pergunta de novo.
+    enum Pending: Equatable, Sendable {
         case acceptLockBaseline(count: Int)             // lock encolheu >50% (ou esvaziou): foi de proposito?
         case acceptInventoryShrink(from: Int, to: Int)  // inventario cairia >50%: foi de proposito?
         var message: String {
@@ -23,14 +24,14 @@ import SkillCore
     }
     var pending: Pending?
 
-    /// Confirmado pelo usuario na UI.
-    func acceptPending() async {
-        guard let db, let p = pending else { return }
+    /// Confirmado pelo usuario, para a decisao EXATA que o dialogo mostrou (`p`); se `pending` mudou desde entao, nada acontece.
+    func accept(_ p: Pending) async {
+        guard let db, pending == p else { return }
         pending = nil
         do {
             switch p {
             case .acceptLockBaseline(let n): try await db.acceptLockBaseline(count: n); await rescan()
-            case .acceptInventoryShrink: await rescan(allowShrink: true)
+            case .acceptInventoryShrink(_, let to): await rescan(shrinkApprovedTo: to)
             }
             try? await db.log("info", "usuario aceitou: \(p)")
         } catch { status = "erro: \(error)" }
@@ -54,7 +55,7 @@ import SkillCore
         } catch { status = "erro: \(error)" }
     }
 
-    func rescan(allowShrink: Bool = false) async {
+    func rescan(shrinkApprovedTo: Int? = nil) async {
         guard let db else { return }
         pending = nil
         generation += 1
@@ -65,41 +66,58 @@ import SkillCore
             .appendingPathComponent("SkillManager/backups"))
         struct Scan: Sendable { var scan: SkillScanner.Result; var lock: LockFile.Inspection; var backupError: String? }
         do {
-            // Baseline do guard: erro de banco PROPAGA (nao desliga o guard em silencio).
+            // Baseline do guard e roots aprovados: erro de banco PROPAGA (nao desliga o guard em silencio).
             let prev = try await db.lastKnownLockCount()
+            let approved = try await db.approvedRoots()
             let s = await Task.detached(priority: .userInitiated) { () -> Scan in
-                // Disco (plugins, scan, lock, backup) fora da main thread. Lock lido UMA vez: origem, hash, evidencia e contagem
-                // saem dos mesmos bytes.
+                // Disco (catalogo, plugins, scan, hash, lock, backup) fora da main thread. Lock lido UMA vez: origem, hash,
+                // evidencia e contagem saem dos mesmos bytes.
                 let insp = lock.inspect(previousCount: prev)
                 var backupError: String?
                 if case .ok = insp.integrity {  // so faz backup de lock VALIDO
                     do { _ = try backup.dailyIfDue([lock.url]) } catch { backupError = "\(error)" }
                 }
-                // Descoberta de plugins percorre o disco: dentro da task, nunca na main thread.
-                return Scan(scan: SkillScanner.inspect(StandardRoots.all(lock: lock)), lock: insp, backupError: backupError)
+                return Scan(scan: SkillScanner.inspect(StandardRoots.all(lock: lock, approved: approved)), lock: insp, backupError: backupError)
             }.value
             guard gen == generation else { return }  // um rescan mais novo ja foi disparado: este resultado e velho
             if let e = s.backupError { try await db.log("error", "backup do lock falhou: \(e)") } // visivel no log, nao silencioso
             // A sequencia decisiva (abortar em root ilegivel; so lock .ok escreve evidencia; lock suspeito usa a ultima evidencia)
             // vive em `Database.applyScan` (core, testada). Aqui so se traduz o resultado em texto.
-            switch try await db.applyScan(s.scan, lock: s.lock, allowShrink: allowShrink) {
+            let outcome = try await db.applyScan(s.scan, lock: s.lock, shrinkApprovedTo: shrinkApprovedTo)
+            let fresh = try await db.skills(limit: 5000)
+            guard gen == generation else { return }  // revalida depois dos awaits: nao publicar estado/pendencia de um scan velho
+            switch outcome {
             case .applied(let n): status = "\(n) skills"
             case .suspectLock(let why, _):
-                status = "LOCK SUSPEITO (\(why)) — nao rode npx skills; origens da ultima evidencia boa"
+                status = Self.lockAdvice(why)
                 if case .shrunk(_, let to) = why { pending = .acceptLockBaseline(count: to) }
             case .aborted: status = "scan abortado (root ilegivel) — mostrando ultimo estado"; return
             }
-            rows = try await db.skills(limit: 5000)
+            rows = fresh
         } catch let refused as ScanRefused {
             try? await db.log("error", "scan recusado: \(refused)")
+            guard gen == generation else { return }
             switch refused {
             case .empty: status = "scan vazio recusado (deposito vazio ou desmontado?) — mostrando ultimo estado"
             case .shrink(let a, let b): status = "inventario cairia de \(a) para \(b) — mostrando ultimo estado"; pending = .acceptInventoryShrink(from: a, to: b)
             }
         } catch {
-            // Ex.: "scan vazio recusado" (deposito vazio/desmontado). O ultimo estado conhecido segue na tela.
             try? await db.log("error", "rescan falhou: \(error)")
+            guard gen == generation else { return }
             status = "scan nao aplicado: \(error) — mostrando ultimo estado"
+        }
+    }
+
+    /// Conselho por tipo de problema: "nao rode npx skills" so faz sentido quando rodar PIORA (lock existe mas e suspeito).
+    static func lockAdvice(_ i: LockFile.Integrity) -> String {
+        switch i {
+        case .missing: "lock do npx skills AUSENTE — o proximo `npx skills add` cria um novo; origens vieram da ultima evidencia"
+        case .unreadable: "lock sem permissao de leitura — corrija a permissao antes de rodar npx skills"
+        case .oldVersion(let v): "lock em formato antigo (v\(v)): o npx skills vai zera-lo — faca backup antes"
+        case .newerVersion(let v): "lock em formato mais novo (v\(v)) que este app entende — atualize o app"
+        case .invalid: "LOCK SUSPEITO (corrompido/invalido) — nao rode npx skills; origens da ultima evidencia boa"
+        case .shrunk(let a, let b): "lock encolheu de \(a) para \(b) entradas — nao rode npx skills ate revisar"
+        case .ok: ""
         }
     }
 }
@@ -116,7 +134,10 @@ struct ContentView: View {
                 HStack {
                     Text(r["name"]?.string ?? "?")
                     Spacer()
-                    Text(r["origin"]?.string ?? "local").foregroundStyle(.secondary)
+                    // Origem herdada por nome de pasta NAO e fato do lock; verificacao local x lock e outro sinal. Mostrar os dois.
+                    let inherited = r["origin_inherited"]?.int == 1
+                    Text((r["origin"]?.string ?? "local") + (inherited ? " (herdada)" : "")).foregroundStyle(.secondary)
+                    if r["verified"]?.int == 1 { Image(systemName: "checkmark.seal") }
                     Text(r["health"]?.string ?? "")
                 }
             }
@@ -128,8 +149,8 @@ struct ContentView: View {
                 }.padding(4)
             }
         }
-        .confirmationDialog(model.pending?.message ?? "", isPresented: $confirming, titleVisibility: .visible) {
-            Button("Aceitar", role: .destructive) { Task { await model.acceptPending() } }
+        .confirmationDialog(model.pending?.message ?? "", isPresented: $confirming, titleVisibility: .visible, presenting: model.pending) { p in
+            Button("Aceitar", role: .destructive) { Task { await model.accept(p) } }
             Button("Cancelar", role: .cancel) {}
         }
         .task { await model.start() }

@@ -22,6 +22,25 @@ public enum GitTree {
         return Data(h.finalize())
     }
 
+    /// SHA-1 de blob lendo em blocos de 1 MiB; falha se o numero de bytes lidos != `size` (arquivo cresceu/encolheu durante a leitura).
+    private static func blobFile(_ url: URL, size: Int) throws -> Data {
+        guard let fh = try? FileHandle(forReadingFrom: url) else { throw HashError.unreadable(url.path) }
+        defer { try? fh.close() }
+        var h = Insecure.SHA1()
+        h.update(data: Data("blob \(size)\u{0}".utf8))
+        var read = 0
+        while true {
+            let next: Data?
+            do { next = try fh.read(upToCount: 1 << 20) } catch { throw HashError.unreadable(url.path) }
+            guard let chunk = next, !chunk.isEmpty else { break }   // nil/vazio = fim do arquivo (NAO e erro)
+            read += chunk.count
+            guard read <= size else { throw HashError.unreadable(url.path + " (mudou durante a leitura)") }
+            h.update(data: chunk)
+        }
+        guard read == size else { throw HashError.unreadable(url.path + " (mudou durante a leitura)") }
+        return Data(h.finalize())
+    }
+
     private static func tree(_ dir: URL, _ budget: inout Int) throws -> Data? {
         let fm = FileManager.default
         let names: [String]
@@ -38,15 +57,20 @@ public enum GitTree {
                 guard let t = try tree(url, &budget) else { continue }   // pasta vazia: nao entra
                 mode = "40000"; sha = t
             case .typeSymbolicLink:
-                let target = (try? fm.destinationOfSymbolicLink(atPath: url.path)) ?? ""
+                // Falha ao ler o destino NAO vira blob vazio (hash valido e falso): erro.
+                guard let target = try? fm.destinationOfSymbolicLink(atPath: url.path) else { throw HashError.unreadable(url.path) }
                 mode = "120000"; sha = sha1("blob", Data(target.utf8))
             case .typeRegular:
-                let size = (attrs[.size] as? Int) ?? 0
+                // Leitura em blocos com o orcamento aplicado ANTES de ler tudo (arquivo de GBs nunca entra em memoria); o tamanho
+                // do cabecalho do blob vem do stat e e CONFERIDO contra os bytes lidos (arquivo que mudou no meio => erro).
+                let size = (attrs[.size] as? NSNumber)?.intValue ?? -1
+                guard size >= 0 else { throw HashError.unreadable(url.path) }
                 budget -= size
                 guard budget >= 0 else { throw HashError.tooLarge }
-                guard let data = try? Data(contentsOf: url) else { throw HashError.unreadable(url.path) }
-                let perms = (attrs[.posixPermissions] as? Int) ?? 0o644
-                mode = perms & 0o111 != 0 ? "100755" : "100644"; sha = sha1("blob", data)
+                sha = try blobFile(url, size: size)
+                // O Git so olha o bit executavel do DONO (0o100), nao qualquer bit x.
+                let perms = (attrs[.posixPermissions] as? NSNumber)?.intValue ?? 0o644
+                mode = perms & 0o100 != 0 ? "100755" : "100644"
             default:
                 continue  // sockets/devices: o Git nao rastreia
             }

@@ -35,9 +35,13 @@ public struct Root: Sendable { public let tool: String; public let url: URL; pub
 /// e registrada aqui para auditoria e reparo. Padrao desejado: global + symlink; projeto pode ser copia real.
 public struct Exposure: Sendable, Equatable {
     public let path: String, skillDir: String, tool: String, scope: String, projectRoot: String?
-    public let mode: String        // symlink | real (pasta propria, conteudo diferente) | copy (pasta propria, identica a do deposito)
+    /// symlink: o item OU o root inteiro e um link (ex.: ~/.claude/skills -> deposito: alias, nunca "copia")
+    /// real: pasta propria | copy: pasta propria, diretorio DISTINTO, mesmo nome e conteudo identico ao do deposito
+    public let mode: String
     public let realPath: String?   // nil = symlink quebrado
     public var contentHash: String? = nil
+    public var kind: SkillKind = .pure   // plugin x pura (substitui o hack de sufixo "-plugin" no nome da ferramenta)
+    public var targetDir: String = ""    // nome da pasta do CONTEUDO (alias `codex/bar -> agents/foo` tem skillDir "bar", targetDir "foo")
 }
 
 public enum SkillScanner {
@@ -50,8 +54,15 @@ public enum SkillScanner {
         var listed: [Listing] = [], bad: [Root] = []
         for r in roots {
             guard fm.fileExists(atPath: r.url.path) else { if r.required { bad.append(r) }; continue }
-            if let names = try? fm.contentsOfDirectory(atPath: r.url.path) { listed.append(Listing(root: r, names: names.sorted())) }
-            else { bad.append(r) }
+            guard let names = try? fm.contentsOfDirectory(atPath: r.url.path) else { bad.append(r); continue }
+            listed.append(Listing(root: r, names: names.sorted()))
+            // `.system` (skills embutidas da ferramenta, ex.: ~/.codex/skills/.system) e um root proprio, rotulado "<tool>-system".
+            let sys = r.url.appendingPathComponent(".system")
+            var isDir: ObjCBool = false
+            if names.contains(".system"), fm.fileExists(atPath: sys.path, isDirectory: &isDir), isDir.boolValue {
+                let sysRoot = Root(tool: r.tool + "-system", url: sys, kind: r.kind, scope: r.scope, projectRoot: r.projectRoot)
+                if let sn = try? fm.contentsOfDirectory(atPath: sys.path) { listed.append(Listing(root: sysRoot, names: sn.sorted())) } else { bad.append(sysRoot) }
+            }
         }
         return (listed, bad)
     }
@@ -86,14 +97,18 @@ public enum SkillScanner {
             hashes[real] = .some(h); return h
         }
         for l in listed {
+            // O root em si e um symlink (~/.claude/skills -> deposito)? Entao tudo nele e ALIAS do destino, nao pasta propria.
+            let rootIsLink = (try? l.root.url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
             for dir in l.names where !dir.hasPrefix(".") {
                 let link = l.root.url.appendingPathComponent(dir)
                 let real = link.resolvingSymlinksInPath()
                 let isLink = (try? link.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
                 let broken = isLink && !fm.fileExists(atPath: real.path)
                 let h = broken ? nil : hashOf(real.path)
+                let skillKind = l.root.kind ?? kind(of: real)
                 exposures.append(Exposure(path: link.path, skillDir: dir, tool: l.root.tool, scope: l.root.scope, projectRoot: l.root.projectRoot,
-                                          mode: isLink ? "symlink" : "real", realPath: broken ? nil : real.path, contentHash: h))
+                                          mode: (isLink || rootIsLink) ? "symlink" : "real", realPath: broken ? nil : real.path, contentHash: h, kind: skillKind,
+                                          targetDir: broken ? dir : real.lastPathComponent))
                 // Chave de dedupe: destino real; quebrados usam o proprio caminho (cada link quebrado e um problema distinto).
                 guard seen.insert(broken ? link.path : real.path).inserted else { continue }
                 var info = SkillInfo(name: dir, dirName: dir, path: link.path, realPath: broken ? nil : real.path,
@@ -109,6 +124,9 @@ public enum SkillScanner {
                 } else if fm.fileExists(atPath: real.appendingPathComponent("SKILL.md").path) {
                     // Existe mas nao leu (permissao/IO transitorio): NAO e "sem SKILL.md" (nao gravar health=bad por engano).
                     info.issues.append(Issue(code: "SKILL_MD_UNREADABLE", severity: .warn, detail: "SKILL.md existe e nao pode ser lido"))
+                } else if let inner = try? fm.contentsOfDirectory(atPath: real.path), inner.contains(where: { $0.hasPrefix(".bucket-") }) {
+                    // Balde de plugins sincronizados (ex.: ~/.agents/skills/synced): contem skills, nao e uma skill.
+                    info.issues.append(Issue(code: "CONTAINER", severity: .warn, detail: "balde de plugins sincronizados, nao e uma skill"))
                 } else {
                     info.issues.append(Issue(code: "NO_SKILL_MD", severity: .bad, detail: "sem SKILL.md"))
                 }
@@ -116,11 +134,16 @@ public enum SkillScanner {
             }
         }
         // Copia = pasta propria (nao link) fora do deposito cujo conteudo e IDENTICO a uma skill do deposito canonico.
-        let depot = Set(exposures.filter { $0.tool == "agents" && $0.mode == "real" }.compactMap(\.contentHash))
+        // Copia = diretorio DISTINTO do deposito, MESMO nome de pasta e conteudo identico. Alias (mesmo diretorio por outro caminho)
+        // ja saiu como "symlink"; o teste de realPath e uma segunda rede.
+        let depotExp = exposures.filter { $0.tool == "agents" && $0.mode == "real" }
+        let depotKeys = Set(depotExp.compactMap { e in e.contentHash.map { "\($0)|\(e.skillDir)" } })
+        let depotDirs = Set(depotExp.compactMap(\.realPath))
         exposures = exposures.map { e in
-            guard e.mode == "real", e.tool != "agents", let h = e.contentHash, depot.contains(h) else { return e }
+            guard e.mode == "real", e.tool != "agents", let h = e.contentHash, let rp = e.realPath,
+                  !depotDirs.contains(rp), depotKeys.contains("\(h)|\(e.skillDir)") else { return e }
             return Exposure(path: e.path, skillDir: e.skillDir, tool: e.tool, scope: e.scope, projectRoot: e.projectRoot,
-                            mode: "copy", realPath: e.realPath, contentHash: h)
+                            mode: "copy", realPath: e.realPath, contentHash: h, kind: e.kind, targetDir: e.targetDir)
         }
         return (infos, exposures)
     }
@@ -130,13 +153,16 @@ public enum SkillScanner {
 
     /// Acha pastas `skills/` de plugins (ex.: ~/.claude/plugins/cache/<mkt>/<plugin>/<ver>/skills). Profundidade limitada;
     /// nao desce dentro de uma `skills/` encontrada nem em node_modules/.git.
-    public static func pluginRoots(under base: URL, tool: String = "claude-plugin", maxDepth: Int = 7) -> [Root] {
+    public static func pluginRoots(under base: URL, tool: String = "claude-code", maxDepth: Int = 7) -> [Root] {
         let fm = FileManager.default
         guard fm.fileExists(atPath: base.path) else { return [] }  // plugins nao instalados: normal
         // Base existe mas nao lista (permissao/IO): devolve um root OBRIGATORIO que `inspect` reporta como ilegivel, em vez de
         // "nenhum plugin" (que apagaria as skills de plugin do catalogo).
+        // Subpasta que a enumeracao nao consegue abrir vira um root OBRIGATORIO ilegivel (nao some em silencio do catalogo).
+        var failed: [URL] = []
         guard (try? fm.contentsOfDirectory(atPath: base.path)) != nil,
-              let en = fm.enumerator(at: base, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsPackageDescendants])
+              let en = fm.enumerator(at: base, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsPackageDescendants],
+                                     errorHandler: { url, _ in failed.append(url); return true })
         else { return [Root(tool: tool, url: base, kind: .plugin, required: true)] }
         var roots: [Root] = []
         let baseDepth = base.pathComponents.count
@@ -145,11 +171,11 @@ public enum SkillScanner {
             let n = u.lastPathComponent
             if n == "node_modules" || n == ".git" { en.skipDescendants(); continue }
             if n == "skills", (try? u.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
-                roots.append(Root(tool: tool, url: u, kind: .plugin))
+                roots.append(Root(tool: tool, url: u, kind: .plugin, required: true))
                 en.skipDescendants()
             }
         }
-        return roots
+        return roots + failed.map { Root(tool: tool, url: $0, kind: .plugin, required: true) }
     }
 
     /// Plugin = vive dentro de um pacote com `.claude-plugin/plugin.json` (ate 5 niveis acima).

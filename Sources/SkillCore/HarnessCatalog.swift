@@ -1,0 +1,95 @@
+import Foundation
+
+/// Onde o diretorio GLOBAL de skills de uma ferramenta mora. Espelha o contrato do upstream (`agents.ts`), incluindo variaveis
+/// de ambiente (CODEX_HOME, CLAUDE_CONFIG_DIR...) e XDG.
+public enum GlobalDir: Sendable, Equatable {
+    case home(String)                                        // ~/<sub>
+    case xdgConfig(String)                                   // $XDG_CONFIG_HOME (ou ~/.config) / <sub>
+    case env(String, fallback: String, sub: String)          // $VAR (ou ~/<fallback>) / <sub>
+    case openclaw                                            // primeiro que existir: ~/.openclaw, ~/.clawdbot, ~/.moltbot
+    case none                                                // sem diretorio global (so projeto)
+}
+
+public struct HarnessSpec: Sendable, Equatable {
+    public let id: String          // identificador estavel (usado em exposure.tool e skill_compat)
+    public let name: String
+    public let projectDir: String  // relativo a raiz do projeto
+    public let global: GlobalDir
+}
+
+/// Catalogo versionado de ferramentas = ALLOWLIST de CAMINHOS de skills (leitura). Nao diz como editar a config da ferramenta
+/// (isso o upstream nao prova): capacidade de edicao e uma decisao separada, por ferramenta e por campo.
+public enum Harnesses {
+    public static var all: [HarnessSpec] { HarnessCatalogData.entries }
+
+    /// Caminhos reais que existem e o upstream nao lista (corrigidos a mao). Cada linha precisa de evidencia local.
+    static let supplement: [HarnessSpec] = [
+        HarnessSpec(id: "codex-home", name: "Codex (~/.codex)", projectDir: ".codex/skills", global: .env("CODEX_HOME", fallback: ".codex", sub: "skills")),
+    ]
+
+    public static func globalDir(_ s: HarnessSpec, home: URL, env: [String: String] = ProcessInfo.processInfo.environment) -> URL? {
+        func nonEmpty(_ k: String) -> String? { env[k].map { $0.trimmingCharacters(in: .whitespaces) }.flatMap { $0.isEmpty ? nil : $0 } }
+        switch s.global {
+        case .none: return nil
+        case .home(let sub): return home.appendingPathComponent(sub)
+        case .xdgConfig(let sub):
+            let base = nonEmpty("XDG_CONFIG_HOME").map { URL(fileURLWithPath: $0) } ?? home.appendingPathComponent(".config")
+            return base.appendingPathComponent(sub)
+        case .env(let name, let fallback, let sub):
+            let base = nonEmpty(name).map { URL(fileURLWithPath: $0) } ?? home.appendingPathComponent(fallback)
+            return base.appendingPathComponent(sub)
+        case .openclaw:
+            for d in [".openclaw", ".clawdbot", ".moltbot"] where FileManager.default.fileExists(atPath: home.appendingPathComponent(d).path) {
+                return home.appendingPathComponent(d).appendingPathComponent("skills")
+            }
+            return home.appendingPathComponent(".openclaw/skills")
+        }
+    }
+
+    /// Um root GLOBAL por FERRAMENTA do catalogo cujo diretorio EXISTE (somente leitura). Caminhos compartilhados NAO sao
+    /// deduplicados aqui: as 23 ferramentas "universais" leem o mesmo `~/.agents/skills`, e cada relacao ferramenta x caminho
+    /// precisa virar uma exposicao (e o que mostra que uma skill "so Claude" esta visivel para 23 outras). Quem deduplica e o
+    /// INVENTARIO (por caminho real), no scanner.
+    public static func roots(home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                             env: [String: String] = ProcessInfo.processInfo.environment) -> [Root] {
+        let fm = FileManager.default
+        return (all + supplement).compactMap { s in
+            guard let dir = globalDir(s, home: home, env: env), fm.fileExists(atPath: dir.path) else { return nil }
+            return Root(tool: s.id, url: dir)
+        }
+    }
+
+    /// Heuristica: `~/.<x>/skills` e `~/.config/<x>/skills` que existem e NAO estao no catalogo. So CANDIDATOS: nunca sao
+    /// escaneados nem editados sem aprovacao explicita do usuario (`Database.approveRoot`).
+    public static func candidates(home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                                  known: [Root], env: [String: String] = ProcessInfo.processInfo.environment) -> [URL] {
+        let fm = FileManager.default
+        var knownPaths = Set(known.map { $0.url.resolvingSymlinksInPath().path })
+        for s in all + supplement { if let d = globalDir(s, home: home, env: env) { knownPaths.insert(d.resolvingSymlinksInPath().path) } }
+        var out: [URL] = []
+        func scanDirs(_ base: URL, hidden: Bool) {
+            guard let names = try? fm.contentsOfDirectory(atPath: base.path) else { return }
+            for n in names.sorted() where hidden ? n.hasPrefix(".") : !n.hasPrefix(".") {
+                let skills = base.appendingPathComponent(n).appendingPathComponent("skills")
+                var isDir: ObjCBool = false
+                guard fm.fileExists(atPath: skills.path, isDirectory: &isDir), isDir.boolValue else { continue }
+                if !knownPaths.contains(skills.resolvingSymlinksInPath().path) { out.append(skills) }
+            }
+        }
+        scanDirs(home, hidden: true)
+        scanDirs(home.appendingPathComponent(".config"), hidden: false)
+        return out
+    }
+
+    /// Roots de PROJETO (`<projeto>/<projectDir>`) que existem para um projeto aprovado explicitamente. Nunca varre o HOME.
+    public static func projectRoots(_ project: URL) -> [Root] {
+        let fm = FileManager.default
+        var seen = Set<String>(), roots: [Root] = []
+        for s in all + supplement {
+            let dir = project.appendingPathComponent(s.projectDir)
+            guard fm.fileExists(atPath: dir.path), seen.insert(dir.resolvingSymlinksInPath().path).inserted else { continue }
+            roots.append(Root(tool: s.id, url: dir, scope: "project", projectRoot: project.path))
+        }
+        return roots
+    }
+}

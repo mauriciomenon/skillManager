@@ -179,6 +179,28 @@ public actor Database {
         DROP TABLE skill_theme;
         ALTER TABLE skill_theme_v4 RENAME TO skill_theme;
         """,
+        // v5 (ciclo B): `exposure` e DERIVADA (reconstruida a cada scan), entao recriar e seguro. Chave (path, tool): varias
+        // ferramentas leem o mesmo diretorio e CADA relacao ferramenta x caminho precisa existir (e o que torna visivel uma skill
+        // "so Claude" lida por 23 ferramentas universais). `target_dir` = nome da pasta do CONTEUDO (alias com nome local diferente).
+        """
+        DROP TABLE exposure;
+        CREATE TABLE exposure (
+          path TEXT NOT NULL, skill_dir TEXT NOT NULL, target_dir TEXT NOT NULL, tool TEXT NOT NULL,
+          scope TEXT NOT NULL DEFAULT 'global', project_root TEXT, kind TEXT NOT NULL DEFAULT 'pure',
+          mode TEXT NOT NULL, real_path TEXT, content_hash TEXT, scanned_at TEXT,
+          PRIMARY KEY (path, tool)
+        );
+        CREATE INDEX exposure_skill ON exposure(skill_dir);
+        CREATE INDEX exposure_target ON exposure(target_dir);
+        CREATE TABLE skill_compat_v5 (skill_name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'pure', tools TEXT NOT NULL, PRIMARY KEY (skill_name, kind));
+        INSERT INTO skill_compat_v5 SELECT skill_name, 'pure', tools FROM skill_compat;
+        DROP TABLE skill_compat;
+        ALTER TABLE skill_compat_v5 RENAME TO skill_compat;
+        -- Aprovacoes EXPLICITAS do usuario: candidatos fora do catalogo e projetos. Nada disso e escaneado sem estar aqui.
+        CREATE TABLE approved_root (path TEXT PRIMARY KEY, kind TEXT NOT NULL, tool TEXT, added_at TEXT NOT NULL);
+        """,
+        // (approved_root.kind: 'candidate' | 'project'. Nunca termine uma migracao com comentario `--`: o runner concatena
+        // `; PRAGMA user_version=N; COMMIT;` na mesma linha e o comentario engoliria o COMMIT.)
     ]
 
     private static func migrate(_ db: OpaquePointer?) throws {
@@ -187,6 +209,8 @@ public actor Database {
         sqlite3_step(stmt)
         let current = Int(sqlite3_column_int(stmt, 0))
         sqlite3_finalize(stmt)
+        // Banco criado por uma versao MAIS NOVA do app: rodar zero migracoes em silencio corromperia dados. Recusar.
+        guard current <= migrations.count else { throw DBError.sql("banco na versao \(current), este app conhece ate \(migrations.count): atualize o app") }
         for (i, sql) in migrations.enumerated() where i >= current {
             do { try run(db, "BEGIN; \(sql); PRAGMA user_version=\(i + 1); COMMIT;") }
             catch { try? run(db, "ROLLBACK"); throw error } // migracao pela metade nunca fica aberta; o erro original e o que sobe
