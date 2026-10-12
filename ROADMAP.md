@@ -1,28 +1,25 @@
 # SkillManager — roadmap (ciclos XP curtos)
 
-Stack: SwiftUI (macOS 14+) + SwiftPM. Core sem UI (`SkillCore`), SQLite do sistema (sem dependências), actor único para o banco, scan em `Task.detached`.
+Stack: SwiftUI (macOS 14+) + SwiftPM. Core sem UI (`SkillCore`), SQLite do sistema (sem dependências), actor único para o banco, scan em `Task.detached`. CLI somente leitura: `swift run skillctl doctor`.
 Princípios: toda escrita em arquivo de terceiros via `Backup.safeEdit`; **nunca espelhar** `~/.agents/skills`; **nunca depender do lock estar íntegro** (teste decisivo: apagar/corromper o lock numa fixture e ainda inventariar, achar ausências, consultar origens conhecidas e recuperar backup verificado).
 
 ## Feito
-- Ciclo 0: esqueleto (`Database`, `Store`, `LockFile`, `Backup`, `SkillScanner`, `Lint`, `Search`, `Themes`, app mínimo)
-- Ciclo 1–2: XDG no lock, dedupe de roots, scan de plugins, `integrity()`, ingest sem `try?`
-- Ciclo 3 (revisão externa Codex): `drift` propaga erro, `repairOrphans` recusa perda em massa, backup por bytes com staging/prune seguro, `safeEdit` detecta mudança concorrente, snapshot vazio/ausente falha, app só ingere com lock `.ok` e roots legíveis, `folder_hash` persistido
+- **0 Esqueleto**: `Database`, `Store`, `LockFile`, `Backup`, `SkillScanner`, `Lint`, `Search`, `Themes`, app mínimo.
+- **1–3 Endurecimento**: XDG no lock, dedupe, plugins, `integrity()`, lock como entrada não confiável (validação de chaves/entradas/tamanho, leitura única), backup por bytes com staging, `safeEdit` com detecção de mudança, guards (root obrigatório, shrink, vazio).
+- **A Recuperação**: `lock_evidence` (não degrada, rastro em `recovery_history`), `applyScan` no core (testado), temas por (pasta, tipo), scan independente do lock.
+- **Pendências conhecidas**: `GitTree` (tree SHA do Git = `skillFolderHash`; **38/40 conferem** na máquina real), `verified`/`origin_inherited`, exposições `symlink`/`real`/`copy`, scanner de passada única, erros tipados (`ScanRefused`) + confirmação na UI presa ao número aprovado, `skillctl doctor`.
+- **B Catálogo e escopo**: 79 harnesses gerados do upstream (`scripts/gen-harness-catalog.mjs` → `HarnessCatalogData.swift`), uma raiz por ferramenta (relações compartilhadas preservadas), `exposure` por (caminho, ferramenta) com `kind` e `target_dir`, `skill_compat` por tipo, `.system` como root próprio, contêiner `synced`, dot-dirs reais inventariados, candidatos fora do catálogo só **propostos**, `approved_root` (candidatos e projetos aprovados pelo usuário), guard do depósito canônico separado do total, backup do lock valida os bytes copiados.
 
-## Próximos 5 ciclos (ordem por risco — recomendação Codex, verificada)
+## Próximos
 | # | Entrega | Fecha quando |
 |---|---|---|
-| A | **Persistência de recuperação**: tabela `lock_evidence` (última entrada boa por skill, com ref/pluginName/campos extras) e `recovery_history` durável (origem, destino, evidência, backup, estado antes/depois, resultado, erro). Scan independente do lock. Preservar metadados (tema) entre scans. Origem/hash chaveados por identidade, não só por nome. `lock_count` atômico com o ingest. | lock ausente/inválido e root ilegível não apagam evidência nem impedem mostrar o último estado conhecido |
-| B | **Descoberta somente leitura**: catálogo versionado de harnesses (allowlist: ferramenta, versões verificadas, caminhos por plataforma, env/XDG, escopo, capacidade ler/backup/editar-campo); heurística `~/.<x>/skills` só gera *candidatos*; tabela `exposure` (conteúdo × harness × link) — hoje o dedupe descarta a relação, o que impede auditoria; scan de `.system` e containers (`synced`). | contagens preservam links, aliases, cópias e escopos sem duplicar conteúdo |
-| C | **Backup verificável**: manifesto (hash local, tipo, permissões, destino dos links), detectar backup incompleto, restauração em ambiente isolado, retomar operação interrompida. Backups de conteúdo independentes do lock, sem depósito espelhado. | recuperar com lock ausente |
-| D | **Restauração controlada + reparo de links**: staging privado, bloquear com hash ausente/divergente, nunca sobrescrever reinstalação concorrente, preservar links ambíguos, registrar cada operação; `skillFolderHash` = tree SHA do Git ≠ bytes instalados. | nenhuma sobrescrita concorrente; tudo no histórico |
-| E | **Reconstrução aprovada do lock** + integração com `npx skills` (versão conhecida, backup prévio, verificação posterior, conflitos visíveis). Só com proveniência conhecida; nunca inventar origem/hash. | usuário aprova diff antes de gravar |
+| UI-B | Telas: catálogo (quais ferramentas veem cada skill, restrição `skill_compat`), candidatos para aprovar/revogar, projetos, `incompatibleExposures` com ação "remover link" (com backup) | o caso ".clawness só Claude" aparece como alerta acionável |
+| C | **Backup verificável**: manifesto (hash local, tipo, permissões, destino dos links), detectar backup incompleto, restauração em ambiente isolado, retomar operação interrompida; cache de hash por (path, tamanho, mtime) | recuperar com lock ausente |
+| D | **Restauração controlada + reparo de links**: candidata = cópia com `verified=1` (tree SHA == lock) ou backup; staging privado; nunca sobrescrever reinstalação concorrente; preservar links ambíguos; tudo no `recovery_history`; converter `copy`↔`symlink` | nenhuma sobrescrita concorrente |
+| E | **Reconstrução aprovada do lock** + integração com `npx skills` (versão conhecida, backup prévio, verificação posterior) | usuário aprova o diff antes de gravar |
 
-Tela mínima de evidências/histórico acompanha A–E.
+Depois: editor de SKILL.md e de configs (só campos conhecidos, ver "NUNCA editar" em `docs/research.md`), skills protegidas (superpowers, ponytail, surgical-patch, i-have-adhd, coderabbit-review, systematic-debugging, external-model-audit-coordinator), bom×ruim, orçamento de contexto, gráficos, tela de log, botão Atualizar, convenções configuráveis, busca com slider de fuzziness, tema por ferramenta.
 
-### Instalação por escopo e por ferramenta (requisito do usuário, 12/10)
-- Padrão: **global + symlink**. Projeto separado do global, com symlink **ou cópia real** (escolha por skill/projeto).
-- Skills que só funcionam em algumas ferramentas (ex.: `.clawness`, só Claude): política em `skill_compat`; o app **sinaliza e oferece remover** exposições fora da lista, e nunca instala/linka nelas por padrão.
-- Já no schema (ciclo A): `exposure` (path, tool, scope, project_root, mode, real_path), `skill_compat`, `SkillScanner.exposures`, `incompatibleExposures()`. Falta: descobrir projetos (roots explícitos), detectar *cópia idêntica* por hash (mode `copy`), operações de converter copy↔symlink com backup, e UI de escopo.
-
-## Depois
-Editor de SKILL.md e de configs (só campos conhecidos, ver lista NUNCA-editar em `docs/research.md`), skills protegidas (superpowers, ponytail, surgical-patch, i-have-adhd, coderabbit-review, systematic-debugging, external-model-audit-coordinator), bom×ruim, orçamento de contexto, gráficos, log na UI, botão Atualizar, convenções configuráveis, busca com slider de fuzziness.
+### Instalação por escopo e por ferramenta (requisito do usuário)
+- Padrão: **global + symlink**. Projeto separado do global, com symlink **ou cópia real**. Projetos só entram por aprovação explícita (`approved_root`); o app nunca varre o HOME.
+- Skills restritas a algumas ferramentas (ex.: `.clawness`, só Claude): `skill_compat` por (pasta, tipo); `incompatibleExposures()` aponta toda ferramenta que a enxerga fora da lista — inclusive as 23 "universais" que leem `~/.agents/skills` direto.
