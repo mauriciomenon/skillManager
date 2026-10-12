@@ -5,7 +5,25 @@ import SkillCore
 ///   skillctl doctor [--baseline N]   (N = contagem de entradas do lock considerada normal; ativa o guard "shrunk")
 /// Codigo de saida: 0 = tudo ok; 1 = lock fora de .ok, roots ilegiveis ou drift nao verificavel; 2 = uso.
 var args = Array(CommandLine.arguments.dropFirst())
-guard args.first == "doctor" || args.first == "plan" || args.isEmpty else { print("uso: skillctl doctor|plan [--baseline N]"); exit(2) }
+// ESCREVEM no banco/pasta do app (por isso sao comandos a parte; `doctor` e `plan` continuam somente leitura):
+//   skillctl state-backup            grava o JSON das decisoes do usuario e um snapshot datado
+//   skillctl state-restore [arquivo] reimporta (so o que falta; nunca sobrescreve) -- padrao: snapshot mais recente
+if args.first == "state-backup" || args.first == "state-restore" {
+    do {
+        let db = try Database(path: StateBackup.databaseURL.path)
+        if args.first == "state-backup" {
+            let snap = try await db.backupState(to: Backup(root: StateBackup.backupRoot, keep: 30), file: StateBackup.stateFile)
+            print("estado salvo em \(snap.path)")
+        } else {
+            let file = args.count > 1 ? URL(fileURLWithPath: args[1]) : StateBackup.latestSnapshotFile()
+            guard let file else { print("nenhum snapshot de estado encontrado em \(StateBackup.backupRoot.path)"); exit(1) }
+            let added = try await db.importState(try Data(contentsOf: file))
+            print("\(added) linhas restauradas de \(file.path) (o que ja existia foi mantido)")
+        }
+        exit(0)
+    } catch { print("erro: \(error)"); exit(1) }
+}
+guard args.first == "doctor" || args.first == "plan" || args.isEmpty else { print("uso: skillctl doctor|plan [--baseline N] | state-backup | state-restore [arquivo]"); exit(2) }
 let planOnly = args.first == "plan"
 var baseline: Int?
 if let i = args.firstIndex(of: "--baseline"), i + 1 < args.count { baseline = Int(args[i + 1]) }

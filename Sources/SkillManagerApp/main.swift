@@ -83,6 +83,9 @@ import SkillCore
             // A sequencia decisiva (abortar em root ilegivel; so lock .ok escreve evidencia; lock suspeito usa a ultima evidencia)
             // vive em `Database.applyScan` (core, testada). Aqui so se traduz o resultado em texto.
             let outcome = try await db.applyScan(s.scan, lock: s.lock, shrinkApprovedTo: shrinkApprovedTo)
+            // Decisoes do usuario (compat, temas, aprovacoes, evidencia) em JSON, 1x por dia, depois de aplicar o scan. Falha fica no log.
+            do { try await db.backupStateIfDue(to: Backup(root: StateBackup.backupRoot, keep: 30), file: StateBackup.stateFile) }
+            catch { try? await db.log("error", "backup do estado falhou: \(error)") }
             let fresh = try await db.skills(limit: 5000)
             guard gen == generation else { return }  // revalida depois dos awaits: nao publicar estado/pendencia de um scan velho
             switch outcome {
