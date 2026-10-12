@@ -1,0 +1,235 @@
+import SwiftUI
+import SkillCore
+
+// MARK: Barra lateral — filtros com contagem (o que o usuario quer saber: "quantas tem problema?", "o que so o Claude ve?")
+struct SidebarView: View {
+    @Bindable var model: Model
+    @Environment(\.skin) private var skin
+
+    private struct Entry: Identifiable { let id: CatalogFilter; let title: String; let icon: String; var tint: Color? = nil }
+
+    var body: some View {
+        List(selection: Binding<CatalogFilter?>(get: { model.filter }, set: { if let f = $0 { model.filter = f } })) {
+            Section("Biblioteca") {
+                row(Entry(id: .all, title: "Todas", icon: "square.stack.3d.up"))
+                row(Entry(id: .problems, title: "Com problema", icon: "exclamationmark.triangle", tint: skin.warn))
+                row(Entry(id: .broken, title: "Links quebrados", icon: "link.badge.plus", tint: skin.bad))
+                row(Entry(id: .verified, title: "Verificadas", icon: "checkmark.seal", tint: skin.ok))
+                row(Entry(id: .restricted, title: "Restritas", icon: "lock"))
+                row(Entry(id: .plugins, title: "De plugins", icon: "puzzlepiece.extension"))
+                row(Entry(id: .noOrigin, title: "Locais, sem origem", icon: "questionmark.folder"))
+            }
+            if !model.tools.isEmpty {
+                Section("Ferramentas") { ForEach(model.tools, id: \.self) { row(Entry(id: .tool($0), title: $0, icon: "terminal")) } }
+            }
+            if !model.themes.isEmpty {
+                Section("Temas") { ForEach(model.themes, id: \.self) { row(Entry(id: .theme($0), title: $0, icon: "tag")) } }
+            }
+        }
+        .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+        .background(skin.panel)
+        .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 280)
+    }
+
+    private func row(_ e: Entry) -> some View {
+        let n = model.count(e.id)
+        return HStack {
+            Label { Text(e.title).lineLimit(1) } icon: { Image(systemName: e.icon).foregroundStyle(e.tint ?? skin.muted) }
+            Spacer(minLength: 4)
+            Text("\(n)").font(.callout.monospacedDigit()).foregroundStyle(skin.muted)
+        }
+        .tag(e.id)
+        .opacity(n == 0 && e.id != .all ? 0.55 : 1)
+    }
+}
+
+// MARK: Lista
+struct SkillList: View {
+    @Bindable var model: Model
+    @Environment(\.skin) private var skin
+
+    var body: some View {
+        List(model.visible, selection: $model.selectedID) { item in
+            SkillRow(item: item).tag(item.id)
+        }
+        .listStyle(.inset)
+        .scrollContentBackground(.hidden)
+        .overlay {
+            if model.visible.isEmpty {
+                ContentUnavailableView(model.items.isEmpty ? "Nenhuma skill ainda" : "Nada encontrado",
+                                       systemImage: model.items.isEmpty ? "tray" : "magnifyingglass",
+                                       description: Text(model.items.isEmpty ? model.status : "Ajuste a busca ou escolha outro filtro."))
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { StatusBar(model: model) }
+        .navigationSplitViewColumnWidth(min: 340, ideal: 440)
+    }
+}
+
+struct SkillRow: View {
+    let item: CatalogItem
+    @Environment(\.skin) private var skin
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon).foregroundStyle(skin.color(item.health)).frame(width: 18)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.name).font(.body.weight(.medium)).lineLimit(1)
+                Text(subtitle).font(.caption).foregroundStyle(skin.muted).lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            if item.restrictedTo != nil { Image(systemName: "lock.fill").font(.caption).foregroundStyle(skin.muted) }
+            if item.verified { Image(systemName: "checkmark.seal.fill").font(.caption).foregroundStyle(skin.ok).help("Conteúdo confere com o lock") }
+            ToolChips(tools: item.harnesses)
+        }
+        .padding(.vertical, 3)
+    }
+
+    private var icon: String { item.broken ? "link.badge.plus" : item.health == .ok ? "circle.fill" : "exclamationmark.triangle.fill" }
+    private var subtitle: String {
+        if item.broken { return "Link quebrado — o destino não existe" }
+        if let o = item.origin { return item.originInherited ? "\(o) · origem herdada" : o }
+        return item.kind == .plugin ? "Plugin · \(item.container ?? "desconhecido")" : "Local, sem origem"
+    }
+}
+
+/// Ate 3 ferramentas; o resto vira "+N". Largura estavel: a coluna nao "pula" de linha para linha.
+struct ToolChips: View {
+    let tools: [String]
+    @Environment(\.skin) private var skin
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(tools.prefix(3), id: \.self) { chip($0) }
+            if tools.count > 3 { chip("+\(tools.count - 3)") }
+        }
+    }
+    private func chip(_ s: String) -> some View {
+        Text(s).font(.caption2).lineLimit(1).padding(.horizontal, 6).padding(.vertical, 2)
+            .background(skin.panel, in: Capsule()).overlay(Capsule().strokeBorder(skin.muted.opacity(0.25)))
+    }
+}
+
+struct StatusBar: View {
+    @Bindable var model: Model
+    @Environment(\.skin) private var skin
+    @State private var confirming = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if model.scanning { ProgressView().controlSize(.small) }
+            Text(model.visible.count == model.items.count ? "\(model.items.count) skills" : "\(model.visible.count) de \(model.items.count)")
+                .font(.caption.weight(.medium))
+            Text(model.status).font(.caption).foregroundStyle(skin.muted).lineLimit(1).truncationMode(.tail)
+            Spacer()
+            if let p = model.pending {
+                Button("Revisar…") { confirming = true }.controlSize(.small).buttonStyle(.borderedProminent)
+                    .confirmationDialog(p.message, isPresented: $confirming, titleVisibility: .visible) {
+                        Button("Aceitar", role: .destructive) { Task { await model.accept(p) } }
+                        Button("Cancelar", role: .cancel) {}
+                    }
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .background(skin.panel).overlay(alignment: .top) { Divider() }
+    }
+}
+
+// MARK: Detalhe
+struct DetailView: View {
+    @Bindable var model: Model
+    @Environment(\.skin) private var skin
+
+    var body: some View {
+        Group {
+            if let item = model.selected {
+                ScrollView { content(item).padding(20).frame(maxWidth: .infinity, alignment: .leading) }
+            } else {
+                ContentUnavailableView("Selecione uma skill", systemImage: "sidebar.right", description: Text("Origem, onde aparece e problemas ficam aqui."))
+            }
+        }
+        .navigationSplitViewColumnWidth(min: 300, ideal: 380)
+    }
+
+    @ViewBuilder private func content(_ item: CatalogItem) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(item.name).font(.title2.weight(.semibold)).textSelection(.enabled)
+                HStack(spacing: 6) {
+                    badge(item.health.label, color: skin.color(item.health))
+                    if item.verified { badge("Verificada", color: skin.ok, icon: "checkmark.seal.fill") }
+                    if item.kind == .plugin { badge("Plugin", color: skin.muted) }
+                    if let t = item.theme { badge(t, color: skin.accent, icon: "tag") }
+                }
+            }
+            if !item.description.isEmpty { Text(item.description).font(.callout).foregroundStyle(skin.muted).textSelection(.enabled) }
+
+            group("Origem") {
+                if let o = item.origin { fact("Repositório", o); if item.originInherited { note("Herdada pelo nome da pasta: não é fato do lock.") } }
+                else { note(item.kind == .plugin ? "Skill do plugin \(item.container ?? "?"): o lock do npx skills não a controla." : "Sem origem conhecida (local).") }
+                fact("Caminho", item.key, mono: true)
+            }
+
+            if let only = item.restrictedTo {
+                group("Restrição") {
+                    fact("Só funciona em", only.joined(separator: ", "))
+                    let outside = item.harnesses.filter { !only.contains($0.split(separator: ":").first.map(String.init) ?? $0) }
+                    if !outside.isEmpty { note("Exposta fora da lista: \(outside.joined(separator: ", ")).", color: skin.warn) }
+                }
+            }
+
+            if let d = model.detail, !d.issues.isEmpty {
+                group("Problemas (\(d.issues.count))") {
+                    ForEach(Array(d.issues.enumerated()), id: \.offset) { _, i in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Image(systemName: i.severity == "bad" ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
+                                .foregroundStyle(i.severity == "bad" ? skin.bad : skin.warn).font(.caption)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(i.code).font(.callout.weight(.medium))
+                                if !i.detail.isEmpty { Text(i.detail).font(.caption).foregroundStyle(skin.muted).textSelection(.enabled) }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if let d = model.detail, !d.exposures.isEmpty {
+                group("Onde aparece (\(d.exposures.count))") {
+                    ForEach(Array(d.exposures.enumerated()), id: \.offset) { _, e in
+                        let link = e["mode"]?.string == "symlink"
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Image(systemName: e["real_path"]?.string == nil ? "link.badge.plus" : link ? "link" : "doc.on.doc")
+                                .foregroundStyle(e["real_path"]?.string == nil ? skin.bad : skin.muted).font(.caption)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(e["tool"]?.string ?? "?").font(.callout.weight(.medium))
+                                Text(e["path"]?.string ?? "").font(.caption.monospaced()).foregroundStyle(skin.muted).textSelection(.enabled)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Blocos reutilizados: mesma tipografia e espacamento em toda secao (a inconsistencia vinha de cada tela inventar o seu).
+    private func group<C: View>(_ title: String, @ViewBuilder _ body: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title.uppercased()).font(.caption.weight(.semibold)).foregroundStyle(skin.muted).tracking(0.6)
+            VStack(alignment: .leading, spacing: 8, content: body)
+                .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                .background(skin.panel, in: RoundedRectangle(cornerRadius: 10))
+        }
+    }
+    private func fact(_ k: String, _ v: String, mono: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(k).font(.caption).foregroundStyle(skin.muted)
+            Text(v).font(mono ? .callout.monospaced() : .callout).textSelection(.enabled)
+        }
+    }
+    private func note(_ s: String, color: Color? = nil) -> some View { Text(s).font(.caption).foregroundStyle(color ?? skin.muted) }
+    private func badge(_ s: String, color: Color, icon: String? = nil) -> some View {
+        HStack(spacing: 3) { if let icon { Image(systemName: icon) }; Text(s) }
+            .font(.caption.weight(.medium)).foregroundStyle(color)
+            .padding(.horizontal, 7).padding(.vertical, 2).background(color.opacity(0.14), in: Capsule())
+    }
+}

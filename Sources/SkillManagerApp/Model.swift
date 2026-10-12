@@ -1,0 +1,162 @@
+import SwiftUI
+import SkillCore
+
+/// Estado da UI. Todo trabalho pesado (scan/sqlite) roda em Task fora da main; as views so renderizam `items`.
+@MainActor @Observable final class Model {
+    enum Sort: String, CaseIterable, Identifiable { case name = "Nome", health = "Saúde", origin = "Origem"; var id: String { rawValue } }
+
+    var items: [CatalogItem] = []
+    var query = ""
+    var filter: CatalogFilter = .all
+    var sort: Sort = .name
+    var selectedID: String? { didSet { if selectedID != oldValue { Task { await loadDetail() } } } }
+    var detail: CatalogDetail?
+    var paletteName: String? = nil          // nil = visual nativo do macOS
+    var status = "pronto"
+    var scanning = false
+    private var db: Database?
+    private var generation = 0   // descarta resultado de scan antigo quando dois rescans se sobrepoem
+
+    var skin: Skin { Skin(palette: paletteName.map(Palette.named)) }
+    var selected: CatalogItem? { items.first { $0.id == selectedID } }
+
+    /// Decisao que so o usuario pode tomar (nunca automatica): o app mostra o motivo e pede confirmacao.
+    /// A aprovacao fica presa ao NUMERO que o usuario viu: se o disco mudou e o resultado e outro, o app pergunta de novo.
+    enum Pending: Equatable, Sendable {
+        case acceptLockBaseline(count: Int)             // lock encolheu >50% (ou esvaziou): foi de proposito?
+        case acceptInventoryShrink(from: Int, to: Int)  // inventario cairia >50%: foi de proposito?
+        var message: String {
+            switch self {
+            case .acceptLockBaseline(let n): "O lock do npx skills agora tem \(n) entradas (antes tinha bem mais). Aceitar como novo normal?"
+            case .acceptInventoryShrink(let a, let b): "O inventario cairia de \(a) para \(b) skills. Aceitar a reducao?"
+            }
+        }
+    }
+    var pending: Pending?
+
+    // MARK: Derivados (puros, baratos: a lista e de poucos milhares)
+    var visible: [CatalogItem] {
+        var out = items.filter { filter.matches($0) }
+        if !query.isEmpty {
+            let hit = Set(Search.run(out.map(\.name), query: query, mode: .fuzzy(tolerance: 0.5)))
+            out = out.filter { hit.contains($0.name) }
+        }
+        switch sort {
+        case .name: break   // ja vem ordenado por nome
+        case .health: out.sort { ($0.health, $1.name.lowercased()) > ($1.health, $0.name.lowercased()) }
+        case .origin: out.sort { (($0.origin ?? "~"), $0.name.lowercased()) < (($1.origin ?? "~"), $1.name.lowercased()) }
+        }
+        return out
+    }
+    func count(_ f: CatalogFilter) -> Int { items.lazy.filter { f.matches($0) }.count }
+    var tools: [String] { Array(Set(items.flatMap(\.harnesses))).sorted() }
+    var themes: [String] { Array(Set(items.compactMap(\.theme))).sorted() }
+
+    // MARK: Acoes
+    /// Confirmado pelo usuario, para a decisao EXATA que o dialogo mostrou (`p`); se `pending` mudou desde entao, nada acontece.
+    func accept(_ p: Pending) async {
+        guard let db, pending == p else { return }
+        pending = nil
+        do {
+            switch p {
+            case .acceptLockBaseline(let n): try await db.acceptLockBaseline(count: n); await rescan()
+            case .acceptInventoryShrink(_, let to): await rescan(shrinkApprovedTo: to)
+            }
+            try? await db.log("info", "usuario aceitou: \(p)")
+        } catch { status = "erro: \(error)" }
+    }
+
+    func setPalette(_ name: String?) {
+        paletteName = name
+        guard let db else { return }
+        Task { do { try await db.set("palette", name ?? "") } catch { status = "tema nao salvo: \(error)" } }
+    }
+
+    func loadDetail() async {
+        guard let db, let item = selected else { detail = nil; return }
+        let id = item.id
+        let d = try? await db.detail(of: item)
+        if selectedID == id { detail = d }
+    }
+
+    func start() async {
+        do {
+            let db = try Database(path: StateBackup.databaseURL.path)
+            self.db = db
+            if let p = try await db.setting("palette"), !p.isEmpty { paletteName = p }
+            items = try await db.catalog()  // ultimo estado conhecido aparece ANTES do scan e sobrevive a scan abortado
+            await rescan()
+        } catch { status = "erro: \(error)" }
+    }
+
+    func rescan(shrinkApprovedTo: Int? = nil) async {
+        guard let db else { return }
+        generation += 1   // `pending` so e limpo quando chega um NOVO veredito (um scan abortado nao faz a decisao sumir)
+        let gen = generation
+        status = "escaneando…"; scanning = true
+        defer { if gen == generation { scanning = false } }
+        let lock = LockFile.standard()
+        let backup = Backup(root: StateBackup.appSupport.appendingPathComponent("backups"))
+        struct Scan: Sendable { var scan: SkillScanner.Result; var lock: LockFile.Inspection; var backupError: String? }
+        do {
+            // Baseline do guard e roots aprovados: erro de banco PROPAGA (nao desliga o guard em silencio).
+            let prev = try await db.lastKnownLockCount()
+            let approved = try await db.approvedRoots()
+            let s = await Task.detached(priority: .userInitiated) { () -> Scan in
+                // Disco (catalogo, plugins, scan, hash, lock, backup) fora da main thread. Lock lido UMA vez: origem, hash,
+                // evidencia e contagem saem dos mesmos bytes.
+                let insp = lock.inspect(previousCount: prev)
+                var backupError: String?
+                if case .ok = insp.integrity {  // so faz backup de lock VALIDO
+                    do { _ = try backup.dailyIfDue([lock.url], validate: LockFile.isValidLock) } catch { backupError = "\(error)" }
+                }
+                return Scan(scan: SkillScanner.inspect(StandardRoots.all(lock: lock, approved: approved)), lock: insp, backupError: backupError)
+            }.value
+            guard gen == generation else { return }  // um rescan mais novo ja foi disparado: este resultado e velho
+            if let e = s.backupError { try await db.log("error", "backup do lock falhou: \(e)") } // visivel no log, nao silencioso
+            // A sequencia decisiva (abortar em root ilegivel; so lock .ok escreve evidencia; lock suspeito usa a ultima evidencia)
+            // vive em `Database.applyScan` (core, testada). Aqui so se traduz o resultado em texto.
+            let outcome = try await db.applyScan(s.scan, lock: s.lock, shrinkApprovedTo: shrinkApprovedTo)
+            // Decisoes do usuario (compat, temas, aprovacoes, evidencia) em JSON, 1x por dia, depois de aplicar o scan. Falha fica no log.
+            do { try await db.backupStateIfDue(to: Backup(root: StateBackup.backupRoot, keep: 30), file: StateBackup.stateFile) }
+            catch { try? await db.log("error", "backup do estado falhou: \(error)") }
+            let fresh = try await db.catalog()
+            guard gen == generation else { return }  // revalida depois dos awaits: nao publicar estado/pendencia de um scan velho
+            switch outcome {
+            case .applied(let n):
+                status = "\(n) skills" + (s.backupError.map { " — BACKUP DO LOCK FALHOU: \($0)" } ?? "")  // sem tela de log ainda: nao esconder
+                pending = nil
+            case .suspectLock(let why, _):
+                status = Self.lockAdvice(why)
+                if case .shrunk(_, let to) = why { pending = .acceptLockBaseline(count: to) } else { pending = nil }
+            case .aborted: status = "scan abortado (root ilegivel) — mostrando ultimo estado"; return
+            }
+            items = fresh
+            await loadDetail()
+        } catch let refused as ScanRefused {
+            try? await db.log("error", "scan recusado: \(refused)")
+            guard gen == generation else { return }
+            switch refused {
+            case .empty: status = "scan vazio recusado (deposito vazio ou desmontado?) — mostrando ultimo estado"
+            case .shrink(let a, let b): status = "inventario cairia de \(a) para \(b) — mostrando ultimo estado"; pending = .acceptInventoryShrink(from: a, to: b)
+            }
+        } catch {
+            try? await db.log("error", "rescan falhou: \(error)")
+            guard gen == generation else { return }
+            status = "scan nao aplicado: \(error) — mostrando ultimo estado"
+        }
+    }
+
+    /// Conselho por tipo de problema: "nao rode npx skills" so faz sentido quando rodar PIORA (lock existe mas e suspeito).
+    static func lockAdvice(_ i: LockFile.Integrity) -> String {
+        switch i {
+        case .missing: "lock do npx skills AUSENTE — o proximo `npx skills add` cria um novo; origens vieram da ultima evidencia"
+        case .unreadable: "lock sem permissao de leitura — corrija a permissao antes de rodar npx skills"
+        case .oldVersion(let v): "lock em formato antigo (v\(v)): o npx skills vai zera-lo — faca backup antes"
+        case .newerVersion(let v): "lock em formato mais novo (v\(v)) que este app entende — atualize o app"
+        case .invalid: "LOCK SUSPEITO (corrompido/invalido) — nao rode npx skills; origens da ultima evidencia boa"
+        case .shrunk(let a, let b): "lock encolheu de \(a) para \(b) entradas — nao rode npx skills ate revisar"
+        case .ok: ""
+        }
+    }
+}
