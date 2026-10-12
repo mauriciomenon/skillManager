@@ -38,7 +38,7 @@ struct SidebarView: View {
 
     private func row(_ e: Entry) -> some View {
         let n: Int
-        switch e.id { case .filter(let f): n = model.count(f); case .recovery: n = model.lost.count }
+        switch e.id { case .filter(let f): n = model.count(f); case .recovery: n = model.lostNames.count }
         return HStack {
             Label { Text(e.title).lineLimit(1) } icon: { Image(systemName: e.icon).foregroundStyle(e.tint ?? skin.muted) }
             Spacer(minLength: 4)
@@ -177,7 +177,8 @@ struct DetailView: View {
             group("Origem") {
                 if let o = item.origin { fact("Repositório", o); if item.originInherited { note("Herdada pelo nome da pasta: não é fato do lock.") } }
                 else { note(item.kind == .plugin ? "Skill do plugin \(item.container ?? "?"): o lock do npx skills não a controla." : "Sem origem conhecida (local).") }
-                fact("Caminho", item.key, mono: true)
+                if item.broken { fact("Links quebrados", "\(item.copies) em \(item.harnesses.count) ferramenta(s)") }
+                else { fact("Caminho", item.key, mono: true) }
             }
 
             group("Restrição") {
@@ -199,9 +200,13 @@ struct DetailView: View {
                     if let cands = model.lost[item.dir], !cands.isEmpty {
                         ForEach(cands, id: \.source) { c in CandidateRow(model: model, c: c) }
                     }
+                    if let o = item.origin, model.lost[item.dir] == nil {
+                        note("Sem cópia local para restaurar. O lock conhece a origem; reinstale com:")
+                        Text("npx skills add \(o) -g").font(.callout.monospaced()).textSelection(.enabled)
+                    }
                     HStack {
-                        Button("Reapontar ao depósito…") { model.propose(.repairBroken, for: item) }
-                        Button("Remover link…", role: .destructive) { model.propose(.removeBroken, for: item) }
+                        Button("Reapontar…") { model.propose(.repairBroken, for: item) }.help("Aponta os links de volta para a pasta de mesmo nome no depósito")
+                        Button("Remover links…", role: .destructive) { model.propose(.removeBroken, for: item) }
                     }
                 }
             }

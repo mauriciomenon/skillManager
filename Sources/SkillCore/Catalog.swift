@@ -90,12 +90,15 @@ public extension Database {
                    group_concat(DISTINCT tool) AS tools, COUNT(*) AS copies, MAX(real_path IS NULL) AS broken, MIN(path) AS path
             FROM skill GROUP BY key, kind ORDER BY name COLLATE NOCASE
             """)
+        let lockOrigins = try knownProvenance().origins
         let built: [CatalogItem] = rows.compactMap { r in
             guard let key = r["key"]?.string, let name = r["name"]?.string else { return nil }
             let kind = SkillKind(rawValue: r["kind"]?.string ?? "pure") ?? .pure
             let tools = Set((r["tools"]?.string ?? "").split(separator: ",").map(String.init)).union(expTools["\(kind.rawValue)|\(key)"] ?? [])
             let dir = URL(fileURLWithPath: r["path"]?.string ?? key).lastPathComponent
-            var item = CatalogItem(key: key, name: name, kind: kind, origin: r["origin"]?.string, originInherited: r["inh"]?.int == 1,
+            // Skill perdida: a origem vem da EVIDENCIA do lock (o lock ainda a conhece; e o que permite reinstalar/restaurar).
+            let origin = r["origin"]?.string ?? (r["broken"]?.int == 1 && kind == .pure ? lockOrigins[dir] : nil)
+            var item = CatalogItem(key: key, name: name, kind: kind, origin: origin, originInherited: r["inh"]?.int == 1,
                                verified: r["ver"]?.int == 1, theme: r["theme"]?.string, description: r["description"]?.string ?? "",
                                health: CatalogItem.Health(rawValue: Int(r["h"]?.int ?? 0)) ?? .ok,
                                tools: tools.sorted(),

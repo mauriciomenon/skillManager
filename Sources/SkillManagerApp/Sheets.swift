@@ -133,13 +133,19 @@ struct RecoveryView: View {
                 Text("Skills que o lock do npx skills ainda conhece, mas que sumiram do depósito e têm cópia em outra pasta. Cópia verificada = o conteúdo bate com o hash do lock. O app copia e nunca sobrescreve.")
                     .font(.caption).foregroundStyle(skin.muted)
             }
-            ForEach(model.lost.keys.sorted(), id: \.self) { name in
-                Section(name) { ForEach(model.lost[name] ?? [], id: \.source) { CandidateRow(model: model, c: $0) } }
+            ForEach(model.lostNames, id: \.self) { name in
+                Section(name) {
+                    ForEach(model.lost[name] ?? [], id: \.source) { CandidateRow(model: model, c: $0) }
+                    if model.lost[name] == nil, let o = model.origin(ofLost: name) {
+                        Text("Sem cópia local. Reinstale com:").font(.caption).foregroundStyle(skin.muted)
+                        Text("npx skills add \(o) -g").font(.callout.monospaced()).textSelection(.enabled)
+                    }
+                }
             }
         }
         .listStyle(.inset).scrollContentBackground(.hidden)
         .overlay {
-            if model.lost.isEmpty { ContentUnavailableView("Nada a recuperar", systemImage: "checkmark.circle", description: Text("O depósito tem tudo o que o lock conhece (ou não há cópia em outro lugar).")) }
+            if model.lostNames.isEmpty { ContentUnavailableView("Nada a recuperar", systemImage: "checkmark.circle", description: Text("O depósito tem tudo o que o lock conhece (ou não há cópia em outro lugar).")) }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { StatusBar(model: model) }
         .navigationSplitViewColumnWidth(min: 340, ideal: 520)

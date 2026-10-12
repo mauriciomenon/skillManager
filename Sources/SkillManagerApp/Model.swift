@@ -56,6 +56,9 @@ import SkillCore
         }
         return out
     }
+    /// Skills que o lock conhece e o deposito perdeu: com copia achada (restaurar) ou so com origem (reinstalar pelo CLI).
+    var lostNames: [String] { Set(lost.keys).union(items.filter { $0.broken && $0.origin != nil }.map(\.dir)).sorted() }
+    func origin(ofLost name: String) -> String? { items.first { $0.broken && $0.dir == name }?.origin }
     func count(_ f: CatalogFilter) -> Int { items.lazy.filter { f.matches($0) }.count }
     var tools: [String] { Array(Set(items.flatMap(\.harnesses))).sorted() }
     var themes: [String] { Array(Set(items.compactMap(\.theme))).sorted() }
