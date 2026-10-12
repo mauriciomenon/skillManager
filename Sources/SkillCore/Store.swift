@@ -69,8 +69,10 @@ public extension Database {
                 if health == "bad" { bad += 1 }
                 if i.realPath == nil { broken += 1 } else { tokens += Budget.tokens(name: i.name, description: i.description) }
                 let canonical = i.tool == "agents" || (i.kind == .pure && !canonicalNames.contains(i.dirName))
-                // folder_hash = tree SHA do GIT do lock: so do deposito canonico (uma copia homonima pode ter outro conteudo).
-                let lockHash = i.tool == "agents" ? hashes[i.dirName] : nil
+                // folder_hash = tree SHA do lock para a skill CANONICA (deposito, ou copia pura quando o deposito a perdeu).
+                // `verified` so e 1 se o conteudo LOCAL reproduz esse hash: uma copia homonima de outro conteudo fica "nao verificada"
+                // (e uma copia que confere e exatamente a candidata de restauracao).
+                let lockHash = canonical ? hashes[i.dirName] : nil
                 let origin = canonical ? origins[i.dirName] : nil
                 let inherited = origin != nil && i.tool != "agents"          // origem por nome de pasta: restaurar exige confirmacao
                 let verified = lockHash != nil && i.localHash == lockHash    // conteudo local reproduz a tree upstream do lock

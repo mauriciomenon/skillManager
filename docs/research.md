@@ -54,8 +54,18 @@ Tudo que volta de modelo externo é DADO não confiável: verificar no código a
 - **Verificação de restauração é viável**: o tree SHA local (`GitTree`) reproduz o `skillFolderHash` do lock em **38 de 40** skills. Divergem `codex-subagents` e `prompt-master` (provável arquivo excluído pelo instalador): tratar como "não verificado", não "ruim".
 - Links quebrados nos roots padrão: nenhum (os 129 do incidente estão nos harnesses fora da lista fixa → ciclo B).
 
+## Medição real após o ciclo B (`swift run skillctl doctor --baseline 40`, 2026-10-12)
+- Catálogo upstream `vercel-labs/skills@13e4063`: **79 ferramentas** (igual ao seu censo); **69 com diretório global presente** aqui; **8 candidatos fora do catálogo** (ex.: `~/.kilocode/skills`, `.codewhale`, `.cua-driver`, `.dsh`, `.fx`, `.lmstudio`) — só propostos.
+- Inventário 1985 skills / 6474 exposições (`symlink` 3246, `real` 2628, `copy` 600). **Os "200 copy" da medição anterior eram alias do root `~/.claude/skills`** (bug achado por 4 revisores; corrigido: root symlink ⇒ `symlink`, `copy` exige diretório distinto + mesmo nome + mesmo conteúdo).
+- Links quebrados agora aparecem onde estão: `devin=3`, `cursor=3`, `zcode=2` e 1 em ~45 outras ferramentas (o padrão do incidente). Lock ok (40), 0 órfãs, 38/40 hashes conferem.
+- `synced` é um balde de plugins do sincronizador (marcador `.bucket-*`) dentro do depósito: classificado `CONTAINER`, não "skill ruim".
+
+## Rodada 2 multi-modelo (Codex astra xhigh, agy gemini-3.1-pro-high, Devin swe-2-max, Cursor ask, omp deepseek-4.1 max, Hermes ultra, Muse, Grok 4.6, pi glm-5.3 max) — aplicada
+Consenso corrigido: alias de root ≠ cópia; proveniência sem `includeLost` no lock suspeito; hash só combina com a MESMA evidência; aceite de encolhimento preso ao número aprovado; guard do depósito canônico; `GitTree` (symlink ilegível, leitura em blocos, bit executável só do dono, EOF do `FileHandle`); `pluginRoots` com `errorHandler` e roots obrigatórios; `skill_compat` por tipo e `target_dir`; `user_version` futuro recusado; `left-lock` registrado; backup valida os bytes copiados; dot-dirs reais; raiz opcional symlink quebrado = ilegível; arquivo solto não é skill; `newerVersion` antes de validar entradas; `doctor` com baseline e códigos de saída.
+Rejeitado/adiado: NFC×NFD nos nomes (sem caso real); cache de hash por mtime (otimização, ciclo C); tema por ferramenta (rework, fora do B); `ScanRefused.empty` sem caminho de aceite (restaurar o depósito primeiro); estado `HashResult` separando "grande demais" de "ilegível" (hoje ambos = não verificado).
+
 ## Como reverificar (read-only)
-- `swift run skillctl doctor` (mesmo código do app, não escreve nada).
+- `swift run skillctl doctor [--baseline N]` (mesmo código do app, não escreve nada; sai 1 se o lock não estiver `.ok`).
 - `gh repo view <repo> --json pushedAt,...`; `gh api "repos/<r>/contents/<path>" -H "Accept: application/vnd.github.raw"`
 - Quebrados por harness: `find /Users/menon -maxdepth 3 -path "*/skills/*" -type l -xtype l -printf "%h\n" | sort | uniq -c | sort -rn`
 - Drift do lock: `comm -23 <(grep -oE '^    "[^"]+": \{' ~/.agents/.skill-lock.json | sed -E 's/^    "([^"]+)".*/\1/' | sort) <(ls ~/.agents/skills | sort)`

@@ -62,11 +62,18 @@ public struct LockFile: Sendable {
         do { data = try readData() }
         catch let e as LockError { _ = e; return bad(.invalid) }          // gigante / nao-regular
         catch { return bad(.unreadable) }                                 // permissao/IO: NAO e "lock corrompido" (nao restaurar backup por cima)
+        return Self.inspect(data, previousCount: previousCount)
+    }
+
+    /// Mesma analise sobre BYTES ja lidos (usada tambem para validar o que o backup copiou).
+    static func inspect(_ data: Data, previousCount: Int? = nil) -> Inspection {
+        func bad(_ i: Integrity) -> Inspection { Inspection(integrity: i, snapshot: nil, origins: [:], hashes: [:]) }
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let raw = root["skills"] as? [String: Any], let v = root["version"] as? Int,
-              let entries = try? Self.validate(raw) else { return bad(.invalid) }
+              let raw = root["skills"] as? [String: Any], let v = root["version"] as? Int else { return bad(.invalid) }
+        // Versao ANTES das entradas: um lock v4 com entradas que nao entendemos e `newerVersion`, nao "corrompido".
         if v < 3 { return bad(.oldVersion(v)) }
-        if v > 3 { return bad(.newerVersion(v)) } // formato desconhecido: nao validamos entradas que nao entendemos
+        if v > 3 { return bad(.newerVersion(v)) }
+        guard let entries = try? Self.validate(raw) else { return bad(.invalid) }
         // Perdeu >50% (baseline >= 4) OU esvaziou por completo (qualquer baseline > 0): nunca vira evidencia nova.
         if let p = previousCount, (p >= 4 && entries.count * 2 < p) || (p > 0 && entries.isEmpty) { return bad(.shrunk(from: p, to: entries.count)) }
         guard let enc = try? entries.mapValues({ String(decoding: try JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]), as: UTF8.self) })
@@ -83,6 +90,10 @@ public struct LockFile: Sendable {
     }
 
     public func integrity(previousCount: Int? = nil) -> Integrity { inspect(previousCount: previousCount).integrity }
+
+    /// Os bytes formam um lock `.ok`? (validacao do que o backup acabou de copiar: um lock lido no meio de uma escrita nao atomica
+    /// do `npx skills` nao pode virar o "ultimo backup bom").
+    public static func isValidLock(_ data: Data) -> Bool { if case .ok = inspect(data).integrity { return true } else { return false } }
 
     public struct Drift: Equatable, Sendable {
         /// No lock, mas sem pasta: o `npx skills` pensa que esta instalado/rastreado. Corrige = remover do lock (com aprovacao).

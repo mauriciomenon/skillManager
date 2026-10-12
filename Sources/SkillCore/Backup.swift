@@ -7,7 +7,7 @@ public func isoStamp(_ d: Date = Date()) -> String {
 
 /// Backups com timestamp ISO. Regra de ouro: TODA escrita em arquivo de terceiros passa por `safeEdit`.
 public struct Backup: Sendable {
-    public enum BackupError: Error { case changedDuringEdit(String), missing(String) }
+    public enum BackupError: Error { case changedDuringEdit(String), missing(String), invalidContent(String) }
 
     public let root: URL          // ex.: ~/Library/Application Support/SkillManager/backups
     public let keep: Int          // quantidade maxima mantida (>= 1: com 0 o proprio backup recem-feito seria podado)
@@ -21,7 +21,7 @@ public struct Backup: Sendable {
     /// Preserva o caminho relativo ao HOME para permitir restore exato. Grava os BYTES do destino (segue symlink),
     /// em pasta temporaria + rename: nunca fica snapshot parcial, e dois snapshots no mesmo segundo nao colidem.
     @discardableResult
-    public func snapshot(_ files: [URL], reason: String, now: Date = Date()) throws -> URL {
+    public func snapshot(_ files: [URL], reason: String, now: Date = Date(), validate: ((Data) -> Bool)? = nil) throws -> URL {
         let fm = FileManager.default
         let home = fm.homeDirectoryForCurrentUser.path
         let safeReason = String(reason.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "-" })
@@ -38,7 +38,12 @@ public struct Backup: Sendable {
                 try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
                 let src = f.resolvingSymlinksInPath() // symlink -> BYTES do destino (arquivo ou diretorio), nunca o link
                 if (try? src.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true { try fm.copyItem(at: src, to: dest) }
-                else { try Data(contentsOf: src).write(to: dest) }
+                else {
+                    let bytes = try Data(contentsOf: src)
+                    // Valida os bytes que ESTAO sendo copiados (nao uma leitura anterior): lock torn pela escrita nao atomica do npx skills nao vira backup.
+                    if let validate, !validate(bytes) { throw BackupError.invalidContent(f.path) }
+                    try bytes.write(to: dest)
+                }
             }
             try fm.createDirectory(at: root, withIntermediateDirectories: true)
             try fm.moveItem(at: tmp, to: final)
@@ -48,9 +53,9 @@ public struct Backup: Sendable {
     }
 
     /// Backup diario: so cria se o mais recente for mais velho que `interval`.
-    public func dailyIfDue(_ files: [URL], now: Date = Date()) throws -> URL? {
+    public func dailyIfDue(_ files: [URL], now: Date = Date(), validate: ((Data) -> Bool)? = nil) throws -> URL? {
         if let last = try list().last, now.timeIntervalSince(last.date) < interval { return nil }
-        return try snapshot(files, reason: "auto", now: now)
+        return try snapshot(files, reason: "auto", now: now, validate: validate)
     }
 
     /// Edita `file` com seguranca: backup ISO antes; recusa gravar se o arquivo mudou durante a edicao

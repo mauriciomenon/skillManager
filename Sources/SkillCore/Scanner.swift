@@ -53,7 +53,12 @@ public enum SkillScanner {
         let fm = FileManager.default
         var listed: [Listing] = [], bad: [Root] = []
         for r in roots {
-            guard fm.fileExists(atPath: r.url.path) else { if r.required { bad.append(r) }; continue }
+            guard fm.fileExists(atPath: r.url.path) else {
+                // `fileExists` segue symlink: root que e um link QUEBRADO (disco desmontado) nao e "harness nao instalado".
+                let brokenLink = (try? fm.destinationOfSymbolicLink(atPath: r.url.path)) != nil
+                if r.required || brokenLink { bad.append(r) }
+                continue
+            }
             guard let names = try? fm.contentsOfDirectory(atPath: r.url.path) else { bad.append(r); continue }
             listed.append(Listing(root: r, names: names.sorted()))
             // `.system` (skills embutidas da ferramenta, ex.: ~/.codex/skills/.system) e um root proprio, rotulado "<tool>-system".
@@ -99,11 +104,16 @@ public enum SkillScanner {
         for l in listed {
             // O root em si e um symlink (~/.claude/skills -> deposito)? Entao tudo nele e ALIAS do destino, nao pasta propria.
             let rootIsLink = (try? l.root.url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
-            for dir in l.names where !dir.hasPrefix(".") {
+            // Dot-dirs reais (ex.: `.clawness`) SAO inventariados; so lixo conhecido e pulado (`.system` e tratado como root proprio).
+            for dir in l.names where ![".git", ".system", ".DS_Store", ".Trash"].contains(dir) {
                 let link = l.root.url.appendingPathComponent(dir)
                 let real = link.resolvingSymlinksInPath()
                 let isLink = (try? link.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
                 let broken = isLink && !fm.fileExists(atPath: real.path)
+                // Arquivo solto (README.md, marcador .bucket-*) nao e skill: so diretorios e links (que podem estar quebrados).
+                var isDirTarget: ObjCBool = false
+                if !isLink, !(fm.fileExists(atPath: link.path, isDirectory: &isDirTarget) && isDirTarget.boolValue) { continue }
+                if isLink, !broken, !(fm.fileExists(atPath: real.path, isDirectory: &isDirTarget) && isDirTarget.boolValue) { continue }
                 let h = broken ? nil : hashOf(real.path)
                 let skillKind = l.root.kind ?? kind(of: real)
                 exposures.append(Exposure(path: link.path, skillDir: dir, tool: l.root.tool, scope: l.root.scope, projectRoot: l.root.projectRoot,

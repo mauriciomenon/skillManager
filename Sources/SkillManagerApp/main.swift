@@ -57,8 +57,7 @@ import SkillCore
 
     func rescan(shrinkApprovedTo: Int? = nil) async {
         guard let db else { return }
-        pending = nil
-        generation += 1
+        generation += 1   // `pending` so e limpo quando chega um NOVO veredito (um scan abortado nao faz a decisao sumir)
         let gen = generation
         status = "escaneando..."
         let lock = LockFile.standard()
@@ -75,7 +74,7 @@ import SkillCore
                 let insp = lock.inspect(previousCount: prev)
                 var backupError: String?
                 if case .ok = insp.integrity {  // so faz backup de lock VALIDO
-                    do { _ = try backup.dailyIfDue([lock.url]) } catch { backupError = "\(error)" }
+                    do { _ = try backup.dailyIfDue([lock.url], validate: LockFile.isValidLock) } catch { backupError = "\(error)" }
                 }
                 return Scan(scan: SkillScanner.inspect(StandardRoots.all(lock: lock, approved: approved)), lock: insp, backupError: backupError)
             }.value
@@ -87,10 +86,12 @@ import SkillCore
             let fresh = try await db.skills(limit: 5000)
             guard gen == generation else { return }  // revalida depois dos awaits: nao publicar estado/pendencia de um scan velho
             switch outcome {
-            case .applied(let n): status = "\(n) skills"
+            case .applied(let n):
+                status = "\(n) skills" + (s.backupError.map { " — BACKUP DO LOCK FALHOU: \($0)" } ?? "")  // sem tela de log ainda: nao esconder
+                pending = nil
             case .suspectLock(let why, _):
                 status = Self.lockAdvice(why)
-                if case .shrunk(_, let to) = why { pending = .acceptLockBaseline(count: to) }
+                if case .shrunk(_, let to) = why { pending = .acceptLockBaseline(count: to) } else { pending = nil }
             case .aborted: status = "scan abortado (root ilegivel) — mostrando ultimo estado"; return
             }
             rows = fresh

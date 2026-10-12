@@ -229,7 +229,8 @@ private func skillDir(_ root: URL, _ n: String) throws {
     let db = try Database(path: ":memory:")
     try await db.ingest(SkillScanner.scan([Root(tool: "codex", url: codex)]), origins: ["foo": "o/foo"], hashes: ["foo": "treeSHA"])
     let r = try await db.skills().first
-    #expect(r?["origin"]?.string == "o/foo" && r?["folder_hash"] == .null)   // tree SHA do git nao e dos bytes dessa copia
+    // copia pura herdada (deposito perdeu a skill): recebe origem E o hash do lock, mas so e `verified` se o conteudo local o reproduz
+    #expect(r?["origin"]?.string == "o/foo" && r?["folder_hash"]?.string == "treeSHA" && r?["verified"]?.int == 0)
     // encolhimento >50% de inventario (>=10) recusado sem confirmacao
     let big = dir.appendingPathComponent("big")
     for i in 0..<12 { try skillDir(big, "s\(i)") }
@@ -447,6 +448,33 @@ private func git(_ args: [String], in dir: URL) throws -> String {
     defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bad.path) }
     let r = SkillScanner.inspect(SkillScanner.pluginRoots(under: base))
     #expect(!r.unreadable.isEmpty && r.infos.isEmpty)   // parcial nunca vira inventario
+}
+
+@Test func brokenOptionalRootLooseFilesDotDirsAndNewerLockVersion() throws {
+    let dir = tmp(), fm = FileManager.default, ok = dir.appendingPathComponent("ok/skills")
+    try skillDir(ok, "a"); try skillDir(ok, ".clawness")                      // dot-dir REAL e inventariado
+    try Data("solto".utf8).write(to: ok.appendingPathComponent("README.md"))  // arquivo solto nao e skill
+    fm.createFile(atPath: ok.appendingPathComponent(".bucket-xyz").path, contents: Data())
+    let r = SkillScanner.inspect([Root(tool: "t", url: ok)])
+    #expect(r.infos.map(\.dirName).sorted() == [".clawness", "a"])
+    // root OPCIONAL que e symlink para destino sumido (disco desmontado): ilegivel, nao "harness nao instalado"
+    let dead = dir.appendingPathComponent("dead")
+    try fm.createSymbolicLink(at: dead, withDestinationURL: dir.appendingPathComponent("nao-existe"))
+    #expect(SkillScanner.inspect([Root(tool: "t", url: ok), Root(tool: "codex", url: dead)]).unreadable.map(\.tool) == ["codex"])
+    // lock v4 com entradas que este app nao entende e newerVersion (nao "corrompido")
+    #expect(LockFile.inspect(Data(#"{"version":4,"skills":{"a":"formato novo"}}"#.utf8)).integrity == .newerVersion(4))
+    #expect(LockFile.isValidLock(Data(#"{"version":3,"skills":{"a":{"source":"o/a"}}}"#.utf8)))
+    #expect(!LockFile.isValidLock(Data(#"{"version":3,"skills":{"a":{"sou"#.utf8)))     // lock torn (escrita pela metade)
+}
+
+@Test func backupRejectsTornLockBytes() throws {
+    let dir = tmp(), lock = dir.appendingPathComponent("l.json")
+    try Data(#"{"version":3,"skills":{"a":{"source":"o/a"}}}"#.utf8).write(to: lock)
+    let b = Backup(root: dir.appendingPathComponent("bk"))
+    #expect(try b.dailyIfDue([lock], validate: LockFile.isValidLock) != nil)
+    try Data(#"{"version":3,"skills":{"a":{"sou"#.utf8).write(to: lock)               // npx skills escrevendo no meio
+    #expect(throws: Backup.BackupError.self) { try b.snapshot([lock], reason: "t", validate: LockFile.isValidLock) }
+    #expect(try b.list().count == 1)                                                  // o snapshot corrompido NAO foi publicado
 }
 
 @Test func missingRequiredDepotAbortsScanInsteadOfPartialInventory() throws {

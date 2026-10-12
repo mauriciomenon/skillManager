@@ -6,8 +6,11 @@
 - Escrita em arquivo de terceiros so via Backup.safeEdit.
 
 ## Lessons
-- pi roda so em PRIMEIRO plano (background sai mudo); cursor-agent so com --trust --mode ask; opencode so com -f (ferramentas quebradas).
+- pi roda so em PRIMEIRO plano (background sai mudo); cursor-agent so com --trust --mode ask; agy so com -p="prompt" (sem --effort se o id tem -high).
+- opencode 2.0.27: ferramentas quebram (y.callback) com os plugins de ~/.config/opencode/plugins (gk-hooks.js/rtk.ts); com config limpa funciona. Usar -f.
 - Foundation.Scanner colide com o tipo do core: o tipo se chama SkillScanner.
-- Tabela nova de schema = migracao nova no fim de Database.migrations; nunca editar migracao existente.
-- sed do macOS nao entende \b; usar perl -pi -e para renomear.
-- Revisor externo erra: verificar cada achado no codigo (falsos comuns: actor liberado em await, json_extract ausente).
+- Tabela nova de schema = migracao nova no fim de Database.migrations; NUNCA terminar migracao com comentario `--` (o runner cola `; COMMIT;` na mesma linha).
+- sed do macOS nao entende \b; usar perl -pi -e. O guard bloqueia perl com `\(` na string: usar Edit.
+- FileHandle.read(upToCount:) devolve nil no EOF (nao e erro).
+- Revisor externo erra: verificar cada achado no codigo; consenso de 3+ revisores quase sempre e bug real (alias de root virando copy).
+- Variavel local `kind` sombreia SkillScanner.kind(of:): nomear skillKind.
