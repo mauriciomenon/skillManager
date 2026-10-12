@@ -96,12 +96,22 @@ public enum LinkOps {
     public struct Result: Equatable, Sendable { public var applied: [LinkStep] = []; public var refused: [LinkRefusal] = [] }
 
     /// Aplica os passos, revalidando contra o disco. `allowed` e checado DE NOVO aqui (o plano pode ter vindo de outro lugar).
-    public static func apply(_ plan: LinkPlan, allowed: [Root]) -> Result {
+    public static func apply(_ plan: LinkPlan, allowed: [Root], depot: URL) -> Result {
         let fm = FileManager.default
+        let depotReal = depot.resolvingSymlinksInPath().path
         var res = Result(applied: [], refused: plan.refused)
         for s in plan.steps {
             func refuse(_ w: LinkRefusal.Why) { res.refused.append(.init(path: s.path, why: w)) }
             guard inside(s.path, allowed) else { refuse(.outsideAllowedRoots); continue }
+            // O plano pode vir de qualquer lugar: as regras de seguranca valem DE NOVO na aplicacao.
+            let parentURL = URL(fileURLWithPath: s.path).deletingLastPathComponent()
+            if parentURL.resolvingSymlinksInPath().path == depotReal { refuse(.readsDepotDirectly); continue }   // raiz que e (alias do) deposito
+            if s.kind != .remove {
+                // o destino do link tem de resolver para UMA pasta direta do deposito (nunca para fora, nunca para outro lugar)
+                guard let t = s.target, !t.isEmpty,
+                      case let dest = URL(fileURLWithPath: t, relativeTo: parentURL).standardizedFileURL.resolvingSymlinksInPath(),
+                      dest.deletingLastPathComponent().path == depotReal, isDirectory(dest) else { refuse(.targetMissing); continue }
+            }
             let current = try? fm.destinationOfSymbolicLink(atPath: s.path)          // nil = nao e symlink (ou nao existe)
             let existsAtAll = (try? fm.attributesOfItem(atPath: s.path)) != nil
             // Chamadas POSIX diretas, nunca `removeItem` (recursivo): se o link virou pasta real na janela entre a checagem e a acao,
@@ -131,8 +141,26 @@ public enum LinkOps {
     }
 
     /// Desfaz o que foi aplicado (ordem inversa). Cada inverso tambem e revalidado.
-    public static func undo(_ applied: [LinkStep], allowed: [Root]) -> Result {
-        apply(LinkPlan(steps: applied.reversed().map(\.inverse)), allowed: allowed)
+    /// O inverso de um passo que apontava para um destino QUEBRADO (reparo de link) recria o apontamento original, que nao resolve para o
+    /// deposito: por isso o desfazer relaxa so a checagem de destino, nao as de raiz permitida/alias/revalidacao.
+    public static func undo(_ applied: [LinkStep], allowed: [Root], depot: URL) -> Result {
+        var res = Result()
+        for s in applied.reversed() {
+            let inv = s.inverse
+            if inv.kind == .remove { let r = apply(LinkPlan(steps: [inv]), allowed: allowed, depot: depot); res.applied += r.applied; res.refused += r.refused; continue }
+            // create/replace de volta ao destino ANTERIOR (pode ser um link quebrado): so symlink(2)/rename atomico, mesmas revalidacoes de raiz
+            guard inside(inv.path, allowed), let t = inv.target, !t.isEmpty else { res.refused.append(.init(path: inv.path, why: .outsideAllowedRoots)); continue }
+            let cur = try? FileManager.default.destinationOfSymbolicLink(atPath: inv.path)
+            if inv.kind == .create {
+                guard (try? FileManager.default.attributesOfItem(atPath: inv.path)) == nil, symlink(t, inv.path) == 0 else { res.refused.append(.init(path: inv.path, why: .exists)); continue }
+            } else {
+                guard cur != nil, cur == inv.expectedOld else { res.refused.append(.init(path: inv.path, why: .changedSincePlan)); continue }
+                let tmp = inv.path + ".sm-\(UUID().uuidString.prefix(8))"
+                guard symlink(t, tmp) == 0, rename(tmp, inv.path) == 0 else { unlink(tmp); res.refused.append(.init(path: inv.path, why: .changedSincePlan)); continue }
+            }
+            res.applied.append(inv)
+        }
+        return res
     }
 
     // MARK: Utilidades

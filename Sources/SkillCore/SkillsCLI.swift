@@ -38,14 +38,15 @@ public enum SkillsCLI {
 
     /// Executavel confiavel: dono = usuario atual ou root, e nem o arquivo (ja resolvido) nem a pasta aceitam escrita de grupo/outros.
     static func isTrusted(_ exe: URL) -> Bool {
-        let fm = FileManager.default
-        func ok(_ u: URL) -> Bool {
-            guard let a = try? fm.attributesOfItem(atPath: u.path),
-                  let owner = (a[.ownerAccountID] as? NSNumber)?.uint32Value, let perm = (a[.posixPermissions] as? NSNumber)?.intValue else { return false }
-            return (owner == getuid() || owner == 0) && perm & 0o022 == 0
-        }
         let real = exe.resolvingSymlinksInPath()
-        return ok(real) && ok(real.deletingLastPathComponent())
+        return isTrustedPath(real) && isTrustedPath(real.deletingLastPathComponent())
+    }
+
+    /// Dono = usuario atual ou root e sem escrita de grupo/outros (arquivo OU pasta).
+    static func isTrustedPath(_ u: URL) -> Bool {
+        guard let a = try? FileManager.default.attributesOfItem(atPath: u.path),
+              let owner = (a[.ownerAccountID] as? NSNumber)?.uint32Value, let perm = (a[.posixPermissions] as? NSNumber)?.intValue else { return false }
+        return (owner == getuid() || owner == 0) && perm & 0o022 == 0
     }
 
     /// Descobre TODOS os lancadores (nao so o primeiro). `probe` devolve a versao de um binario instalado (injetavel em teste).
@@ -84,7 +85,8 @@ public enum SkillsCLI {
         func find(_ n: String) -> URL? { dirs.map { $0.appendingPathComponent(n) }.first(where: { isExec($0) && isTrusted($0) }) }
         let socket = find("socket")
         if let npx = find("npx") {
-            let argv = (socket.map { [$0.path, "npx"] } ?? [npx.path]) + ["skills"]
+            // CAMINHO ABSOLUTO do npx validado: `socket npx` por nome deixaria o PATH escolher outro npx (inclusive um recusado acima).
+            let argv = (socket.map { [$0.path, npx.path] } ?? [npx.path]) + ["skills"]
             out.append(SkillsLauncher(kind: .runnerNpx, argv: argv, origin: "npx",
                                       note: socket == nil ? "baixa codigo de rede SEM filtro `socket`" : "via socket (filtro de pacotes); baixa na 1a execucao"))
         }
@@ -118,11 +120,15 @@ public enum SkillsCLI {
 
     /// Ambiente do processo filho em ALLOWLIST: nada de `NODE_OPTIONS`, `NODE_PATH`, `DYLD_*`, `npm_config_*` herdados do app. O PATH e
     /// reconstruido com pastas absolutas conhecidas (um app GUI tem PATH minimo e `#!/usr/bin/env node` falharia sem ele).
-    public static func childEnvironment(from env: [String: String], home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [String: String] {
-        let keep = ["HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",
-                    "CODEX_HOME", "CLAUDE_CONFIG_DIR", "VIBE_HOME", "HERMES_HOME", "AUTOHAND_HOME", "GROK_HOME", "SARVAM_HOME", "GITHUB_TOKEN", "GH_TOKEN"]
+    /// `forwardTokens`: tokens do GitHub so vao para BINARIO instalado e confiavel; runners (que baixam e executam codigo de rede) nunca os recebem.
+    /// O PATH so inclui pastas CONFIAVEIS (dono = usuario/root, sem escrita de grupo/outros).
+    public static func childEnvironment(from env: [String: String], home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                                        forwardTokens: Bool = false) -> [String: String] {
+        var keep = ["HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",
+                    "CODEX_HOME", "CLAUDE_CONFIG_DIR", "VIBE_HOME", "HERMES_HOME", "AUTOHAND_HOME", "GROK_HOME", "SARVAM_HOME"]
+        if forwardTokens { keep += ["GITHUB_TOKEN", "GH_TOKEN"] }
         var out = env.filter { keep.contains($0.key) }
-        out["PATH"] = (searchDirs(env: env, home: home).map(\.path) + ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]).joined(separator: ":")
+        out["PATH"] = (searchDirs(env: env, home: home).filter { isTrustedPath($0) }.map(\.path) + ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]).joined(separator: ":")
         out["CI"] = "1"; out["NO_COLOR"] = "1"        // sem prompts/cores (o CLI trata CI como nao interativo)
         return out
     }
@@ -130,7 +136,9 @@ public enum SkillsCLI {
     /// `skills --version` (binario instalado e confiavel: nao baixa nada). nil se nao responde em 15 s (SIGKILL em 18 s) ou nao imprime versao.
     public static func probeVersion(_ exe: URL) -> String? {
         let p = Process(), out = Pipe()
-        p.executableURL = exe; p.arguments = ["--version"]; p.standardOutput = out; p.standardError = Pipe(); p.environment = childEnvironment(from: ProcessInfo.processInfo.environment)
+        // stderr descartado (um Pipe sem leitor travaria o filho que escrever >64 KB)
+        p.executableURL = exe; p.arguments = ["--version"]; p.standardOutput = out; p.standardError = FileHandle.nullDevice
+        p.environment = childEnvironment(from: ProcessInfo.processInfo.environment)
         guard (try? p.run()) != nil else { return nil }
         let pid = p.processIdentifier
         let killer = DispatchWorkItem { if p.isRunning { p.terminate() } }
@@ -139,8 +147,9 @@ public enum SkillsCLI {
         DispatchQueue.global().asyncAfter(deadline: .now() + 18, execute: hard)
         let data = out.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit(); killer.cancel(); hard.cancel()
-        let s = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        return s.range(of: #"^\d+\.\d+\.\d+[\w.+-]*$"#, options: .regularExpression) != nil ? s : nil
+        // Aceita "1.7.2" e "skills 1.7.2": pega o primeiro token com cara de versao.
+        let s = String(decoding: data.prefix(4096), as: UTF8.self)
+        return s.range(of: #"\d+\.\d+\.\d+[\w.+-]*"#, options: .regularExpression).map { String(s[$0]) }
     }
 }
 
@@ -154,13 +163,21 @@ public enum SkillsCommands {
               !s.contains(".."), !s.contains("//"), !s.hasSuffix("/") else { throw Invalid.argument(s) }
         return s
     }
-    public static func update(names: [String] = []) throws -> [String] { ["update", "-g", "-y"] + (try names.map(safe)) }
-    public static func add(source: String) throws -> [String] { ["add", try safe(source), "-g", "-y", "--json"] }
-    public static func remove(names: [String]) throws -> [String] {
-        guard !names.isEmpty else { throw Invalid.argument("(vazio)") }   // erro tipado, nunca crash do app
-        return ["remove", "-g", "-y"] + (try names.map(safe))
+    /// Comando JA VALIDADO: so estas funcoes constroem um `Command`, e o `GuardedRun` so aceita ele (nunca argv cru).
+    /// `expectedRemovals`: quantas skills este comando deve tirar do lock (0 = nenhuma): o pos-check usa isso.
+    public struct Command: Sendable, Equatable {
+        public let argv: [String]
+        public let expectedRemovals: Int
+        fileprivate init(_ argv: [String], removals: Int = 0) { self.argv = argv; self.expectedRemovals = removals }
     }
-    public static let list = ["ls", "-g", "--json"]
+
+    public static func update(names: [String] = []) throws -> Command { Command(["update", "-g", "-y"] + (try names.map(safe))) }
+    public static func add(source: String) throws -> Command { Command(["add", try safe(source), "-g", "-y", "--json"]) }
+    public static func remove(names: [String]) throws -> Command {
+        guard !names.isEmpty else { throw Invalid.argument("(vazio)") }   // erro tipado, nunca crash do app
+        return Command(["remove", "-g", "-y"] + (try names.map(safe)), removals: Set(names).count)
+    }
+    public static let list = Command(["ls", "-g", "--json"])
 }
 
 public struct ProcessOutput: Sendable, Equatable { public let exit: Int32; public let stdout: String; public let stderr: String; public let timedOut: Bool }
@@ -214,32 +231,87 @@ enum ProcessRunner {
 /// O app nunca escreve o lock por conta propria aqui: quem escreve e o `skills`; o app so garante que da para voltar
 /// (`LockFile.restore(from:)`).
 public enum GuardedRun {
-    public enum Refused: Error, Equatable { case lockNotOk(LockFile.Integrity), launcherNeedsConfirmation(String), launcherNotTrusted(String) }
+    public enum Refused: Error, Equatable {
+        case lockNotOk(LockFile.Integrity), launcherNeedsConfirmation(String), launcherNotTrusted(String), lockChangedDuringPrecheck
+    }
 
     public struct Report: Sendable {
         public let launcher: SkillsLauncher
         public let output: ProcessOutput
         public let before: Int
-        public let after: LockFile.Inspection
-        public let backup: URL?          // lock de ANTES: e o que se restaura se `suspect`
-        public let suspect: Bool         // o lock depois da execucao nao esta .ok (corrompido/invalido/versao nova/encolheu sem ser esperado)
+        public let after: LockFile.Inspection   // estado do lock DEPOIS (e depois da restauracao automatica, se houve)
+        public let backup: URL?                 // lock de ANTES (validado)
+        public let suspect: Bool                // algo fora do esperado aconteceu com o lock
+        public let restored: Bool               // assinatura de destruicao (invalido/ausente/zerado): o app JA devolveu o backup
     }
 
-    /// `baseline`: contagem normal do app (guard "shrunk" tambem ANTES de rodar). `expectsShrink`: o comando e uma remocao pedida pelo
-    /// usuario (ex.: `remove` de varias skills): encolher e esperado e nao e "suspeito" (continua exigindo lock valido).
-    public static func run(_ args: [String], launcher: SkillsLauncher, allowDownloading: Bool = false, lock: LockFile, backup: Backup, baseline: Int? = nil,
-                           expectsShrink: Bool = false, env: [String: String] = ProcessInfo.processInfo.environment, cwd: URL? = nil, timeout: TimeInterval = 600) async throws -> Report {
+    /// Todo executavel absoluto do prefixo do lancador (`skills`, ou `socket` + `npx`) precisa existir e ser confiavel NA HORA de
+    /// executar; o argv passa a usar o caminho RESOLVIDO (uma troca de symlink depois da checagem nao redireciona a execucao).
+    /// Projeto local so com confianca explicita. Janela residual: quem consegue trocar o arquivo ja escreve na pasta do usuario.
+    static func validatedArgv(_ l: SkillsLauncher, trustProjectLocal: Bool) throws -> [String] {
+        if l.kind == .projectLocal, !trustProjectLocal { throw Refused.launcherNeedsConfirmation(l.argv.joined(separator: " ")) }
+        guard l.trusted || (l.kind == .projectLocal && trustProjectLocal) else { throw Refused.launcherNotTrusted(l.argv[0]) }
+        var argv = l.argv
+        for i in argv.indices.prefix(2) where argv[i].hasPrefix("/") {          // argv[0] e, no `socket <npx>`, argv[1]
+            let u = URL(fileURLWithPath: argv[i])
+            guard FileManager.default.isExecutableFile(atPath: u.path), (l.kind == .projectLocal && trustProjectLocal) || SkillsCLI.isTrusted(u)
+            else { throw Refused.launcherNotTrusted(argv[i]) }
+            argv[i] = u.resolvingSymlinksInPath().path
+        }
+        return argv
+    }
+
+    /// `baseline`: contagem normal do app (guard "shrunk" tambem ANTES de rodar). Depois de rodar: comando comum suspeita de queda >50% ou
+    /// lock zerado; `remove` de N nomes aceita perder ate N entradas (perder MAIS que isso e suspeito). Se o lock saiu destruido
+    /// (invalido, ausente ou zerado sem ser o pedido), com `autoRestore` o backup validado de ANTES volta na hora (e fica registrado).
+    public static func run(_ command: SkillsCommands.Command, launcher: SkillsLauncher, allowDownloading: Bool = false, trustProjectLocal: Bool = false,
+                           lock: LockFile, backup: Backup, baseline: Int? = nil, autoRestore: Bool = true,
+                           env: [String: String] = ProcessInfo.processInfo.environment, cwd: URL? = nil, timeout: TimeInterval = 600) async throws -> Report {
         if launcher.downloadsCode, !allowDownloading { throw Refused.launcherNeedsConfirmation(launcher.argv.joined(separator: " ")) }
-        // Revalida NA HORA de executar (o binario pode ter sido trocado depois da descoberta).
-        let exe = URL(fileURLWithPath: launcher.argv[0])
-        guard FileManager.default.isExecutableFile(atPath: exe.path), SkillsCLI.isTrusted(exe) else { throw Refused.launcherNotTrusted(exe.path) }
+        let argv = try validatedArgv(launcher, trustProjectLocal: trustProjectLocal)
         let pre = lock.inspect(previousCount: baseline)
         guard case .ok(let n) = pre.integrity else { throw Refused.lockNotOk(pre.integrity) }   // lock ruim: nao piorar
         let saved = try backup.snapshot([lock.url], reason: "pre-skills-cli", validate: LockFile.isValidLock)
-        let out = try await ProcessRunner.run(launcher.argv + args, env: SkillsCLI.childEnvironment(from: env), cwd: cwd, timeout: timeout)
-        let post = lock.inspect(previousCount: expectsShrink ? nil : n)
-        let suspect: Bool
-        if case .ok = post.integrity { suspect = false } else { suspect = true }
-        return Report(launcher: launcher, output: out, before: n, after: post, backup: saved, suspect: suspect)
+        // O lock pode ter mudado entre a checagem e o backup (escrita nao atomica de outro processo): o backup so vale se ainda for o mesmo.
+        guard lock.inspect(previousCount: baseline).integrity == pre.integrity else { throw Refused.lockChangedDuringPrecheck }
+        let forwardTokens = !launcher.downloadsCode && launcher.kind != .projectLocal
+        let out = try await ProcessRunner.run(argv + command.argv, env: SkillsCLI.childEnvironment(from: env, forwardTokens: forwardTokens), cwd: cwd, timeout: timeout)
+        var post = lock.inspect()
+        var suspect = false, destroyed = false
+        switch post.integrity {
+        case .ok(let count):
+            let allowedMin = max(0, n - command.expectedRemovals)
+            if command.expectedRemovals > 0 { suspect = count < allowedMin }
+            else { suspect = (n >= 4 && count * 2 < n) || (n > 0 && count == 0) }
+            destroyed = suspect && count == 0 && n > 0
+        case .invalid, .missing: suspect = true; destroyed = true
+        case .unreadable, .oldVersion, .newerVersion, .shrunk: suspect = true   // nao e a assinatura de destruicao: decisao do usuario
+        }
+        var restored = false
+        if destroyed, autoRestore {
+            try lock.restore(from: saved, backup: backup)        // backup validado de antes; o estado destruido tambem fica guardado
+            restored = true
+            post = lock.inspect()
+        }
+        return Report(launcher: launcher, output: out, before: n, after: post, backup: saved, suspect: suspect, restored: restored)
+    }
+}
+
+public extension Database {
+    /// Executa e registra no historico duravel (sucesso, suspeita ou restauracao automatica): a rastreabilidade nao depende do chamador lembrar.
+    func runSkills(_ command: SkillsCommands.Command, launcher: SkillsLauncher, allowDownloading: Bool = false, trustProjectLocal: Bool = false,
+                   lock: LockFile, backup: Backup, autoRestore: Bool = true, timeout: TimeInterval = 600) async throws -> GuardedRun.Report {
+        let baseline = try lastKnownLockCount()
+        do {
+            let r = try await GuardedRun.run(command, launcher: launcher, allowDownloading: allowDownloading, trustProjectLocal: trustProjectLocal,
+                                             lock: lock, backup: backup, baseline: baseline, autoRestore: autoRestore, timeout: timeout)
+            try recordRecovery(kind: "skills-cli", skill: command.argv.first ?? "?", source: launcher.argv.joined(separator: " "),
+                               evidence: launcher.version, backup: r.backup?.path, before: "\(r.before)", after: "\(r.after.integrity)",
+                               result: r.restored ? "restored" : (r.suspect ? "suspect" : "ok"), error: r.output.exit == 0 ? nil : "exit \(r.output.exit)")
+            return r
+        } catch {
+            try? recordRecovery(kind: "skills-cli", skill: command.argv.first ?? "?", source: launcher.argv.joined(separator: " "), result: "refused", error: "\(error)")
+            throw error
+        }
     }
 }

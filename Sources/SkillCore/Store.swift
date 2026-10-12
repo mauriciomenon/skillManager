@@ -1,5 +1,7 @@
 import Foundation
 
+public enum CompatError: Error, Equatable, Sendable { case unknownTool(String, suggestion: String?) }
+
 /// Operacoes de dominio sobre o SQLite. Tudo passa por aqui; a UI nunca monta SQL.
 public extension Database {
     // MARK: Log ciclico (anel de `logCap` linhas, acessivel por menu)
@@ -44,7 +46,8 @@ public extension Database {
         if existing >= 10, infos.count * 2 < existing, shrinkApprovedTo != infos.count {
             throw ScanRefused.shrink(from: existing, to: infos.count)
         }
-        if existingDepot >= 10, newDepot * 2 < existingDepot, shrinkApprovedTo != newDepot, shrinkApprovedTo != infos.count {
+        // Guard do deposito: a aprovacao tem de ser do NUMERO DO DEPOSITO (aprovar "52 -> 44 no total" nao libera "12 -> 4 no deposito").
+        if existingDepot >= 10, newDepot * 2 < existingDepot, shrinkApprovedTo != newDepot {
             throw ScanRefused.shrink(from: existingDepot, to: newDepot)
         }
         var origins = suppliedOrigins, hashes = suppliedHashes
@@ -212,9 +215,16 @@ public extension Database {
     // MARK: Compatibilidade por ferramenta (skill que so funciona em algumas: ex. .clawness = so claude)
     /// `tools` vazio/nil remove a restricao (volta a "todas").
     /// Chave: (nome da pasta do conteudo, tipo): restringir a skill pura `x` nao restringe um plugin homonimo `x`.
-    func setCompat(_ skill: String, kind: SkillKind = .pure, tools: [String]?) throws {
+    func setCompat(_ skill: String, kind: SkillKind = .pure, tools: [String]?, validateAgainstCatalog: Bool = false) throws {
         // Normaliza (trim + minusculas + sem vazios/virgulas): "Claude, codex" casaria errado no instr() do join.
         let clean = (tools ?? []).map { $0.trimmingCharacters(in: .whitespaces).lowercased().replacingOccurrences(of: ",", with: "") }.filter { !$0.isEmpty }
+        // A UI valida contra o catalogo: "claude" nunca casaria "claude-code" e a skill apareceria incompativel em TODAS as ferramentas, em silencio.
+        if validateAgainstCatalog {
+            let known = Set((Harnesses.all + Harnesses.supplement).map(\.id))
+            if let bad = clean.first(where: { !known.contains($0) }) {
+                throw CompatError.unknownTool(bad, suggestion: known.sorted().first { $0.hasPrefix(bad) || bad.hasPrefix($0) })
+            }
+        }
         guard !clean.isEmpty else { return try exec("DELETE FROM skill_compat WHERE skill_name=? AND kind=?", [.text(skill), .text(kind.rawValue)]) }
         try exec("INSERT INTO skill_compat(skill_name,kind,tools) VALUES(?,?,?) ON CONFLICT(skill_name,kind) DO UPDATE SET tools=excluded.tools",
                  [.text(skill), .text(kind.rawValue), .text(clean.joined(separator: ","))])

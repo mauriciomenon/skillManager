@@ -105,7 +105,8 @@ public enum SkillScanner {
             // O root em si e um symlink (~/.claude/skills -> deposito)? Entao tudo nele e ALIAS do destino, nao pasta propria.
             let rootIsLink = (try? l.root.url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
             // Dot-dirs reais (ex.: `.clawness`) SAO inventariados; so lixo conhecido e pulado (`.system` e tratado como root proprio).
-            for dir in l.names where ![".git", ".system", ".DS_Store", ".Trash"].contains(dir) {
+            for dir in l.names where ![".git", ".system", ".DS_Store", ".Trash"].contains(dir)
+                && !dir.hasPrefix(".restore-") && !dir.hasPrefix(".sm-") && !dir.hasPrefix(".tmp-") {   // sobras de staging nao sao skills
                 let link = l.root.url.appendingPathComponent(dir)
                 let real = link.resolvingSymlinksInPath()
                 let isLink = (try? link.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
@@ -209,6 +210,7 @@ public enum Frontmatter {
     public static func parse(_ text: String) -> (fields: [String: String], body: String, problems: [String]) {
         var problems: [String] = []
         var seenKeys = Set<String>()
+        var openQuotes: [String: Character] = [:]
         func strictCheck(_ key: String, _ raw: String) {
             if !seenKeys.insert(key).inserted { problems.append("\(key): chave duplicada") }
             guard let f = raw.first, !"\"'>|[{&*!#".contains(f) else { return }
@@ -231,6 +233,8 @@ public enum Frontmatter {
                 key = String(line[..<c]).trimmingCharacters(in: .whitespaces)
                 var v = String(line[line.index(after: c)...]).trimmingCharacters(in: .whitespaces)
                 strictCheck(key!, v)
+                // abriu aspas nesta linha e nao fechou nela: a continuacao pode fechar; so e problema se nenhuma fechar
+                if let f = v.first, f == "\"" || f == "'", !(v.count >= 2 && v.last == f) { openQuotes[key!] = f }
                 if v == ">" || v == "|" || v == ">-" || v == "|-" { v = "" }
                 if v.count >= 2, (v.hasPrefix("\"") && v.hasSuffix("\"")) || (v.hasPrefix("'") && v.hasSuffix("'")) {
                     v = String(v.dropFirst().dropLast())
@@ -241,6 +245,8 @@ public enum Frontmatter {
                 fields[k] = ((fields[k] ?? "") + " " + add).trimmingCharacters(in: .whitespaces)
             }
         }
+        // Valor que ABRIU com aspas e (mesmo somando as linhas de continuacao) nao fechou: o parser estrito do `skills` rejeita.
+        for (k, q) in openQuotes where !(fields[k] ?? "").hasSuffix(String(q)) { problems.append("\(k): aspas abertas sem fechar") }
         return (fields, lines[(end + 1)...].joined(separator: "\n"), problems)
     }
 }

@@ -504,7 +504,7 @@ private func fakeExe(_ dir: URL, _ name: String, _ body: String) throws -> URL {
     #expect(found.filter { $0.kind == .installed }.compactMap(\.version).sorted() == ["1.5.0", "1.7.2"])
     #expect(SkillsCLI.versionSkew(found).keys.sorted() == ["1.5.0", "1.7.2", "1.8.0"])         // versoes divergentes sao reportadas
     let npx = try #require(found.first { $0.kind == .runnerNpx })
-    #expect(npx.argv.suffix(2) == ["npx", "skills"] && npx.argv.first?.hasSuffix("/socket") == true)  // runner passa pelo filtro `socket`
+    #expect(npx.argv.first?.hasSuffix("/socket") == true && npx.argv.dropFirst().first?.hasSuffix("/npx") == true && npx.argv.last == "skills")  // runner passa pelo filtro `socket`
     #expect(found.contains { $0.kind == .runnerBunx } && found.filter(\.downloadsCode).allSatisfy { $0.version == nil })
     let onlyRunners = found.filter(\.downloadsCode)
     #expect(SkillsCLI.choose(onlyRunners) == nil)                                              // sem binario validado: NAO baixa sozinho
@@ -512,8 +512,8 @@ private func fakeExe(_ dir: URL, _ name: String, _ body: String) throws -> URL {
 }
 
 @Test func skillsCommandsRejectOptionInjection() throws {
-    #expect(try SkillsCommands.update(names: ["a-b", "o/r"]) == ["update", "-g", "-y", "a-b", "o/r"])
-    #expect(try SkillsCommands.add(source: "vercel-labs/agent-skills") == ["add", "vercel-labs/agent-skills", "-g", "-y", "--json"])
+    #expect(try SkillsCommands.update(names: ["a-b", "o/r"]).argv == ["update", "-g", "-y", "a-b", "o/r"])
+    #expect(try SkillsCommands.add(source: "vercel-labs/agent-skills").argv == ["add", "vercel-labs/agent-skills", "-g", "-y", "--json"])
     #expect(throws: SkillsCommands.Invalid.self) { try SkillsCommands.remove(names: ["--all"]) }        // nome nunca vira opcao
     #expect(throws: SkillsCommands.Invalid.self) { try SkillsCommands.add(source: "x; rm -rf /") }
     #expect(throws: SkillsCommands.Invalid.self) { try SkillsCommands.update(names: ["a b"]) }
@@ -528,18 +528,27 @@ private func fakeExe(_ dir: URL, _ name: String, _ body: String) throws -> URL {
     let harmless = try fakeExe(bin, "ok", "echo atualizado")
     let wiper = try fakeExe(bin, "wipe", "echo '{\"version\":3,\"skills\":{}}' > '\(lockURL.path)'")   // o incidente: CLI zera o lock
     func l(_ e: URL) -> SkillsLauncher { SkillsLauncher(kind: .installed, argv: [e.path], origin: "teste", version: "1.0.0") }
-    let ok = try await GuardedRun.run(["update"], launcher: l(harmless), lock: lf, backup: bk)
+    let ok = try await GuardedRun.run(try SkillsCommands.update(), launcher: l(harmless), lock: lf, backup: bk)
     #expect(!ok.suspect && ok.output.stdout.contains("atualizado") && ok.before == 4)
-    let bad = try await GuardedRun.run(["update"], launcher: l(wiper), lock: lf, backup: bk)
-    #expect(bad.suspect)                                                                       // lock esvaziado => suspeito, nao "ok vazio"
-    let saved = try #require(bad.backup)                                                       // e o backup VALIDADO de antes permite voltar
-    let restored = try #require(try FileManager.default.subpathsOfDirectory(atPath: saved.path).first { $0.hasSuffix("l.json") })
-    #expect(LockFile.isValidLock(try Data(contentsOf: saved.appendingPathComponent(restored))))
-    // lock ja ruim: nao roda (nao piorar); runner so com confirmacao
-    await #expect(throws: GuardedRun.Refused.self) { try await GuardedRun.run(["update"], launcher: l(harmless), lock: lf, backup: bk, baseline: 4) }
+    let bad = try await GuardedRun.run(try SkillsCommands.update(), launcher: l(wiper), lock: lf, backup: bk)
+    #expect(bad.suspect && bad.restored)                                                       // lock zerado pelo CLI: suspeito E devolvido na hora
+    #expect(lf.inspect().integrity == .ok(count: 4) && bad.after.integrity == .ok(count: 4))   // o backup VALIDADO de antes voltou
+    let saved = try #require(bad.backup)
+    let inSnap = try #require(try FileManager.default.subpathsOfDirectory(atPath: saved.path).first { $0.hasSuffix("l.json") })
+    #expect(LockFile.isValidLock(try Data(contentsOf: saved.appendingPathComponent(inSnap))))
+    // remocao pedida de 1 nome: perder UMA entrada e esperado; perder as outras e suspeito (e o CLI aqui apaga tudo)
+    let removeOne = try SkillsCommands.remove(names: ["a"])
+    #expect(removeOne.expectedRemovals == 1)
+    let r1 = try await GuardedRun.run(removeOne, launcher: l(wiper), lock: lf, backup: bk, autoRestore: false)
+    #expect(r1.suspect && !r1.restored && r1.after.integrity == .ok(count: 0))                 // sem autoRestore so reporta; zerar != remover 1
+    // lock ja ruim (zerado) com baseline do app: nao roda (nao piorar)
+    await #expect(throws: GuardedRun.Refused.self) { try await GuardedRun.run(try SkillsCommands.update(), launcher: l(harmless), lock: lf, backup: bk, baseline: 4) }
     try Data(good.utf8).write(to: lockURL)
+    // projeto local so com confianca explicita; executavel que nao e confiavel nem chega a rodar
+    let proj = SkillsLauncher(kind: .projectLocal, argv: [harmless.path], origin: "projeto", version: "1.0.0", trusted: false)
+    await #expect(throws: GuardedRun.Refused.launcherNeedsConfirmation(harmless.path)) { try await GuardedRun.run(try SkillsCommands.update(), launcher: proj, lock: lf, backup: bk) }
     let runner = SkillsLauncher(kind: .runnerNpx, argv: [harmless.path], origin: "npx")
-    await #expect(throws: GuardedRun.Refused.launcherNeedsConfirmation(harmless.path)) { try await GuardedRun.run([], launcher: runner, lock: lf, backup: bk) }
+    await #expect(throws: GuardedRun.Refused.launcherNeedsConfirmation(harmless.path)) { try await GuardedRun.run(try SkillsCommands.update(), launcher: runner, lock: lf, backup: bk) }
 }
 
 @Test func strictYamlProblemsMakeTheSkillInvisibleToTheCLI() {
@@ -562,16 +571,16 @@ private func fakeExe(_ dir: URL, _ name: String, _ body: String) throws -> URL {
     var plan = LinkOps.planRepairBroken(ex, depot: depot, allowed: allowed)
     #expect(plan.steps.map { URL(fileURLWithPath: $0.path).lastPathComponent } == ["a"] && plan.refused.map(\.why) == [.targetMissing])
     #expect(plan.steps[0].target == "../../agents/skills/a")                                              // relativo, como o CLI cria
-    let r = LinkOps.apply(plan, allowed: allowed)
+    let r = LinkOps.apply(plan, allowed: allowed, depot: depot)
     #expect(r.applied.count == 1 && fm.fileExists(atPath: tool.appendingPathComponent("a").path))          // agora resolve
     // desfazer devolve o link quebrado original
-    _ = LinkOps.undo(r.applied, allowed: allowed)
+    _ = LinkOps.undo(r.applied, allowed: allowed, depot: depot)
     #expect(try fm.destinationOfSymbolicLink(atPath: tool.appendingPathComponent("a").path).hasSuffix("gone/a"))      // voltou ao quebrado original
     // remover: pasta real NUNCA; link sim
     let all = SkillScanner.inspect(roots).exposures.filter { $0.tool == "t" }
     plan = LinkOps.planRemove(all, depot: depot, allowed: allowed)
     #expect(plan.refused.contains { $0.path.hasSuffix("/real") && $0.why == .notASymlink } && plan.steps.count == 2)
-    _ = LinkOps.apply(plan, allowed: allowed)
+    _ = LinkOps.apply(plan, allowed: allowed, depot: depot)
     #expect(fm.fileExists(atPath: tool.appendingPathComponent("real/SKILL.md").path))                       // dado do usuario intacto
     #expect((try? fm.destinationOfSymbolicLink(atPath: tool.appendingPathComponent("ghost").path)) == nil)
     // ferramenta que le o deposito direto: nao ha link dela para remover
@@ -584,13 +593,13 @@ private func fakeExe(_ dir: URL, _ name: String, _ body: String) throws -> URL {
     let ep = LinkOps.planExpose(skillDir: "b", depot: depot, roots: [Root(tool: "t2", url: t2), Root(tool: "claude-code", url: alias), Root(tool: "t", url: tool)])
     #expect(Set(ep.steps.map(\.path)) == [t2.appendingPathComponent("b").path, tool.appendingPathComponent("b").path] && ep.refused.map(\.why) == [.rootIsAlias])
     #expect(LinkOps.planExpose(skillDir: "nada", depot: depot, roots: [Root(tool: "t2", url: t2)]).refused.map(\.why) == [.targetMissing])
-    #expect(LinkOps.apply(ep, allowed: [Root(tool: "t2", url: t2)]).applied.count == 1)
+    #expect(LinkOps.apply(ep, allowed: [Root(tool: "t2", url: t2)], depot: depot).applied.count == 1)
     #expect(LinkOps.planExpose(skillDir: "b", depot: depot, roots: [Root(tool: "t2", url: t2)]).refused.map(\.why) == [.exists])
     // o disco mudou entre planejar e aplicar: recusa; e fora das raizes permitidas: recusa
     try fm.removeItem(at: t2.appendingPathComponent("b")); try fm.createSymbolicLink(at: t2.appendingPathComponent("b"), withDestinationURL: URL(fileURLWithPath: "outro"))
     let stale = LinkPlan(steps: [LinkStep(kind: .remove, path: t2.appendingPathComponent("b").path, target: nil, expectedOld: "../../agents/skills/b")])
-    #expect(LinkOps.apply(stale, allowed: [Root(tool: "t2", url: t2)]).refused.map(\.why) == [.changedSincePlan])
-    #expect(LinkOps.apply(stale, allowed: [Root(tool: "x", url: tool)]).refused.map(\.why) == [.outsideAllowedRoots])
+    #expect(LinkOps.apply(stale, allowed: [Root(tool: "t2", url: t2)], depot: depot).refused.map(\.why) == [.changedSincePlan])
+    #expect(LinkOps.apply(stale, allowed: [Root(tool: "x", url: tool)], depot: depot).refused.map(\.why) == [.outsideAllowedRoots])
 }
 
 @Test func restoreFindsVerifiedCopyAndCopiesWithoutEverOverwriting() async throws {
@@ -652,7 +661,7 @@ private func fakeExe(_ dir: URL, _ name: String, _ body: String) throws -> URL {
     #expect(!l.trusted && l.version == nil && !FileManager.default.fileExists(atPath: marker.path) && SkillsCLI.choose(found) == nil)  // nem `--version` roda
     let lockURL = dir.appendingPathComponent("l.json"); try Data(#"{"version":3,"skills":{"a":{"source":"o/a"}}}"#.utf8).write(to: lockURL)
     await #expect(throws: GuardedRun.Refused.launcherNotTrusted(evil.path)) {
-        try await GuardedRun.run([], launcher: l, lock: LockFile(url: lockURL, skillsDir: dir), backup: Backup(root: dir.appendingPathComponent("bk")))
+        try await GuardedRun.run(try SkillsCommands.update(), launcher: l, lock: LockFile(url: lockURL, skillsDir: dir), backup: Backup(root: dir.appendingPathComponent("bk")))
     }
     #expect(throws: SkillsCommands.Invalid.self) { try SkillsCommands.add(source: "a/../../etc") }
     #expect(throws: SkillsCommands.Invalid.self) { try SkillsCommands.remove(names: []) }                      // erro tipado, nao crash
@@ -669,18 +678,18 @@ private func fakeExe(_ dir: URL, _ name: String, _ body: String) throws -> URL {
     // na janela entre planejar e aplicar, o usuario troca o LINK por uma PASTA REAL com dados
     try fm.removeItem(at: path); try fm.createDirectory(at: path, withIntermediateDirectories: true)
     try Data("meus dados".utf8).write(to: path.appendingPathComponent("importante.txt"))
-    let r = LinkOps.apply(plan, allowed: [Root(tool: "t", url: tool)])
+    let r = LinkOps.apply(plan, allowed: [Root(tool: "t", url: tool)], depot: depot)
     #expect(r.applied.isEmpty && r.refused.count == 2)
     #expect(fm.fileExists(atPath: path.appendingPathComponent("importante.txt").path))                          // nada foi apagado
     // replace valido e atomico: nao deixa temporarios nem janela sem link
     try fm.removeItem(at: path); try fm.createSymbolicLink(at: path, withDestinationURL: URL(fileURLWithPath: "/tmp/antigo"))
     let old = try fm.destinationOfSymbolicLink(atPath: path.path)
-    let ok = LinkOps.apply(LinkPlan(steps: [LinkStep(kind: .replace, path: path.path, target: "../../agents/skills/a", expectedOld: old)]), allowed: [Root(tool: "t", url: tool)])
+    let ok = LinkOps.apply(LinkPlan(steps: [LinkStep(kind: .replace, path: path.path, target: "../../agents/skills/a", expectedOld: old)]), allowed: [Root(tool: "t", url: tool)], depot: depot)
     #expect(ok.applied.count == 1 && fm.fileExists(atPath: path.appendingPathComponent("SKILL.md").path))
     #expect(try fm.contentsOfDirectory(atPath: tool.path).filter { $0.contains(".sm-") }.isEmpty)
     #expect(LinkOps.planExpose(skillDir: "../fora", depot: depot, roots: [Root(tool: "t", url: tool)]).steps.isEmpty)   // nome nao escapa da raiz
     // restore: origem dentro do deposito ou alias dele e recusada; nome com ponto inicial tambem
-    let inside = RestoreCandidate(name: "b", source: depot.appendingPathComponent("a").path, tool: "x", verified: true, expectedHash: nil, localHash: nil)
+    let inside = RestoreCandidate(name: "b", source: depot.appendingPathComponent("a").path, tool: "x", verified: true, expectedHash: "0000", localHash: "0000")
     #expect(throws: Restore.Refused.sourceInsideDepot(inside.source)) { try Restore.apply(inside, depot: depot) }
     #expect(throws: Restore.Refused.badName(".restore-x")) { try Restore.apply(RestoreCandidate(name: ".restore-x", source: tool.path, tool: "x", verified: true, expectedHash: nil, localHash: nil), depot: depot) }
 }
@@ -727,6 +736,69 @@ private func fakeExe(_ dir: URL, _ name: String, _ body: String) throws -> URL {
     try await db.ingest(ex.infos, origins: [:], exposures: ex.exposures)
     try await db.setCompat("k", tools: ["foo-system"])
     #expect(try await db.incompatibleExposures().isEmpty)
+}
+
+@Test func applyConfinesLinkTargetsToTheDepotAndRestoreRefusesSymlinksAndStagesOutsideDepot() throws {
+    let dir = tmp(), fm = FileManager.default, depot = dir.appendingPathComponent("agents/skills"), tool = dir.appendingPathComponent("t/skills")
+    try skillDir(depot, "a"); try fm.createDirectory(at: tool, withIntermediateDirectories: true); try skillDir(dir.appendingPathComponent("fora"), "x")
+    let allowed = [Root(tool: "t", url: tool)]
+    // plano vindo de fora com destino que NAO e pasta direta do deposito: recusado na aplicacao
+    for target in ["../../fora/x", "/etc", "../../agents/skills/a/../../..", "../../agents/skills/inexistente"] {
+        let r = LinkOps.apply(LinkPlan(steps: [LinkStep(kind: .create, path: tool.appendingPathComponent("l").path, target: target, expectedOld: nil)]), allowed: allowed, depot: depot)
+        #expect(r.applied.isEmpty && r.refused.map(\.why) == [.targetMissing])
+    }
+    #expect(LinkOps.apply(LinkPlan(steps: [LinkStep(kind: .create, path: tool.appendingPathComponent("l").path, target: "../../agents/skills/a", expectedOld: nil)]), allowed: allowed, depot: depot).applied.count == 1)
+    // restore: symlink interno recusado; nome fora do alfabeto do CLI recusado; staging nao fica no deposito
+    let src = dir.appendingPathComponent("o/s"); try skillDir(dir.appendingPathComponent("o"), "s")
+    try fm.createSymbolicLink(at: src.appendingPathComponent("evil"), withDestinationURL: URL(fileURLWithPath: "/etc/hosts"))
+    let withLink = RestoreCandidate(name: "s", source: src.path, tool: "o", verified: false, expectedHash: nil, localHash: nil)
+    do { _ = try Restore.apply(withLink, depot: depot, allowUnverified: true); Issue.record("deveria recusar symlink interno") }
+    catch Restore.Refused.containsSymlink(let p) { #expect(p.hasSuffix("/s/evil")) }       // (caminho vem resolvido: /private/var)
+    try fm.removeItem(at: src.appendingPathComponent("evil"))
+    #expect(throws: Restore.Refused.badName("com espaco")) { try Restore.apply(RestoreCandidate(name: "com espaco", source: src.path, tool: "o", verified: false, expectedHash: nil, localHash: nil), depot: depot, allowUnverified: true) }
+    // "verificada" sem hash esperado nao prova nada
+    #expect(throws: Restore.Refused.unverifiedNeedsConfirmation) { try Restore.apply(RestoreCandidate(name: "s", source: src.path, tool: "o", verified: true, expectedHash: nil, localHash: nil), depot: depot) }
+    let dest = try Restore.apply(withLink, depot: depot, allowUnverified: true)
+    #expect(fm.fileExists(atPath: dest.appendingPathComponent("SKILL.md").path))
+    #expect(try fm.contentsOfDirectory(atPath: depot.path).allSatisfy { !$0.hasPrefix(".") })                // nada de staging dentro do deposito
+}
+
+@Test func repairRefusesLocksTheAppDoesNotUnderstandAndDepotShrinkNeedsItsOwnApproval() async throws {
+    let dir = tmp(), depot = dir.appendingPathComponent("skills"), lock = dir.appendingPathComponent("l.json")
+    try FileManager.default.createDirectory(at: depot, withIntermediateDirectories: true)
+    try Data(#"{"version":4,"skills":{"gone":{"source":"o/g"}}}"#.utf8).write(to: lock)
+    #expect(throws: LockFile.LockError.notOk) { try LockFile(url: lock, skillsDir: depot).repairOrphans(approved: ["gone"], backup: Backup(root: dir.appendingPathComponent("bk"))) }
+    // aprovar "total 52 -> 44" nao libera "deposito 12 -> 4"
+    let big = dir.appendingPathComponent("big"), plug = dir.appendingPathComponent("plug")
+    for i in 0..<12 { try skillDir(big, "s\(i)") }
+    for i in 0..<40 { try skillDir(plug, "p\(i)") }
+    let all = SkillScanner.scan([Root(tool: "agents", url: big), Root(tool: "x", url: plug, kind: .plugin)])
+    let db = try Database(path: ":memory:")
+    try await db.ingest(all, origins: [:])
+    let smaller = Array(all.filter { $0.tool == "agents" }.prefix(4)) + all.filter { $0.tool != "agents" }
+    await #expect(throws: ScanRefused.shrink(from: 12, to: 4)) { try await db.ingest(smaller, origins: [:], shrinkApprovedTo: smaller.count) }
+    // compat valida contra o catalogo quando a UI pede
+    await #expect(throws: CompatError.unknownTool("claude", suggestion: "claude-code")) { try await db.setCompat("x", tools: ["claude"], validateAgainstCatalog: true) }
+    try await db.setCompat("x", tools: ["claude-code"], validateAgainstCatalog: true)
+}
+
+@Test func projectRootsKeepEveryToolAndYamlQuotesHaveNoFalsePositive() async throws {
+    let proj = tmp(); try FileManager.default.createDirectory(at: proj.appendingPathComponent(".agents/skills"), withIntermediateDirectories: true)
+    let n = Harnesses.projectRoots(proj).filter { $0.url.path.hasSuffix("/.agents/skills") }.count
+    #expect(n >= 5)                                                                                // varias ferramentas universais, uma exposicao cada
+    #expect(Frontmatter.parse("---\nname: a\ndescription: \"abre e nao fecha\n---\n").problems.contains { $0.contains("aspas") })
+    #expect(Frontmatter.parse("---\nname: a\ndescription: \"'aspas internas' ok\"\n---\n").problems.isEmpty)       // sem falso positivo
+    #expect(Frontmatter.parse("---\nname: a\ndescription: \"linha um\n  linha dois\"\n---\n").problems.isEmpty)     // fecha na continuacao
+    // runSkills do Database registra no historico duravel (ok, suspeita/restauracao, recusa)
+    let dir = tmp(), lockURL = dir.appendingPathComponent("l.json"), bk = Backup(root: dir.appendingPathComponent("bk")), db = try Database(path: ":memory:")
+    try Data(#"{"version":3,"skills":{"a":{"source":"o/a"},"b":{"source":"o/b"},"c":{"source":"o/c"},"d":{"source":"o/d"}}}"#.utf8).write(to: lockURL)
+    let lf = LockFile(url: lockURL, skillsDir: dir)
+    let wipe = try fakeExe(dir.appendingPathComponent("bin"), "wipe", "echo '{\"version\":3,\"skills\":{}}' > '\(lockURL.path)'")
+    let l = SkillsLauncher(kind: .installed, argv: [wipe.path], origin: "t", version: "1.0.0")
+    let rep = try await db.runSkills(try SkillsCommands.update(), launcher: l, lock: lf, backup: bk)
+    #expect(rep.restored && lf.inspect().integrity == .ok(count: 4))
+    let h = try await db.recoveries().filter { $0["kind"]?.string == "skills-cli" }
+    #expect(h.first?["result"]?.string == "restored" && h.first?["backup"] != .null)
 }
 
 @Test func missingRequiredDepotAbortsScanInsteadOfPartialInventory() throws {

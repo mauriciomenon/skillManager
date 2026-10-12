@@ -61,11 +61,11 @@ public struct Backup: Sendable {
     /// Edita `file` com seguranca: backup ISO antes; recusa gravar se o arquivo mudou durante a edicao
     /// (outro processo, ex.: `npx skills`); escrita atomica depois.
     /// ponytail: ainda ha janela minima entre a checagem e o rename; fechar com flock se virar problema real.
-    public func safeEdit(_ file: URL, reason: String = "edit", _ transform: (Data) throws -> Data) throws {
+    public func safeEdit(_ file: URL, reason: String = "edit", validate: ((Data) -> Bool)? = nil, _ transform: (Data) throws -> Data) throws {
         // Escreve no ALVO resolvido: gravar atomico sobre um symlink (dotfiles/stow) o substituiria por arquivo regular.
         let target = file.resolvingSymlinksInPath()
         let old = try Data(contentsOf: target)
-        try snapshot([file], reason: reason)
+        try snapshot([file], reason: reason, validate: validate)   // backup so de conteudo valido (lock rasgado nunca vira "ultimo backup bom")
         let new = try transform(old)
         guard try Data(contentsOf: target) == old else { throw BackupError.changedDuringEdit(file.path) }
         let mode = (try? FileManager.default.attributesOfItem(atPath: target.path)[.posixPermissions]) as? NSNumber

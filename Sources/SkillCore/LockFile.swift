@@ -40,6 +40,7 @@ public struct LockFile: Sendable {
         case malformedEntry(String)  // chave/entrada invalida: nunca devolver "vazio" no lugar
         case tooLarge
         case notRegularFile          // ex.: symlink para /dev/urandom
+        case notOk                   // operacao de escrita recusada: o lock nao esta .ok
     }
 
     /// Resultado de UMA leitura do arquivo: integridade + (se `.ok`) tudo derivado dos MESMOS bytes.
@@ -184,6 +185,8 @@ public struct LockFile: Sendable {
     /// `allowMassLoss` e para o caso em que o usuario confirmou conscientemente (UI com aviso explicito).
     @discardableResult
     public func repairOrphans(approved: Set<String>, backup: Backup, allowMassLoss: Bool = false) throws -> [String] {
+        // So edita um lock que o guard considera .ok (nunca um v4 que o app nao entende, nem um lock rasgado).
+        guard case .ok = inspect().integrity else { throw LockError.notOk }
         let total = try entries().count
         let candidates = try drift().orphanEntries.filter(approved.contains)
         guard !candidates.isEmpty else { return [] }
@@ -191,11 +194,12 @@ public struct LockFile: Sendable {
             throw LockError.massLoss(orphans: candidates.count, of: total)
         }
         var removed: [String] = []
-        try backup.safeEdit(url, reason: "lock-repair") { data in
+        try backup.safeEdit(url, reason: "lock-repair", validate: Self.isValidLock) { data in
             // Lock mudou no meio (escrita nao atomica do npx skills)? NUNCA grava um lock "vazio" por cima.
             guard var root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   var skills = root["skills"] as? [String: Any] else { throw LockError.malformedEntry("skills") }
-            removed = candidates.filter { !FileManager.default.fileExists(atPath: skillsDir.appendingPathComponent($0).path) }
+            // revalida a ausencia como `drift()`: so um DIRETORIO conta como "a skill voltou" (um arquivo solto com o nome nao trava a poda)
+            removed = candidates.filter { !LinkOps.isDirectory(skillsDir.appendingPathComponent($0)) }
             removed.forEach { skills.removeValue(forKey: $0) }
             root["skills"] = skills
             let out = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])

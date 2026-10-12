@@ -84,12 +84,11 @@ public enum Harnesses {
     /// Roots de PROJETO (`<projeto>/<projectDir>`) que existem para um projeto aprovado explicitamente. Nunca varre o HOME.
     public static func projectRoots(_ project: URL) -> [Root] {
         let fm = FileManager.default
-        var seen = Set<String>(), roots: [Root] = []
-        for s in all + supplement {
+        // Sem dedupe (como em `roots`): as ferramentas "universais" compartilham `.agents/skills` e CADA relacao ferramenta x caminho
+        // precisa virar exposicao, senao `incompatibleExposures` subestima justamente o caso que importa.
+        return (all + supplement).compactMap { s in
             let dir = project.appendingPathComponent(s.projectDir)
-            guard fm.fileExists(atPath: dir.path), seen.insert(dir.resolvingSymlinksInPath().path).inserted else { continue }
-            roots.append(Root(tool: s.id, url: dir, scope: "project", projectRoot: project.path))
+            return fm.fileExists(atPath: dir.path) ? Root(tool: s.id, url: dir, scope: "project", projectRoot: project.path) : nil
         }
-        return roots
     }
 }

@@ -15,27 +15,30 @@ public struct RestoreCandidate: Equatable, Sendable {
 public enum Restore {
     public enum Refused: Error, Equatable {
         case unverifiedNeedsConfirmation, exists(String), hashMismatchAfterCopy(expected: String, got: String?), sourceMissing(String), badName(String),
-             sourceInsideDepot(String), tooLarge(String)
+             sourceInsideDepot(String), tooLarge(String), containsSymlink(String)
     }
 
-    /// Valida o nome como UMA pasta (sem separador, sem `..`): ele vira caminho dentro do deposito.
+    /// Valida o nome como UMA pasta do deposito: o mesmo alfabeto que `SkillsCommands` aceita (assim o que o app restaura tambem pode ser
+    /// removido/atualizado depois pelo CLI), sem separador, sem `..`, sem ponto inicial (`.restore-*`/`.sm-*` sao staging).
     static func safeName(_ n: String) -> Bool {
-        // sem ponto inicial: `.restore-*` e o prefixo de staging e `.`/`..` sao navegacao
-        !n.isEmpty && !n.hasPrefix(".") && !n.contains("/") && !n.contains("\0") && n.count <= 128
+        n.range(of: #"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"#, options: .regularExpression) != nil && !n.contains("..")
     }
 
     /// Teto de bytes de uma restauracao NAO verificada (a verificada tem o orcamento do `GitTree`): `allowUnverified` nao pode
     /// copiar um disco inteiro para dentro do deposito.
     static let maxUnverifiedBytes = 256 << 20
 
-    static func treeSize(_ root: URL, limit: Int) -> Int? {
+    /// Percorre a origem SEM seguir links: nil = estourou o limite; qualquer symlink interno e reportado (o instalador desreferencia,
+    /// o app nao planta link que pode sair das raizes).
+    static func inspectSource(_ root: URL, limit: Int) -> (size: Int?, symlink: String?) {
         var total = 0
-        guard let en = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey]) else { return nil }
+        guard let en = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]) else { return (nil, nil) }
         for case let u as URL in en {
-            let v = try? u.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
-            if v?.isRegularFile == true { total += v?.fileSize ?? 0; if total > limit { return nil } }
+            let v = try? u.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
+            if v?.isSymbolicLink == true { return (total, u.path) }
+            if v?.isRegularFile == true { total += v?.fileSize ?? 0; if total > limit { return (nil, nil) } }
         }
-        return total
+        return (total, nil)
     }
 
     /// Copia `candidate` para `depot/name` via staging na MESMA pasta (rename atomico, mesmo volume). Nunca sobrescreve: se o destino
@@ -45,18 +48,23 @@ public enum Restore {
     public static func apply(_ c: RestoreCandidate, depot: URL, allowUnverified: Bool = false) throws -> URL {
         let fm = FileManager.default
         guard safeName(c.name) else { throw Refused.badName(c.name) }
-        guard c.verified || allowUnverified else { throw Refused.unverifiedNeedsConfirmation }
+        // "verificada" sem hash esperado nao prova nada: tratada como nao verificada (exige confirmacao).
+        let verified = c.verified && c.expectedHash != nil
+        guard verified || allowUnverified else { throw Refused.unverifiedNeedsConfirmation }
         guard LinkOps.isDirectory(URL(fileURLWithPath: c.source)) else { throw Refused.sourceMissing(c.source) }
         // A origem nao pode ser o proprio deposito, estar dentro dele nem conter ele (alias do deposito != copia independente).
         let src = URL(fileURLWithPath: c.source).resolvingSymlinksInPath().path, dep = depot.resolvingSymlinksInPath().path
         guard src != dep, !src.hasPrefix(dep + "/"), !dep.hasPrefix(src + "/") else { throw Refused.sourceInsideDepot(c.source) }
-        if !c.verified, Restore.treeSize(URL(fileURLWithPath: src), limit: maxUnverifiedBytes) == nil { throw Refused.tooLarge(c.source) }
+        let probe = Restore.inspectSource(URL(fileURLWithPath: src), limit: maxUnverifiedBytes)
+        if let link = probe.symlink { throw Refused.containsSymlink(link) }
+        if !verified, probe.size == nil { throw Refused.tooLarge(c.source) }
         let dest = depot.appendingPathComponent(c.name)
         if (try? fm.attributesOfItem(atPath: dest.path)) != nil { throw Refused.exists(dest.path) }   // lstat: pega ate link quebrado
-        let staging = depot.appendingPathComponent(".restore-\(UUID().uuidString)")
+        // staging FORA do deposito (na pasta-pai, mesmo volume => rename atomico): uma sobra de crash nunca vira "skill" inventariada
+        let staging = depot.deletingLastPathComponent().appendingPathComponent(".sm-restore-\(UUID().uuidString)")
         do {
-            try fm.copyItem(at: URL(fileURLWithPath: c.source).resolvingSymlinksInPath(), to: staging)   // clone APFS quando possivel
-            if c.verified, let want = c.expectedHash {
+            try fm.copyItem(at: URL(fileURLWithPath: src), to: staging)   // clone APFS quando possivel
+            if verified, let want = c.expectedHash {
                 let got = try? GitTree.sha(of: staging)
                 guard got == want else { throw Refused.hashMismatchAfterCopy(expected: want, got: got ?? nil) }
             }
