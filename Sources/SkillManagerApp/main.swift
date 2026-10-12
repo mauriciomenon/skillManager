@@ -20,6 +20,13 @@ struct ContentView: View {
                     .pickerStyle(.menu).help("Ordenar por")
             }
             ToolbarItem {
+                Menu {
+                    Button("Instalar skill…") { model.installing = true }
+                    Button("Atualizar todas as skills do lock…") { model.updateSkills([]) }
+                } label: { Label("Skills CLI", systemImage: "square.and.arrow.down") }
+                    .help("Instalar e atualizar: o app delega ao CLI `skills`").disabled(model.running)
+            }
+            ToolbarItem {
                 Button { Task { await model.rescan() } } label: { Label("Reescanear", systemImage: "arrow.clockwise") }
                     .disabled(model.scanning).help("Reescanear o disco")
             }
@@ -36,6 +43,9 @@ struct ContentView: View {
         .sheet(item: $model.proposal) { ProposalSheet(model: model, proposal: $0) }
         .sheet(item: $model.editingRestriction) { RestrictionSheet(model: model, group: $0.items) }
         .sheet(item: $model.editingTheme) { ThemeSheet(model: model, group: $0.items) }
+        .sheet(item: $model.cliPlan) { CLIPlanSheet(model: model, plan: $0) }
+        .sheet(item: $model.cliReport) { CLIReportSheet(report: $0) }
+        .sheet(isPresented: $model.installing) { InstallSheet(model: model) }
         .confirmationDialog("Restaurar cópias verificadas?", isPresented: Binding(get: { model.confirmingRestore != nil }, set: { if !$0 { model.confirmingRestore = nil } }),
                             titleVisibility: .visible, presenting: model.confirmingRestore) { g in
             Button("Restaurar \(g.items.count)") { model.restoreVerified(g.items) }

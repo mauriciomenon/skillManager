@@ -212,6 +212,21 @@ struct DetailView: View {
                 Button(item.restrictedTo == nil ? "Restringir a ferramentas…" : "Editar restrição…") { model.editingRestriction = Model.ItemGroup(items: [item]) }
             }
 
+            if !item.broken {
+                group("Gerenciar (CLI skills)") {
+                    if item.origin != nil && !item.originInherited {
+                        note("Instalada pelo npx skills: o CLI atualiza e remove.")
+                        HStack {
+                            Button("Atualizar…") { model.updateSkills([item]) }
+                            Button("Remover do depósito…", role: .destructive) { model.removeSkills([item]) }
+                        }
+                    } else {
+                        note("Sem entrada no lock: o CLI não a atualiza. Remover apaga a pasta do depósito.")
+                        Button("Remover do depósito…", role: .destructive) { model.removeSkills([item]) }
+                    }
+                }
+            }
+
             if item.broken {
                 group("Link quebrado") {
                     note("O destino não existe mais. Restaure uma cópia verificada, reaponte ao depósito ou remova o link.")

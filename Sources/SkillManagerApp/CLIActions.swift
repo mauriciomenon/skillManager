@@ -1,0 +1,177 @@
+import SwiftUI
+import SkillCore
+
+/// Um comando do CLI `skills` pronto para o usuario aprovar: o comando EXATO, quem o executa e o que ele pode fazer.
+struct CLIPlan: Identifiable {
+    let id = UUID()
+    let title: String
+    let consequence: String
+    let command: SkillsCommands.Command
+    let launcher: SkillsLauncher?
+    let skew: [String: [String]]
+    var commandLine: String { ((launcher?.argv ?? ["skills"]) + command.argv).joined(separator: " ") }
+}
+
+struct CLIReport: Identifiable {
+    let id = UUID()
+    let title: String
+    let report: GuardedRun.Report?
+    let error: String?
+}
+
+extension Model {
+    /// Descobre os lancadores FORA da main (cada `--version` roda o binario, com timeout).
+    func discoverLaunchers() async {
+        launchers = await Task.detached(priority: .utility) { SkillsCLI.discover() }.value
+    }
+
+    /// Binario instalado, confiavel e com versao conhecida; sem ele, o runner (npx/bunx/pnpm dlx) so com confirmacao explicita.
+    var installedLauncher: SkillsLauncher? { SkillsCLI.choose(launchers) }
+    var runnerLauncher: SkillsLauncher? { launchers.first { $0.downloadsCode && $0.trusted } }
+
+    func proposeCLI(_ title: String, consequence: String, _ build: () throws -> SkillsCommands.Command) {
+        do {
+            let cmd = try build()
+            cliPlan = CLIPlan(title: title, consequence: consequence, command: cmd, launcher: installedLauncher ?? runnerLauncher, skew: SkillsCLI.versionSkew(launchers))
+        } catch { status = "comando recusado: \(error)" }
+    }
+
+    func updateSkills(_ items: [CatalogItem]) {
+        let names = items.filter { $0.origin != nil && !$0.broken }.map(\.dir)
+        proposeCLI(names.isEmpty ? "Atualizar todas as skills do lock" : "Atualizar \(names.count) skill(s)",
+                   consequence: "Baixa a versão mais nova do repositório de origem e troca a pasta no depósito. Só skills com entrada no lock podem ser atualizadas.") { try SkillsCommands.update(names: names) }
+    }
+
+    func removeSkills(_ items: [CatalogItem]) {
+        let names = items.filter { !$0.broken }.map(\.dir)
+        proposeCLI("Remover \(names.count) skill(s) do depósito", consequence: "O CLI apaga a pasta do depósito e a entrada do lock. Os links nas ferramentas ficam quebrados (o app propõe removê-los depois).") { try SkillsCommands.remove(names: names) }
+    }
+
+    func installSkill(source: String) {
+        installing = false
+        proposeCLI("Instalar \(source)", consequence: "Baixa o repositório e instala no depósito global, com links para as ferramentas. Código de terceiros: confira a origem.") { try SkillsCommands.add(source: source) }
+    }
+
+    /// Executa pelo `GuardedRun`: confere o lock antes, guarda backup validado, roda, confere depois e restaura sozinho se o lock for destruido.
+    func runCLI(_ plan: CLIPlan, allowDownloading: Bool) {
+        guard let l = plan.launcher, let db = databaseForCLI else { status = "nenhum lançador do `skills` encontrado"; cliPlan = nil; return }
+        cliPlan = nil; running = true; status = "executando skills…"
+        Task {
+            defer { running = false }
+            do {
+                let backup = Backup(root: StateBackup.appSupport.appendingPathComponent("backups"))
+                let r = try await db.runSkills(plan.command, launcher: l, allowDownloading: allowDownloading, lock: .standard(), backup: backup)
+                cliReport = CLIReport(title: plan.title, report: r, error: nil)
+                status = r.restored ? "lock destruído e restaurado automaticamente" : r.suspect ? "lock suspeito depois do comando" : r.output.exit == 0 ? "comando concluído" : "comando saiu com \(r.output.exit)"
+                await rescan(); await refreshActions()
+            } catch {
+                cliReport = CLIReport(title: plan.title, report: nil, error: Self.explain(error))
+                status = "comando não executado"
+            }
+        }
+    }
+
+    static func explain(_ e: Error) -> String {
+        guard let r = e as? GuardedRun.Refused else { return "\(e)" }
+        switch r {
+        case .lockNotOk(let i): return "O lock do npx skills não está íntegro (\(i)). Por segurança o app não executa nada: rodar o CLI agora poderia piorar. Restaure o lock primeiro."
+        case .launcherNeedsConfirmation(let c): return "Este lançador baixa código da rede e exige confirmação explícita: \(c)"
+        case .launcherNotTrusted(let p): return "O executável não é confiável (dono estranho ou gravável por outros): \(p)"
+        case .lockChangedDuringPrecheck: return "O lock mudou durante a checagem (outro processo escrevendo). Tente de novo."
+        }
+    }
+}
+
+// MARK: Aprovacao do comando
+struct CLIPlanSheet: View {
+    let model: Model
+    let plan: CLIPlan
+    @State private var allowDownload = false
+    @Environment(\.skin) private var skin
+    @Environment(\.dismiss) private var dismiss
+
+    private var needsDownloadConfirm: Bool { plan.launcher?.downloadsCode == true }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(plan.title).font(.title3.weight(.semibold))
+            Text(plan.consequence).font(.callout).foregroundStyle(skin.muted)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("COMANDO").font(.caption.weight(.semibold)).foregroundStyle(skin.muted).tracking(0.6)
+                Text(plan.commandLine).font(.callout.monospaced()).textSelection(.enabled).padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(skin.panel, in: RoundedRectangle(cornerRadius: 8))
+                if let l = plan.launcher {
+                    Text("Executado por: \(l.origin)\(l.version.map { " v\($0)" } ?? "")").font(.caption).foregroundStyle(skin.muted)
+                } else {
+                    Text("Nenhum lançador do `skills` encontrado nesta máquina.").font(.caption).foregroundStyle(skin.bad)
+                }
+            }
+            if !plan.skew.isEmpty {
+                Text("Atenção: há versões diferentes do CLI instaladas (\(plan.skew.map { "\($0.key): \($0.value.joined(separator: ", "))" }.joined(separator: " · "))). Quem escreve o lock importa.")
+                    .font(.caption).foregroundStyle(skin.warn)
+            }
+            if needsDownloadConfirm {
+                Toggle(isOn: $allowDownload) { Text("Permitir baixar e executar código da rede (\(plan.launcher?.origin ?? "runner")). \(plan.launcher?.note ?? "")").font(.callout) }
+            }
+            Text("O app confere o lock antes e depois, guarda um backup validado e restaura sozinho se o lock for destruído.").font(.caption).foregroundStyle(skin.muted)
+            HStack {
+                Spacer()
+                Button("Cancelar", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Executar") { model.runCLI(plan, allowDownloading: allowDownload); dismiss() }
+                    .keyboardShortcut(.defaultAction).disabled(plan.launcher == nil || (needsDownloadConfirm && !allowDownload))
+            }
+        }
+        .padding(20).frame(width: 560).modifier(Themed(skin: skin))
+    }
+}
+
+// MARK: Relatorio
+struct CLIReportSheet: View {
+    let report: CLIReport
+    @Environment(\.skin) private var skin
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(report.title).font(.title3.weight(.semibold))
+            if let e = report.error {
+                Label(e, systemImage: "xmark.octagon.fill").foregroundStyle(skin.bad).fixedSize(horizontal: false, vertical: true)
+            } else if let r = report.report {
+                let ok = r.output.exit == 0 && !r.suspect
+                Label(r.restored ? "O lock foi destruído e o app o restaurou do backup" : r.suspect ? "O lock ficou suspeito: revise antes de rodar de novo" : r.output.exit == 0 ? "Concluído" : "O comando saiu com código \(r.output.exit)\(r.output.timedOut ? " (tempo esgotado)" : "")",
+                      systemImage: ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(ok ? skin.ok : skin.warn)
+                Text("Lock: \(r.before) entradas antes · depois: \(String(describing: r.after.integrity))").font(.caption).foregroundStyle(skin.muted)
+                if let b = r.backup { Text("Backup de antes: \(b.path)").font(.caption.monospaced()).foregroundStyle(skin.muted).textSelection(.enabled) }
+                ScrollView {
+                    Text(([r.output.stdout, r.output.stderr].filter { !$0.isEmpty }.joined(separator: "\n")).isEmpty ? "(sem saída)" : [r.output.stdout, r.output.stderr].filter { !$0.isEmpty }.joined(separator: "\n"))
+                        .font(.caption.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(height: 200).padding(8).background(skin.panel, in: RoundedRectangle(cornerRadius: 8))
+                if r.output.truncated { Text("Saída truncada.").font(.caption).foregroundStyle(skin.warn) }
+            }
+            HStack { Spacer(); Button("Fechar") { dismiss() }.keyboardShortcut(.defaultAction) }
+        }
+        .padding(20).frame(width: 600).modifier(Themed(skin: skin))
+    }
+}
+
+struct InstallSheet: View {
+    let model: Model
+    @State private var source = ""
+    @Environment(\.skin) private var skin
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Instalar skill").font(.title3.weight(.semibold))
+            Text("Repositório no formato dono/repositório (ex.: obra/superpowers). O comando é mostrado antes de executar.").font(.caption).foregroundStyle(skin.muted)
+            TextField("dono/repositório", text: $source).textFieldStyle(.roundedBorder).onSubmit(go)
+            HStack {
+                Spacer()
+                Button("Cancelar", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Continuar", action: go).keyboardShortcut(.defaultAction).disabled(source.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .padding(20).frame(width: 440).modifier(Themed(skin: skin))
+    }
+    private func go() { model.installSkill(source: source.trimmingCharacters(in: .whitespaces)); dismiss() }
+}

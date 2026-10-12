@@ -170,6 +170,10 @@ struct BulkDetail: View {
                     action("Remover links quebrados (\(broken.count))", icon: "link.badge.plus", enabled: !broken.isEmpty, destructive: true) { model.propose(.removeDeadLinks, items: broken) }
                     action("Remover links fora da regra (\(misplaced.count))", icon: "exclamationmark.lock", enabled: !misplaced.isEmpty, destructive: true) { model.propose(.removeMisplaced, items: misplaced) }
                     Divider()
+                    let managed = sel.filter { $0.origin != nil && !$0.broken }
+                    action("Atualizar pelo CLI (\(managed.count))", icon: "arrow.triangle.2.circlepath", enabled: !managed.isEmpty) { model.updateSkills(managed) }
+                    action("Remover do depósito pelo CLI (\(sel.filter { !$0.broken }.count))", icon: "trash", enabled: sel.contains { !$0.broken }, destructive: true) { model.removeSkills(sel) }
+                    Divider()
                     action("Limpar seleção", icon: "xmark.circle", enabled: true) { model.clearSelection() }
                 }
                 Text("Toda ação que mexe em disco mostra o plano antes e pode ser desfeita. Só links são alterados.").font(.caption).foregroundStyle(skin.muted)

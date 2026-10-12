@@ -6,6 +6,12 @@ import SkillCore
     enum Sort: String, CaseIterable, Identifiable { case name = "Nome", health = "Saúde", origin = "Origem"; var id: String { rawValue } }
 
     enum SidebarItem: Hashable { case filter(CatalogFilter), recovery, folders }
+    // Instalar/atualizar/remover = o CLI `skills` (o app delega; nunca vira dono do conteudo). Lancadores descobertos fora da main.
+    var launchers: [SkillsLauncher] = []
+    var cliPlan: CLIPlan?
+    var cliReport: CLIReport?
+    var installing = false                           // folha "Instalar…"
+    var running = false
     var proposedFolders: [RootProposal] = []         // pastas fora do catalogo que o app ENCONTROU (nada e lido ate o usuario aprovar)
     var approvedFolders: [RootProposal] = []
 
@@ -31,6 +37,7 @@ import SkillCore
     var status = "pronto"
     var scanning = false
     private var db: Database?
+    var databaseForCLI: Database? { db }
     private var generation = 0   // descarta resultado de scan antigo quando dois rescans se sobrepoem
 
     var skin: Skin { Skin(palette: paletteName.map(Palette.named)) }
@@ -256,6 +263,7 @@ import SkillCore
             if let p = try await db.setting("palette"), !p.isEmpty { paletteName = p }
             items = try await db.catalog()  // ultimo estado conhecido aparece ANTES do scan e sobrevive a scan abortado
             await refreshActions()
+            Task { await discoverLaunchers() }     // roda `--version` dos binarios: fora do caminho do scan
             await rescan()
         } catch { status = "erro: \(error)" }
     }
