@@ -15,5 +15,5 @@ import Testing
     #expect(fm(#""aberta"#).problems.isEmpty == false)                      // aspas nao fechadas
     #expect(fm("sem aspas: erro").problems.isEmpty == false)                // ": " em escalar simples
     #expect(fm(#""abc" xyz"#).problems.isEmpty == false)                    // texto solto depois de fechar as aspas
-    #expect(fm(#""abc"# x"#).problems.isEmpty == false)                     // `#` colado nas aspas nao e comentario
+    #expect(fm(##""abc"# x"##).problems.isEmpty == false)                   // `#` colado nas aspas nao e comentario
 }
