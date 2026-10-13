@@ -10,6 +10,8 @@ Estado completo: `docs/STATUS.md` (feito / parcial / falta), `ROADMAP.md`, `docs
 
 **Fatos que custaram caro**: `skills remove -a <tool>` apaga a pasta global e o lock (nunca usar); universal = ferramenta que lê `~/.agents/skills` direto, sem atalho por skill; texto de UI sem jargão ("pasta global", "atalho", "desinstalar"; nada de "depósito"/"candidatas"); sem heredoc nem `sed` com `\`; em `#expect` não usar `await`/`try` dentro de `&&`; revisores externos (Codex/Cursor) criam `AGENTS.md` — conferir `git status`.
 
+**Aviso ao próximo modelo**: o modelo anterior abandonou o plano por volta das 20:57 (depois do ciclo E) e andou em círculos de revisão/hardening e "pronto" sem ver a janela ativa; leia "Retrospectiva honesta" em `docs/STATUS.md` e NÃO termine turnos com "qual vem agora?": execute a lista do usuário na ordem.
+
 Uncommitted: nada. Open questions: nenhuma bloqueante.
 
 **Autostart:** no
