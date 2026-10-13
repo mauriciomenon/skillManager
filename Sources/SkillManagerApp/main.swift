@@ -41,6 +41,7 @@ struct ContentView: View {
         .sheet(item: $model.editingTheme) { ThemeSheet(model: model, group: $0.items) }
         .sheet(item: $model.editingTools) { g in if let i = g.items.first { ToolLinksSheet(model: model, item: i) } }
         .sheet(isPresented: Binding(get: { model.reviewingConfig != nil }, set: { if !$0 { model.reviewingConfig = nil } })) { if let t = model.reviewingConfig { ConfigRefsSheet(model: model, tool: t) } }
+        .sheet(item: $model.multiRemoval) { MultiToolRemovalSheet(model: model, items: $0.items) }
         .sheet(item: $model.openDoc) { g in if let i = g.items.first { SkillDocSheet(model: model, item: i) } }
         .sheet(item: $model.rebuilding) { RebuildSheet(model: model, plan: $0.plan) }
         .sheet(item: $model.removingFromTool) { ToolRemovalSheet(model: model, plan: $0.plan, scoped: $0.scoped) }

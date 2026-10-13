@@ -107,6 +107,17 @@ struct SkillList: View {
     private var list: some View {
         VStack(spacing: 0) {
             if case .filter(.tool(let t)) = model.sidebar { ToolHeader(model: model, tool: t) }
+            else if !model.criteria.tools.isEmpty {
+                // Varias ferramentas marcadas no filtro: as acoes da pagina da ferramenta valem para todas elas.
+                HStack(spacing: 10) {
+                    Image(systemName: "terminal").foregroundStyle(skin.muted)
+                    Text("Ferramentas: \(model.criteria.tools.sorted().joined(separator: ", "))").font(.callout).lineLimit(1).truncationMode(.tail)
+                    Spacer()
+                    let target = model.selection.isEmpty ? model.visible : model.selectedItems
+                    Button("Tirar \(target.count) skill(s) destas ferramentas…") { model.multiRemoval = Model.ItemGroup(items: target) }
+                        .disabled(target.isEmpty)
+                }.padding(.horizontal, 14).padding(.vertical, 8).background(skin.panel).overlay(alignment: .bottom) { Divider() }
+            }
             SuggestionsBanner(model: model)
             FilterBar(model: model)
             ViewBar(model: model)
@@ -130,18 +141,24 @@ struct SkillList: View {
     }
 }
 
-/// Ate `max` ferramentas; o resto vira "+N". Na linha selecionada (fundo azul) o texto vira branco: o fundo da capsula
+/// Quantas ferramentas couberem; o resto vira "+N". Na linha selecionada (fundo azul) o texto vira branco: o fundo da capsula
 /// tem de ficar translucido, senao era capsula branca com texto branco (visto com a janela ativa).
 struct ToolChips: View {
     let tools: [String]
-    var max = 3
     @Environment(\.skin) private var skin
     @Environment(\.backgroundProminence) private var prominence
     var body: some View {
-        HStack(spacing: 4) {
-            ForEach(tools.prefix(max), id: \.self) { chip($0) }
-            if tools.count > max { chip("+\(tools.count - max)") }
+        // Mostra quantas couberem (antes so 1: "claude-code +14" parecia que a skill era so do Claude). Lista inteira no tooltip.
+        ViewThatFits(in: .horizontal) {
+            ForEach([8, 5, 3, 2, 1], id: \.self) { n in row(n) }
         }
+        .help(tools.joined(separator: ", "))
+    }
+    private func row(_ n: Int) -> some View {
+        HStack(spacing: 4) {
+            ForEach(tools.prefix(n), id: \.self) { chip($0) }
+            if tools.count > n { chip("+\(tools.count - n)") }
+        }.fixedSize()
     }
     private func chip(_ s: String) -> some View {
         let sel = prominence == .increased

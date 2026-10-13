@@ -318,6 +318,37 @@ import SkillCore
         }
     }
 
+    // MARK: Tirar a selecao de VARIAS ferramentas numa acao (uma leva: um desfazer volta tudo)
+    var multiRemoval: ItemGroup?
+    /// Plano por ferramenta, so das pastas selecionadas. Somente leitura.
+    func multiToolPlans(_ items: [CatalogItem], tools: [String]) async -> [ToolRemovalPlan] {
+        guard let db else { return [] }
+        let dirs = Set(items.map(\.dir))
+        var out: [ToolRemovalPlan] = []
+        for t in tools {
+            do { out.append(try await db.toolRemovalPlan(tool: t, dirs: dirs)) } catch { status = "\(t): não foi possível planejar: \(error)" }
+        }
+        return out
+    }
+    /// Aplica todos os planos na MESMA leva; no Claude, o que nao sai por atalho (le a pasta global direto) e desligado no settings.json.
+    func applyMultiToolRemoval(_ plans: [ToolRemovalPlan], include: Set<ToolRemovalPlan.Action>, claudeOffNames: Set<String>) {
+        guard let db else { return }
+        multiRemoval = nil
+        let batch = UUID().uuidString
+        Task {
+            var links = 0, trashed = 0, refused = 0
+            for p in plans {
+                do {
+                    let r = try await db.applyToolRemoval(p, include: include, batch: batch)
+                    links += r.linksRemoved; trashed += r.trashed; refused += r.refused.count
+                } catch { status = "\(p.tool): erro ao remover: \(error)"; refused += 1 }
+            }
+            status = "\(plans.count) ferramenta(s): \(links) atalho(s) removido(s), \(trashed) pasta(s) na Lixeira" + (refused == 0 ? "" : ", \(refused) recusado(s)")
+            await rescan(); await refreshActions()
+            if !claudeOffNames.isEmpty { setClaudeOff(items.filter { claudeOffNames.contains($0.name) }, off: true) }
+        }
+    }
+
     func applyToolRemoval(_ plan: ToolRemovalPlan, include: Set<ToolRemovalPlan.Action>) {
         guard let db else { return }
         removingFromTool = nil

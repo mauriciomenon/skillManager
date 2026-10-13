@@ -29,7 +29,7 @@ struct SkillTable: View {
                 Text(item.broken ? "—" : item.provenanceLabel).font(.callout).lineLimit(1).truncationMode(.tail).tinted(.fg).help(item.broken ? "" : item.provenanceLabel)
             }.width(min: 200, ideal: 270).customizationID("origin")
             TableColumn("Ferramentas", value: \.harnessCount) { item in
-                HStack(spacing: 6) { Text("\(item.harnessCount)").font(.callout.monospacedDigit()).tinted(.fg).frame(minWidth: 24, alignment: .trailing); ToolChips(tools: item.harnesses, max: 1) }
+                HStack(spacing: 6) { Text("\(item.harnessCount)").font(.callout.monospacedDigit()).tinted(.fg).frame(minWidth: 24, alignment: .trailing); ToolChips(tools: item.harnesses) }
             }.width(min: 130, ideal: 180).customizationID("tools")
             TableColumn("Tipo", value: \.kindLabel) { item in Text(item.kindLabel).font(.callout).tinted(.fg) }
                 .width(min: 70, ideal: 90).customizationID("kind").defaultVisibility(.hidden)

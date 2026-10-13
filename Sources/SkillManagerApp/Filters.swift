@@ -173,6 +173,13 @@ struct BulkDetail: View {
                 Text("\(broken.count) com link quebrado · \(sel.filter { $0.health != .ok }.count) com problema · \(sel.filter { $0.restrictedTo != nil }.count) restritas")
                     .font(.callout).foregroundStyle(skin.muted)
                 VStack(alignment: .leading, spacing: 8) {
+                    action("Tirar de ferramentas… (só delas)", icon: "minus.circle", enabled: !sel.isEmpty, destructive: true) { model.multiRemoval = Model.ItemGroup(items: sel) }
+                    let inClaude = sel.filter { $0.harnesses.contains("claude-code") }
+                    action("Desligar só no Claude (\(inClaude.count))", icon: "poweroff", enabled: !inClaude.isEmpty) { model.setClaudeOff(inClaude, off: true) }
+                    action("Religar no Claude (\(inClaude.filter { model.claudeOff.contains($0.name) }.count))", icon: "power",
+                           enabled: inClaude.contains { model.claudeOff.contains($0.name) }) { model.setClaudeOff(inClaude, off: false) }
+                    action(sel.allSatisfy(\.favorite) ? "Tirar das favoritas" : "Favoritar (\(sel.count))", icon: "star", enabled: true) { model.toggleFavorite(sel) }
+                    Divider()
                     action("Restringir a ferramentas…", icon: "lock", enabled: !sel.isEmpty) { model.editingRestriction = Model.ItemGroup(items: sel) }
                     action("Definir tema…", icon: "tag", enabled: !sel.isEmpty) { model.editingTheme = Model.ItemGroup(items: sel) }
                     Divider()

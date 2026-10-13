@@ -244,9 +244,15 @@ public extension Database {
                 issues.append((code, r["severity"]?.string ?? "warn", r["detail"]?.string ?? ""))
             }
         }
-        let dirs = [item.dir]
+        // So os caminhos DESTE item (mesma regra das acoes, `rawExposures`): pelo nome da pasta apenas, "access" do plugin discord
+        // mostrava tambem os caminhos do "access" do imessage e do telegram.
+        let keys = Set(item.keys)
         var seen = Set<String>(), exp: [Row] = []
-        for d in dirs { for e in try exposures(of: d) where seen.insert("\(e["path"]?.string ?? "")|\(e["tool"]?.string ?? "")").inserted { exp.append(e) } }
+        for e in try exposures(of: item.dir) where (e["kind"]?.string ?? "pure") == item.kind.rawValue {
+            let rp = e["real_path"]?.string
+            guard item.broken ? rp == nil : rp.map(keys.contains) == true else { continue }
+            if seen.insert("\(e["path"]?.string ?? "")|\(e["tool"]?.string ?? "")").inserted { exp.append(e) }
+        }
         return CatalogDetail(issues: issues, exposures: exp)
     }
 }

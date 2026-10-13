@@ -44,6 +44,9 @@ public extension Database {
             let parent = URL(fileURLWithPath: e.path).deletingLastPathComponent().resolvingSymlinksInPath().path
             func entry(_ a: ToolRemovalPlan.Action, _ d: String) -> ToolRemovalPlan.Entry { .init(dir: e.skillDir, path: e.path, action: a, detail: d) }
             if parent == depot { out.append(entry(.cannot, "esta ferramenta lê a pasta global direto: não existe atalho dela para remover")); continue }
+            // Skill de PLUGIN: a pasta pertence ao plugin. Mandar para a Lixeira quebra o plugin e a atualizacao a traz de volta.
+            // No Claude o jeito certo e desligar no settings.json (skillOverrides); a tela oferece isso para os `.cannot`.
+            if e.kind == .plugin { out.append(entry(.cannot, "skill de plugin: a pasta é do plugin (no Claude: desligar no settings.json)")); continue }
             switch e.mode {
             case "symlink":
                 if e.realPath == nil { out.append(entry(.removeBrokenLink, "aponta para uma pasta que não existe mais")) }
@@ -62,8 +65,8 @@ public extension Database {
     /// real (nunca symlink), dentro de uma raiz permitida; a COPIA tem de continuar identica a da pasta global (hash) -- se mudou, recusa.
     @discardableResult
     func applyToolRemoval(_ plan: ToolRemovalPlan, include: Set<ToolRemovalPlan.Action>, lock: LockFile = .standard(),
-                          home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> ToolRemovalResult {
-        let batch = UUID().uuidString
+                          home: URL = FileManager.default.homeDirectoryForCurrentUser, batch: String = UUID().uuidString) throws -> ToolRemovalResult {
+        // `batch` compartilhado = tirar de VARIAS ferramentas numa acao so, desfeita de uma vez.
         let allowed = try allowedRoots(lock: lock, home: home)
         var res = ToolRemovalResult()
         // 1) links (reaproveita o plano revalidado do LinkOps)
