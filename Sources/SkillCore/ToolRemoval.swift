@@ -1,0 +1,120 @@
+import Foundation
+
+/// Tirar skills de UMA ferramenta, do jeito certo para cada tipo de instalacao (descoberto no sandbox: `skills remove -a` apaga a pasta
+/// global e o lock, entao NAO serve para isso):
+///  - symlink para a pasta global  -> remove so o LINK (a skill continua instalada para as outras ferramentas);
+///  - copia identica               -> Lixeira (recuperavel);
+///  - pasta propria da ferramenta  -> Lixeira, so se o usuario marcar (e conteudo dela);
+///  - link quebrado                -> remove o link;
+///  - ferramenta que le a pasta global direto (universal) -> NAO ha o que desmarcar por skill.
+public struct ToolRemovalPlan: Sendable {
+    public enum Action: String, Sendable, CaseIterable { case removeLink, removeBrokenLink, trashCopy, trashOwnFolder, cannot
+        public var label: String {
+            switch self {
+            case .removeLink: "Remover o atalho (a skill continua instalada para as outras ferramentas)"
+            case .removeBrokenLink: "Remover atalho quebrado"
+            case .trashCopy: "Mover a cópia para a Lixeira (é idêntica à da pasta global)"
+            case .trashOwnFolder: "Mover a pasta própria da ferramenta para a Lixeira"
+            case .cannot: "Não dá para tirar só desta ferramenta"
+            }
+        }
+        /// Pode ser aplicada pelo app (o resto so e informado).
+        public var applicable: Bool { self != .cannot }
+    }
+    public struct Entry: Identifiable, Sendable, Equatable {
+        public var id: String { path }
+        public let dir: String
+        public let path: String
+        public let action: Action
+        public let detail: String
+    }
+    public let tool: String
+    public var entries: [Entry]
+    public func entries(_ a: Action) -> [Entry] { entries.filter { $0.action == a } }
+}
+
+public extension Database {
+    /// Plano (somente leitura) para `tool`, opcionalmente limitado a `dirs` (so as skills selecionadas). Escopo GLOBAL: projeto e outro assunto.
+    func toolRemovalPlan(tool: String, dirs: Set<String>? = nil, lock: LockFile = .standard()) throws -> ToolRemovalPlan {
+        let depot = lock.skillsDir.resolvingSymlinksInPath().path
+        var out: [ToolRemovalPlan.Entry] = []
+        let rows = try query("SELECT * FROM exposure WHERE tool = ? AND scope = 'global' ORDER BY skill_dir, path", [.text(tool)])
+        for e in rows.compactMap(Self.exposure) {
+            if let dirs, !dirs.contains(e.skillDir) { continue }
+            let parent = URL(fileURLWithPath: e.path).deletingLastPathComponent().resolvingSymlinksInPath().path
+            func entry(_ a: ToolRemovalPlan.Action, _ d: String) -> ToolRemovalPlan.Entry { .init(dir: e.skillDir, path: e.path, action: a, detail: d) }
+            if parent == depot { out.append(entry(.cannot, "esta ferramenta lê a pasta global direto: não existe atalho dela para remover")); continue }
+            switch e.mode {
+            case "symlink":
+                if e.realPath == nil { out.append(entry(.removeBrokenLink, "aponta para uma pasta que não existe mais")) }
+                else if (e.realPath ?? "").hasPrefix(depot + "/") { out.append(entry(.removeLink, "atalho para a pasta global")) }
+                else { out.append(entry(.removeLink, "atalho para \(e.realPath ?? "?")")) }
+            case "copy": out.append(entry(.trashCopy, "cópia idêntica à da pasta global"))
+            default: out.append(entry(.trashOwnFolder, "conteúdo próprio desta ferramenta (nao existe em outro lugar)"))
+            }
+        }
+        return ToolRemovalPlan(tool: tool, entries: out)
+    }
+
+    struct ToolRemovalResult: Sendable, Equatable { public var linksRemoved = 0, trashed = 0, refused: [String] = [] }
+
+    /// Aplica SO as acoes que o usuario incluiu, revalidando no disco. Links: `LinkOps` (revalida, journal por lote). Lixeira: so pasta
+    /// real (nunca symlink), dentro de uma raiz permitida; a COPIA tem de continuar identica a da pasta global (hash) -- se mudou, recusa.
+    @discardableResult
+    func applyToolRemoval(_ plan: ToolRemovalPlan, include: Set<ToolRemovalPlan.Action>, lock: LockFile = .standard(),
+                          home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> ToolRemovalResult {
+        let batch = UUID().uuidString
+        let allowed = try allowedRoots(lock: lock, home: home)
+        var res = ToolRemovalResult()
+        // 1) links (reaproveita o plano revalidado do LinkOps)
+        let linkEntries = plan.entries.filter { include.contains($0.action) && ($0.action == .removeLink || $0.action == .removeBrokenLink) }
+        if !linkEntries.isEmpty {
+            let exposures = try query("SELECT * FROM exposure WHERE tool = ? AND scope = 'global'", [.text(plan.tool)]).compactMap(Self.exposure)
+                .filter { e in linkEntries.contains { $0.path == e.path } }
+            let lp = LinkOps.planRemove(Self.uniqueByPath(exposures), depot: lock.skillsDir, allowed: allowed)
+            let r = LinkOps.apply(lp, allowed: allowed, depot: lock.skillsDir)
+            try recordLinkResult(r.applied, batch: batch)
+            res.linksRemoved = r.applied.count
+            res.refused += (lp.refused + r.refused).map { "\($0.path): \($0.why.explanation)" }
+        }
+        // 2) Lixeira (recuperavel); registra origem e destino para desfazer
+        let fm = FileManager.default
+        for e in plan.entries where include.contains(e.action) && (e.action == .trashCopy || e.action == .trashOwnFolder) {
+            let u = URL(fileURLWithPath: e.path)
+            guard LinkOps.inside(e.path, allowed) else { res.refused.append("\(e.path): fora das pastas permitidas"); continue }
+            guard (try? fm.attributesOfItem(atPath: u.path))?[.type] as? FileAttributeType == .typeDirectory else { res.refused.append("\(e.path): não é uma pasta real (o app não move atalhos nem arquivos)"); continue }
+            if e.action == .trashCopy {
+                let global = lock.skillsDir.appendingPathComponent(e.dir)
+                guard let a = (try? GitTree.sha(of: u)) ?? nil, let b = (try? GitTree.sha(of: global)) ?? nil, a == b else { res.refused.append("\(e.path): deixou de ser idêntica à da pasta global"); continue }
+            }
+            var trashed: NSURL?
+            do { try fm.trashItem(at: u, resultingItemURL: &trashed) } catch { res.refused.append("\(e.path): \(error.localizedDescription)"); continue }
+            try recordRecovery(kind: "trash-\(e.action == .trashCopy ? "copy" : "own")", skill: e.dir, source: e.path, dest: (trashed as URL?)?.path, result: "applied", batch: batch)
+            res.trashed += 1
+        }
+        return res
+    }
+
+    /// Passos de Lixeira da ULTIMA leva (mesmo `batch` que os links): `source_path` = onde estava, `dest_path` = onde esta na Lixeira.
+    func lastTrashBatch() throws -> [(id: Int64, from: String, to: String)] {
+        let rows = try query("SELECT id, batch, kind, source_path, dest_path FROM recovery_history WHERE (kind LIKE 'link-%' OR kind LIKE 'trash-%') AND result='applied' ORDER BY id DESC")
+        guard let b = rows.first?["batch"]?.string else { return [] }
+        return rows.filter { $0["batch"]?.string == b && ($0["kind"]?.string ?? "").hasPrefix("trash-") }.compactMap { r in
+            guard let id = r["id"]?.int, let f = r["source_path"]?.string, let t = r["dest_path"]?.string else { return nil }
+            return (id, f, t)
+        }
+    }
+
+    /// Desfaz a ultima leva INTEIRA: links (como antes) e itens da Lixeira (volta so se o lugar de origem continua livre).
+    func undoLastBatch(lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> (links: Int, trash: Int, refused: Int) {
+        let trash = try lastTrashBatch()
+        let lr = try undoLastLinkBatch(lock: lock, home: home)
+        var back = 0, refused = lr.refused.count
+        let fm = FileManager.default
+        for t in trash.reversed() {
+            guard fm.fileExists(atPath: t.to), (try? fm.attributesOfItem(atPath: t.from)) == nil else { refused += 1; continue }
+            do { try fm.moveItem(atPath: t.to, toPath: t.from); try markLinkSteps([t.id], result: "undone"); back += 1 } catch { refused += 1 }
+        }
+        return (lr.applied.count, back, refused)
+    }
+}

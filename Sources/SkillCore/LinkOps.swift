@@ -35,6 +35,22 @@ public struct LinkRefusal: Equatable, Sendable {
     public let why: Why
 }
 
+public extension LinkRefusal.Why {
+    /// Motivo em linguagem de gente (o enum cru nao diz ao usuario o que fazer).
+    var explanation: String {
+        switch self {
+        case .notASymlink: "é uma pasta de verdade, não um atalho: o app não mexe sem você pedir"
+        case .outsideAllowedRoots: "fora das pastas conhecidas ou aprovadas"
+        case .targetMissing: "a skill não existe mais na pasta global (~/.agents/skills)"
+        case .rootIsAlias: "a pasta da ferramenta é, ela toda, um atalho para a pasta global"
+        case .readsDepotDirectly: "a ferramenta lê a pasta global direto: não existe atalho dela para remover"
+        case .exists: "já existe algo nesse caminho"
+        case .changedSincePlan: "o disco mudou desde o plano; reabra a ação"
+        case .sharedWithAllowedTool: "uma ferramenta permitida usa este mesmo atalho: removê-lo tiraria a skill dela também"
+        }
+    }
+}
+
 public struct LinkPlan: Equatable, Sendable {
     public var steps: [LinkStep] = []
     public var refused: [LinkRefusal] = []

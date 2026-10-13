@@ -88,6 +88,9 @@ Verificado no código e corrigido, com teste por item: ações de links agora fi
 Não aplicado/aceito: lock `.shrunk` continua reconstruível (é o caso de uso: acrescenta a um lock válido, com backup); aspas em várias linhas (YAML permite); `mode` no manifesto não é conferido (baixa); `setRestriction`/`setTheme` podem publicar lista de um rescan em voo (janela estreita, baixa); `loadDetail` com `try?` (baixa); `probeVersion` não cancela o Task no timeout (o runner mata o filho).
 Limite conhecido: revogar uma pasta apaga a linha; importar um estado ANTIGO reativa aprovação revogada depois dele (só passa se o caminho for uma pasta real válida).
 
+## `skills remove -a <ferramenta>` NÃO é "tirar só desta ferramenta" (sandbox, HOME descartável, skills 1.7.2, 2026-10-12)
+`skills add ./src -g -a claude-code -a cursor` → "universal: Cursor" (lê `~/.agents/skills` direto, sem link) e "symlinked: Claude Code" (link em `~/.claude/skills`). Depois: `remove demo -g -a cursor` → "Successfully removed" mas NADA muda (universal não tem link); `remove demo -g -a claude-code` → apagou o link **e a pasta global e a entrada do lock**, mesmo com o Cursor ainda dependendo dela. Conclusão: nunca usar `-a` para "desmarcar uma ferramenta". Para isso o app remove só o SYMLINK da ferramenta (`LinkOps`, com plano/desfazer); o lock não guarda lista de agentes (entrada tem `source`, `sourceType`, `sourceUrl`, `skillFolderHash`...), então remover o link não dessincroniza nada. Ferramenta universal não tem como "desmarcar" por skill.
+
 ## Como reverificar (read-only)
 - `swift run skillctl plan` (simulação do reparo de links; nada é aplicado).
 - `swift run skillctl doctor [--baseline N]` (mesmo código do app, não escreve nada; sai 1 se o lock não estiver `.ok`).

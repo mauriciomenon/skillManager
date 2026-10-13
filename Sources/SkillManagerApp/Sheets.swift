@@ -1,22 +1,6 @@
 import SwiftUI
 import SkillCore
 
-extension LinkRefusal.Why {
-    /// Motivo em linguagem de gente (o enum cru nao diz ao usuario o que fazer).
-    var explanation: String {
-        switch self {
-        case .notASymlink: "é uma pasta real: o app nunca toca em conteúdo seu"
-        case .outsideAllowedRoots: "fora das pastas conhecidas ou aprovadas"
-        case .targetMissing: "a skill não existe mais no depósito"
-        case .rootIsAlias: "a pasta da ferramenta é um atalho para o depósito"
-        case .readsDepotDirectly: "a ferramenta lê o depósito direto: não existe link dela para remover"
-        case .exists: "já existe algo nesse caminho"
-        case .changedSincePlan: "o disco mudou desde o plano; reabra a ação"
-        case .sharedWithAllowedTool: "uma ferramenta permitida usa este mesmo link: removê-lo tiraria a skill dela também"
-        }
-    }
-}
-
 // MARK: Aprovacao do plano: o usuario ve EXATAMENTE o que vai mudar antes de qualquer escrita.
 struct ProposalSheet: View {
     let model: Model
