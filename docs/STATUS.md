@@ -6,6 +6,8 @@ Testes automatizados: 80 (core). A UI é verificada à mão no app empacotado (`
 ## Ver e entender as skills
 | Item | Estado | Observação |
 |---|---|---|
+| Cópias idênticas da mesma skill (mesma pasta, tipo e conteúdo) = UM item (`×N`) | **feito** | 1.913 → 1.092 linhas na máquina real. Variante com conteúdo diferente continua separada |
+| Texto legível na linha selecionada (branco sobre o realce) | **parcial** | Implementado (`Tinted`, `SidebarRowView`); **não confirmado visualmente com a janela ativa** (os cliques automáticos não a ativam: a seleção aparece cinza). Confira no app |
 | Tabela com colunas (Nome, Estado, Origem, Ferramentas, Descrição), ordenar por coluna, larguras ajustáveis | **feito** | Descrição tem coluna própria |
 | Busca | **parcial** | Acha por nome (aproximado), descrição, origem e aviso. Falta busca por regex e por texto do corpo do SKILL.md |
 | Filtros combináveis (ferramenta, tipo, estado, origem) + seleção (tudo/nenhuma/inverter) | **feito** | Falta salvar um filtro como "visão" |
