@@ -158,11 +158,14 @@ import SkillCore
     struct Proposal: Identifiable {
         let id = UUID(); let kind: Suggestion.Kind; let items: [CatalogItem]; let plan: LinkPlan
         var customTitle: String? = nil   // planos que nao sao sugestao (ex.: ligar/desligar ferramentas)
+        /// Ligar/desligar por ferramenta: ao aplicar, lembra onde o usuario TIROU (e esquece onde religou). Ver `tool_exclusion`.
+        var toolChange: (dir: String, kind: SkillKind, add: Set<String>, remove: Set<String>)? = nil
         var title: String {
             if let customTitle { return customTitle }
             if items.count == 1, let i = items.first {
                 switch kind {
                 case .removeMisplaced: return "Remover links de “\(i.name)” fora da regra"
+                case .removeReappeared: return "Tirar “\(i.name)” de novo de \(i.reappearedTools.joined(separator: ", "))"
                 case .repairLinks: return "Reapontar links quebrados de “\(i.name)” à pasta global"
                 case .removeDeadLinks: return "Remover links quebrados de “\(i.name)”"
                 case .restoreVerified: return "Restaurar “\(i.name)”"
@@ -189,7 +192,8 @@ import SkillCore
         Task {
             do {
                 let plan = try await db.planToolLinks(item, add: add, remove: remove)
-                proposal = Proposal(kind: .removeMisplaced, items: [item], plan: plan, customTitle: "Ferramentas de “\(item.name)”: ligar \(add.count), desligar \(remove.count)")
+                proposal = Proposal(kind: .removeMisplaced, items: [item], plan: plan, customTitle: "Ferramentas de “\(item.name)”: ligar \(add.count), desligar \(remove.count)",
+                                    toolChange: (item.dir, item.kind, add, remove))
             } catch { status = "não foi possível planejar: \(error)" }
         }
     }
@@ -243,6 +247,10 @@ import SkillCore
             do {
                 let r = try await db.applyLinks(p.plan)
                 status = "\(r.applied.count) link(s) alterado(s)" + (r.refused.isEmpty ? "" : ", \(r.refused.count) recusado(s)")
+                if let c = p.toolChange {
+                    try await db.setExcluded(c.dir, kind: c.kind, tools: c.remove, true)
+                    try await db.setExcluded(c.dir, kind: c.kind, tools: c.add, false)
+                }
                 await rescan(); await refreshActions()
             } catch { status = "erro ao aplicar: \(error)" }
         }
@@ -318,6 +326,14 @@ import SkillCore
         }
     }
 
+    /// Lembra onde o usuario tirou (atalho/copia/pasta incluidos no plano): um `skills update` depois recria e o app avisa.
+    private func rememberRemoval(_ p: ToolRemovalPlan, include: Set<ToolRemovalPlan.Action>) async throws {
+        guard let db else { return }
+        for dir in Set(p.entries.filter { include.contains($0.action) && $0.action.applicable }.map(\.dir)) {
+            try await db.setExcluded(dir, kind: .pure, tools: [p.tool], true)
+        }
+    }
+
     // MARK: Tirar a selecao de VARIAS ferramentas numa acao (uma leva: um desfazer volta tudo)
     var multiRemoval: ItemGroup?
     /// Plano por ferramenta, so das pastas selecionadas. Somente leitura.
@@ -340,6 +356,7 @@ import SkillCore
             for p in plans {
                 do {
                     let r = try await db.applyToolRemoval(p, include: include, batch: batch)
+                    try await rememberRemoval(p, include: include)
                     links += r.linksRemoved; trashed += r.trashed; refused += r.refused.count
                 } catch { status = "\(p.tool): erro ao remover: \(error)"; refused += 1 }
             }
@@ -355,6 +372,7 @@ import SkillCore
         Task {
             do {
                 let r = try await db.applyToolRemoval(plan, include: include)
+                try await rememberRemoval(plan, include: include)
                 status = "\(plan.tool): \(r.linksRemoved) atalho(s) removido(s), \(r.trashed) pasta(s) na Lixeira" + (r.refused.isEmpty ? "" : ", \(r.refused.count) recusado(s)")
                 await rescan(); await refreshActions(); await loadToolPlan(plan.tool)
             } catch { status = "erro ao remover: \(error)" }

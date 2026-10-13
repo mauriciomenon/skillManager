@@ -36,7 +36,7 @@ public struct CatalogCriteria: Equatable, Sendable, Codable {
 
 // MARK: Sugestoes automaticas: o app olha o disco e propoe o que CONSERTA; o usuario aprova UM plano agregado.
 public struct Suggestion: Identifiable, Sendable {
-    public enum Kind: String, Sendable { case restoreVerified, repairLinks, removeDeadLinks, removeMisplaced }
+    public enum Kind: String, Sendable { case restoreVerified, repairLinks, removeDeadLinks, removeMisplaced, removeReappeared }
     public var id: String { kind.rawValue }
     public let kind: Kind
     public let items: [CatalogItem]
@@ -48,6 +48,7 @@ public struct Suggestion: Identifiable, Sendable {
         case .repairLinks: return "Reapontar links quebrados de \(n) skill\(n == 1 ? "" : "s") à pasta global"
         case .removeDeadLinks: return "Remover links órfãos de \(n) skill\(n == 1 ? "" : "s") que não existem em lugar nenhum"
         case .removeMisplaced: return "Tirar \(n) skill\(n == 1 ? "" : "s") restrita\(n == 1 ? "" : "s") de ferramentas fora da regra"
+        case .removeReappeared: return "Tirar de novo \(n) skill\(n == 1 ? "" : "s") que voltaram a ferramentas de onde você tirou"
         }
     }
     public var detail: String {
@@ -56,6 +57,7 @@ public struct Suggestion: Identifiable, Sendable {
         case .repairLinks: "A pasta de mesmo nome existe na pasta global: só o apontamento do link muda."
         case .removeDeadLinks: "Sem cópia, sem origem no lock e sem pasta na pasta global: só sobram links apontando para o nada."
         case .removeMisplaced: "Só links são removidos; ferramentas que leem a pasta global direto ou compartilham o link com uma permitida ficam de fora."
+        case .removeReappeared: "O `skills update` reinstala em todas as ferramentas detectadas e recria os atalhos que você tirou. Só esses atalhos saem de novo."
         }
     }
 }
@@ -64,15 +66,17 @@ public extension Database {
     /// O que o app consegue consertar SOZINHO agora (cada grupo so aparece se tem item e passo seguro). Somente leitura.
     func suggestions(lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> [Suggestion] {
         let items = try catalog(), lost = try restoreCandidates()
-        var restore: [CatalogItem] = [], repair: [CatalogItem] = [], dead: [CatalogItem] = [], misplaced: [CatalogItem] = []
+        var restore: [CatalogItem] = [], repair: [CatalogItem] = [], dead: [CatalogItem] = [], misplaced: [CatalogItem] = [], back: [CatalogItem] = []
         for i in items {
             if i.broken {
                 if lost[i.dir]?.contains(where: { $0.verified && $0.expectedHash != nil }) == true { restore.append(i) }
                 else if !(try planRepairLinks(i, lock: lock, home: home).steps.isEmpty) { repair.append(i) }
                 else if i.origin == nil, !(try planRemoveBrokenLinks(i, lock: lock, home: home).steps.isEmpty) { dead.append(i) }
             } else if !i.misplacedTools.isEmpty, !(try planRemoveMisplaced(i, lock: lock, home: home).steps.isEmpty) { misplaced.append(i) }
+            if !i.broken, !i.reappearedTools.isEmpty,
+               !(try planRemoveFromTools(i, tools: Set(i.reappearedTools), lock: lock, home: home).steps.isEmpty) { back.append(i) }
         }
-        return [(Suggestion.Kind.restoreVerified, restore), (.repairLinks, repair), (.removeDeadLinks, dead), (.removeMisplaced, misplaced)]
+        return [(Suggestion.Kind.restoreVerified, restore), (.repairLinks, repair), (.removeDeadLinks, dead), (.removeMisplaced, misplaced), (.removeReappeared, back)]
             .filter { !$0.1.isEmpty }.map { Suggestion(kind: $0.0, items: $0.1) }
     }
 
@@ -85,6 +89,7 @@ public extension Database {
             case .repairLinks: p = try planRepairLinks(i, lock: lock, home: home)
             case .removeDeadLinks: p = try planRemoveBrokenLinks(i, lock: lock, home: home)
             case .removeMisplaced: p = try planRemoveMisplaced(i, lock: lock, home: home)
+            case .removeReappeared: p = try planRemoveFromTools(i, tools: Set(i.reappearedTools), lock: lock, home: home)
             case .restoreVerified: continue
             }
             plan.steps += p.steps.filter { seen.insert($0.path).inserted }

@@ -64,6 +64,20 @@ Pendências conhecidas: cache de hash por (caminho, tamanho, data); uma janela e
 
 **Correção de rumo recomendada:** parar revisões externas até as funcionalidades pedidas existirem; ordem fixa do usuário (1 ler/corrigir SKILL.md, 2 ligar skill a ferramenta, 3 visão por projeto, 4 colunas/visões, 5 busca no corpo); validar a UI com a janela ativa (clicar de verdade) antes de dizer "pronto"; não terminar turno com pergunta quando a próxima ação está na lista.
 
+## Auditoria (2026-10-13 00:00): pedidos relidos um a um contra o código
+Em ordem de gravidade. Marcar aqui ao entregar.
+1. Desligar só no Codex (`[[skills.config]] enabled=false` por caminho do SKILL.md) — hoje só limpa entradas órfãs.
+2. Ligar/desligar PLUGIN inteiro do Claude (`enabledPlugins` no settings.json).
+3. Skills protegidas (plano inicial: superpowers, ponytail, surgical-patch, i-have-adhd, coderabbit-review, systematic-debugging, external-model-audit-coordinator): nenhuma ação em massa as remove.
+4. Confirmar no fonte do CLI `skills` se `update` recria atalho removido de uma ferramenta.
+5. "Backup de lista": inventário em backup e exportável (CSV/JSON).
+6. Editar o SKILL.md inteiro no app (hoje: description e name).
+7. Orçamento de contexto gerenciado: limite por ferramenta e alerta.
+8. Convenções de nome/tamanho configuráveis.
+9. Converter cópia ↔ atalho (ciclo D).
+10. Projetos: ações por projeto.
+11. Instalar/atualizar pela tela: rodar de verdade uma vez (com o usuário).
+
 ## O que você pediu e ainda não está pronto
 1. ~~Corrigir avisos pelo app e ler o SKILL.md~~ FEITO (`SkillDoc` + `SkillDocSheet`): painel → "Ler e corrigir o SKILL.md…" ou "Corrigir aqui…" no aviso. Edita description e "usar o nome da pasta"; grava em todas as cópias idênticas com backup. Visto com a janela ativa (folha aberta numa skill real); o SALVAR só foi provado por teste (o seletor de pastas do sistema não aceita clique automático para aprovar uma pasta de teste).
 2. ~~Ligar/desligar uma skill por ferramenta~~ FEITO (`planToolLinks` + `ToolLinksSheet`): painel → "Ferramentas…" (só skills da pasta global). Marcar = criar atalho; desmarcar = remover só o atalho; ferramentas que leem a pasta global direto ficam fixas. Plano revisado na folha de aprovação (com desfazer). Visto com a janela ativa até o plano (humanizer: +codex-home, −bob) e cancelado; aplicar provado por teste.

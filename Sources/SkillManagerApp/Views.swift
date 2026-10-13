@@ -20,6 +20,7 @@ struct SidebarView: View {
                 row(Entry(id: .filter(.broken), title: "Atalhos quebrados", icon: "link.badge.plus", tint: skin.bad))
                 row(Entry(id: .filter(.verified), title: "Verificadas", icon: "checkmark.seal", tint: skin.ok))
                 row(Entry(id: .filter(.misplaced), title: "Fora da regra", icon: "exclamationmark.lock", tint: skin.warn))
+                row(Entry(id: .filter(.reappeared), title: "Voltaram depois de tiradas", icon: "arrow.uturn.left.circle", tint: skin.warn))
                 row(Entry(id: .filter(.restricted), title: "Restritas", icon: "lock"))
                 row(Entry(id: .filter(.plugins), title: "De plugins", icon: "puzzlepiece.extension"))
                 row(Entry(id: .filter(.noOrigin), title: "Origem desconhecida", icon: "questionmark.folder"))

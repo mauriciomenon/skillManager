@@ -30,6 +30,7 @@ public enum StateBackup {
         "skill_compat": ["skill_name", "kind", "tools"],
         "skill_theme": ["dir_name", "kind", "theme"],
         "skill_favorite": ["dir_name", "kind", "added_at"],
+        "tool_exclusion": ["dir_name", "kind", "tool", "added_at"],
         "approved_root": ["path", "kind", "tool", "added_at"],
     ]
 

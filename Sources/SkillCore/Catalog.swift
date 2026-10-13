@@ -45,6 +45,7 @@ public struct CatalogItem: Identifiable, Hashable, Sendable {
         memberKeys = keys + o.keys
         tools = Set(tools).union(o.tools).sorted()
         projects = Set(projects).union(o.projects).sorted()
+        excludedTools = Set(excludedTools).union(o.excludedTools).sorted()
         copies += o.copies
         if o.health > health { health = o.health; topIssue = o.topIssue }
         issueCount += o.issueCount
@@ -100,6 +101,10 @@ public struct CatalogItem: Identifiable, Hashable, Sendable {
     public internal(set) var projects: [String] = []
     /// Marcada como favorita pelo usuario (tabela `skill_favorite`, por pasta + tipo).
     public internal(set) var favorite = false
+    /// Ferramentas de onde o usuario TIROU a skill (tabela `tool_exclusion`).
+    public internal(set) var excludedTools: [String] = []
+    /// Tirada pelo usuario e de volta (tipicamente por um `skills update`, que reinstala em todas as ferramentas detectadas).
+    public var reappearedTools: [String] { harnesses.filter(excludedTools.contains) }
     /// Ferramentas que a enxergam FORA da lista permitida (`<tool>:system` conta como `<tool>`). Vazio = sem regra ou tudo certo.
     public var misplacedTools: [String] {
         guard let only = restrictedTo else { return [] }
@@ -112,7 +117,7 @@ public struct CatalogItem: Identifiable, Hashable, Sendable {
 
 /// Filtros da barra lateral. Predicado puro (testavel), sem UI.
 public enum CatalogFilter: Hashable, Sendable, Codable {
-    case all, problems, broken, plugins, noOrigin, verified, restricted, misplaced, favorites
+    case all, problems, broken, plugins, noOrigin, verified, restricted, misplaced, favorites, reappeared
     case tool(String), theme(String), project(String)
 
     public func matches(_ i: CatalogItem) -> Bool {
@@ -129,6 +134,7 @@ public enum CatalogFilter: Hashable, Sendable, Codable {
         case .theme(let t): i.theme == t
         case .project(let p): i.projects.contains(p)
         case .favorites: i.favorite
+        case .reappeared: !i.reappearedTools.isEmpty
         }
     }
 }
@@ -167,6 +173,10 @@ public extension Database {
         let favs = Set(try query("SELECT dir_name, kind FROM skill_favorite").compactMap { r in
             r["dir_name"]?.string.map { "\(r["kind"]?.string ?? "pure")/\($0)" }
         })
+        var excl: [String: Set<String>] = [:]
+        for r in try query("SELECT dir_name, kind, tool FROM tool_exclusion") {
+            if let d = r["dir_name"]?.string, let t = r["tool"]?.string { excl["\(r["kind"]?.string ?? "pure")/\(d)", default: []].insert(t) }
+        }
         var themes: [String: String] = [:]
         for t in try query("SELECT dir_name, kind, theme FROM skill_theme") {
             if let d = t["dir_name"]?.string, let k = t["kind"]?.string, let th = t["theme"]?.string { themes["\(k)/\(d)"] = th }
@@ -187,6 +197,7 @@ public extension Database {
             item.dir = dir
             item.projects = (expProjects["\(kind.rawValue)|\(key)"] ?? []).sorted()
             item.favorite = favs.contains("\(kind.rawValue)/\(dir)")
+            item.excludedTools = excl["\(kind.rawValue)/\(dir)"]?.sorted() ?? []
             item.theme = themes["\(kind.rawValue)/\(dir)"]
             item.contentHash = r["lh"]?.string
             return item

@@ -218,6 +218,17 @@ public extension Database {
         else { try exec("DELETE FROM skill_favorite WHERE dir_name=? AND kind=?", [.text(dirName), .text(kind.rawValue)]) }
     }
 
+    /// Lembra que o usuario tirou `dir` de `tools` (ou esquece, quando ele religa).
+    func setExcluded(_ dirName: String, kind: SkillKind = .pure, tools: Set<String>, _ excluded: Bool) throws {
+        for t in tools {
+            if excluded {
+                try exec("INSERT OR IGNORE INTO tool_exclusion(dir_name,kind,tool,added_at) VALUES(?,?,?,?)", [.text(dirName), .text(kind.rawValue), .text(t), .text(isoStamp())])
+            } else {
+                try exec("DELETE FROM tool_exclusion WHERE dir_name=? AND kind=? AND tool=?", [.text(dirName), .text(kind.rawValue), .text(t)])
+            }
+        }
+    }
+
     // MARK: Compatibilidade por ferramenta (skill que so funciona em algumas: ex. .clawness = so claude)
     /// `tools` vazio/nil remove a restricao (volta a "todas").
     /// Chave: (nome da pasta do conteudo, tipo): restringir a skill pura `x` nao restringe um plugin homonimo `x`.

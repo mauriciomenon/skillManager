@@ -207,6 +207,11 @@ public actor Database {
         """
         CREATE TABLE skill_favorite (dir_name TEXT NOT NULL, kind TEXT NOT NULL, added_at TEXT NOT NULL, PRIMARY KEY (dir_name, kind));
         """,
+        // v8: onde o usuario TIROU a skill. O `skills update` reinstala em todas as ferramentas detectadas (add -g -y sem -a, visto no
+        // fonte do CLI): sem esta memoria, tirar de uma ferramenta nao durava. Decisao do usuario: entra no backup do estado.
+        """
+        CREATE TABLE tool_exclusion (dir_name TEXT NOT NULL, kind TEXT NOT NULL, tool TEXT NOT NULL, added_at TEXT NOT NULL, PRIMARY KEY (dir_name, kind, tool));
+        """,
         // (approved_root.kind: 'candidate' | 'project'. Nunca termine uma migracao com comentario `--`: o runner concatena
         // `; PRAGMA user_version=N; COMMIT;` na mesma linha e o comentario engoliria o COMMIT.)
     ]
