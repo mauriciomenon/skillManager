@@ -48,6 +48,14 @@ import Testing
     #expect(undoable.isEmpty)                                                 // historico importado e so informativo
     #expect(try await h.query("SELECT result FROM recovery_history").first?["result"]?.string == "imported")
 
+    // revisao de seguranca: `trash-*` forjado tambem e neutralizado (antes so `link-*`), e o desfazer nao move nada fora da Lixeira
+    let trashForged = Data(#"{"version":1,"tables":{"recovery_history":[{"id":1000,"ts":"2026-01-01T00-00-00Z","kind":"trash-copy","skill":"x","source_path":"/Users/x/.bob/skills/x","dest_path":"/etc/passwd","batch":"b","result":"applied"}]}}"#.utf8)
+    let t = try Database(path: ":memory:")
+    try await t.importState(trashForged)
+    let trashBatch = try await t.lastTrashBatch()
+    #expect(trashBatch.isEmpty)
+    #expect(try await t.query("SELECT result FROM recovery_history").first?["result"]?.string == "imported")
+
     // via Backup: snapshot datado com o JSON valido
     let snap = try await a.backupState(to: Backup(root: dir.appendingPathComponent("backups")), file: dir.appendingPathComponent("state.json"))
     #expect(FileManager.default.fileExists(atPath: snap.path))

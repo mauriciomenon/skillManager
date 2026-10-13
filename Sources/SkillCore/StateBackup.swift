@@ -26,7 +26,7 @@ public enum StateBackup {
     /// Allowlist de tabelas E colunas: o JSON de importacao e entrada nao confiavel, nada dele vira nome de SQL sem passar por aqui.
     static let tables: [String: [String]] = [
         "lock_evidence": ["name", "entry_json", "lock_version", "first_seen", "last_seen", "in_lock"],
-        "recovery_history": ["id", "ts", "kind", "skill", "source_path", "dest_path", "evidence", "backup", "before_state", "after_state", "result", "error"],
+        "recovery_history": ["id", "ts", "kind", "skill", "source_path", "dest_path", "evidence", "backup", "before_state", "after_state", "result", "error", "batch"],
         "skill_compat": ["skill_name", "kind", "tools"],
         "skill_theme": ["dir_name", "kind", "theme"],
         "approved_root": ["path", "kind", "tool", "added_at"],
@@ -101,7 +101,9 @@ public extension Database {
                 if let c = canonicalPath, let pi = cols.firstIndex(of: "path") { args[pi] = .text(c) }
                 // Historico importado e INFORMATIVO: um passo de link `applied` forjado viraria acao desfazivel (criaria link num destino
                 // escolhido pelo arquivo). Vira `imported`, que `undoableLinkSteps` nao considera.
-                if table == "recovery_history", let ri = cols.firstIndex(of: "result"), (row["kind"] as? String)?.hasPrefix("link-") == true, row["result"] as? String == "applied" {
+                // QUALQUER `applied` importado (link-*, trash-*, o que vier a existir) vira `imported`: so o que o proprio app gravou nesta
+                // maquina pode ser desfeito. (Antes so `link-*` era neutralizado e um `trash-*` forjado virava um `moveItem` arbitrario.)
+                if table == "recovery_history", let ri = cols.firstIndex(of: "result"), row["result"] as? String == "applied" {
                     args[ri] = .text("imported")
                 }
                 plan.append(("INSERT OR IGNORE INTO \(table) (\(cols.joined(separator: ","))) VALUES (\(cols.map { _ in "?" }.joined(separator: ",")))", args))

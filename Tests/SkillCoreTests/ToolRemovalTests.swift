@@ -2,6 +2,22 @@ import Foundation
 import Testing
 @testable import SkillCore
 
+/// Defesa em profundidade: mesmo um registro `applied` legitimo de Lixeira so desfaz se o destino esta DENTRO da Lixeira e a origem numa pasta permitida.
+@Test func undoNeverMovesAnythingFromOutsideTheTrashOrIntoUnapprovedFolders() async throws {
+    let fm = FileManager.default
+    let home = fm.temporaryDirectory.appendingPathComponent("sm-undo-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: home) }
+    let lock = LockFile(url: home.appendingPathComponent(".agents/.skill-lock.json"), skillsDir: home.appendingPathComponent(".agents/skills"))
+    let aug = home.appendingPathComponent(".augment/skills"); try fm.createDirectory(at: aug, withIntermediateDirectories: true)
+    let notTrash = home.appendingPathComponent("fora-da-lixeira.txt"); try Data("dado".utf8).write(to: notTrash)
+    let db = try Database(path: ":memory:")
+    // linha `applied` gravada (como se fosse do app) com destino FORA da Lixeira
+    try await db.recordRecovery(kind: "trash-copy", skill: "x", source: aug.appendingPathComponent("x").path, dest: notTrash.path, result: "applied", batch: "b1")
+    let u = try await db.undoLastBatch(lock: lock, home: home)
+    #expect(u.trash == 0 && u.refused == 1)
+    #expect(fm.fileExists(atPath: notTrash.path) && !fm.fileExists(atPath: aug.appendingPathComponent("x").path))   // nada foi movido
+}
+
 /// Quem gerencia cada ferramenta (brew, npm, bun, instalador proprio, app...) lido do caminho resolvido do executavel.
 @Test func toolManagerIsDetectedFromTheResolvedBinaryPath() throws {
     let h = "/Users/x"

@@ -111,8 +111,13 @@ public extension Database {
         let lr = try undoLastLinkBatch(lock: lock, home: home)
         var back = 0, refused = lr.refused.count
         let fm = FileManager.default
+        // Defesa em profundidade (mesmo com o historico confiavel): so volta de DENTRO da Lixeira do usuario, e so para uma pasta permitida.
+        let allowed = try allowedRoots(lock: lock, home: home)
+        let trashRoot = (fm.urls(for: .trashDirectory, in: .userDomainMask).first ?? home.appendingPathComponent(".Trash")).resolvingSymlinksInPath().path
         for t in trash.reversed() {
-            guard fm.fileExists(atPath: t.to), (try? fm.attributesOfItem(atPath: t.from)) == nil else { refused += 1; continue }
+            let fromTrash = URL(fileURLWithPath: t.to).resolvingSymlinksInPath().path.hasPrefix(trashRoot + "/")
+            guard fromTrash, LinkOps.inside(t.from, allowed),
+                  fm.fileExists(atPath: t.to), (try? fm.attributesOfItem(atPath: t.from)) == nil else { refused += 1; continue }
             do { try fm.moveItem(atPath: t.to, toPath: t.from); try markLinkSteps([t.id], result: "undone"); back += 1 } catch { refused += 1 }
         }
         return (lr.applied.count, back, refused)
