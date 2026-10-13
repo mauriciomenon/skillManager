@@ -78,7 +78,7 @@ Em ordem de gravidade. Marcar aqui ao entregar.
 10. Projetos: ações por projeto.
 11. Instalar/atualizar pela tela: rodar de verdade uma vez (com o usuário).
 
-Também entregue nesta rodada (visto com a janela ativa): favoritas; Claude sem duplicatas (`ClaudePlugins`: só `installed_plugins.json` e geração com `.meta.json`; nunca `.trash`/`marketplaces`); desligar só no Claude (`skillOverrides`); tirar de várias ferramentas numa leva (plugin nunca vai para a Lixeira); clique direito na lista (filtrar/excluir por coluna), em "Onde aparece" e nas ferramentas da barra lateral; busca na lista do meio; colunas que encolhem; painel da skill à direita ou embaixo (menu Skills, ⌘⌥↓/⌘⌥→; embaixo as seções ficam lado a lado); ícone do app.
+Também entregue nesta rodada (visto com a janela ativa): favoritas; Claude sem duplicatas (`ClaudePlugins`: só `installed_plugins.json` e geração com `.meta.json`; nunca `.trash`/`marketplaces`); desligar só no Claude (`skillOverrides`); tirar de várias ferramentas numa leva (plugin nunca vai para a Lixeira); clique direito na lista (filtrar/excluir por coluna), em "Onde aparece" e nas ferramentas da barra lateral; busca na lista do meio; colunas que encolhem; painel da skill à direita (a opção "embaixo" foi tentada e REMOVIDA a pedido: o usuário quer 3 colunas verticais); ícone do app.
 **Layout**: a barra lateral esquerda NÃO deve ser mexida (pedido explícito do usuário).
 
 ## O que você pediu e ainda não está pronto

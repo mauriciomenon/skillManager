@@ -143,7 +143,7 @@ struct ViewBar: View {
         HStack(spacing: 10) {
             Picker("Agrupar por", selection: $model.grouping) {
                 ForEach(Grouping.allCases, id: \.self) { Text($0.label).tag($0) }
-            }.pickerStyle(.menu).fixedSize()
+            }.pickerStyle(.menu).frame(width: 170)
             Button { name = ""; naming = true } label: { Label("Salvar visão…", systemImage: "square.and.arrow.down") }
                 .fixedSize().help("Guarda o filtro da lateral, os filtros, a busca e o agrupamento com um nome")
             Spacer(minLength: 0)

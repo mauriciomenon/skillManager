@@ -4,36 +4,16 @@ import SkillCore
 struct ContentView: View {
     @Bindable var model: Model
     @State private var columns = NavigationSplitViewVisibility.all
-    /// Painel da skill EMBAIXO da lista (como o terminal numa IDE). A barra da esquerda nao muda. Preferencia de tela.
-    @AppStorage("detailAtBottom") private var detailAtBottom = false
 
     var body: some View {
-        Group {
-            if detailAtBottom {
-                NavigationSplitView(columnVisibility: $columns) {
-                    SidebarView(model: model)
-                } detail: {
-                    VSplitView {
-                        SkillList(model: model).frame(maxWidth: .infinity, minHeight: 260, maxHeight: .infinity)
-                        DetailView(model: model, wide: true).frame(maxWidth: .infinity, minHeight: 180, idealHeight: 340, maxHeight: .infinity)
-                    }
-                }
-            } else {
-                NavigationSplitView(columnVisibility: $columns) {
-                    SidebarView(model: model)
-                } content: {
-                    SkillList(model: model)
-                } detail: {
-                    DetailView(model: model)
-                }
-            }
+        NavigationSplitView(columnVisibility: $columns) {
+            SidebarView(model: model)
+        } content: {
+            SkillList(model: model)
+        } detail: {
+            DetailView(model: model)
         }
         .toolbar {
-            ToolbarItem {
-                Button { detailAtBottom.toggle() } label: {
-                    Label(detailAtBottom ? "Painel à direita" : "Painel embaixo", systemImage: detailAtBottom ? "rectangle.righthalf.inset.filled" : "rectangle.bottomhalf.inset.filled")
-                }.help(detailAtBottom ? "Voltar o painel da skill para a direita" : "Painel da skill embaixo da lista, como o terminal de uma IDE")
-            }
             ToolbarItem {
                 Menu {
                     Button("Instalar skill…") { model.installing = true }
@@ -92,11 +72,6 @@ struct ContentView: View {
                     Button("Ver log") { model.showLog() }.keyboardShortcut("l", modifiers: [.command, .shift])
                     Button("Gráficos de evolução") { model.sidebar = .history; model.historyTab = 3 }.keyboardShortcut("g", modifiers: [.command, .shift])
                     Button("Backups") { model.sidebar = .history; model.historyTab = 2 }
-                    Divider()
-                    Button("Painel da skill embaixo") { UserDefaults.standard.set(true, forKey: "detailAtBottom") }
-                        .keyboardShortcut(.downArrow, modifiers: [.command, .option])
-                    Button("Painel da skill à direita") { UserDefaults.standard.set(false, forKey: "detailAtBottom") }
-                        .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
                     Divider()
                     Button("Reescanear") { Task { await model.rescan() } }.keyboardShortcut("r", modifiers: .command)
                 }
