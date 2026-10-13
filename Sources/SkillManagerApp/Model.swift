@@ -215,6 +215,18 @@ import SkillCore
         }
     }
 
+    /// Protege/libera (por nome de pasta). Protegida: nenhuma acao a tira de ferramenta nem a desinstala.
+    func setProtected(_ targets: [CatalogItem], _ on: Bool) {
+        guard let db, !targets.isEmpty else { return }
+        Task {
+            do {
+                for d in Set(targets.map(\.dir)) { try await db.setProtected(d, on) }
+                items = try await db.catalog()
+                status = "\(targets.count) skill(s) \(on ? "protegida(s)" : "liberada(s)")"
+            } catch { status = "proteção não salva: \(error)" }
+        }
+    }
+
     // MARK: Visoes salvas (filtro da lateral + filtros + busca + agrupamento)
     func saveCurrentView(named raw: String) {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -101,6 +101,8 @@ public struct CatalogItem: Identifiable, Hashable, Sendable {
     public internal(set) var projects: [String] = []
     /// Marcada como favorita pelo usuario (tabela `skill_favorite`, por pasta + tipo).
     public internal(set) var favorite = false
+    /// Protegida pelo usuario (tabela `skill_protected`): nenhuma acao a tira de ferramenta nem a desinstala.
+    public internal(set) var isProtected = false
     /// Ferramentas de onde o usuario TIROU a skill (tabela `tool_exclusion`).
     public internal(set) var excludedTools: [String] = []
     /// Tirada pelo usuario e de volta (tipicamente por um `skills update`, que reinstala em todas as ferramentas detectadas).
@@ -173,6 +175,7 @@ public extension Database {
         let favs = Set(try query("SELECT dir_name, kind FROM skill_favorite").compactMap { r in
             r["dir_name"]?.string.map { "\(r["kind"]?.string ?? "pure")/\($0)" }
         })
+        let prot = try protectedDirs()
         var excl: [String: Set<String>] = [:]
         for r in try query("SELECT dir_name, kind, tool FROM tool_exclusion") {
             if let d = r["dir_name"]?.string, let t = r["tool"]?.string { excl["\(r["kind"]?.string ?? "pure")/\(d)", default: []].insert(t) }
@@ -198,6 +201,7 @@ public extension Database {
             item.projects = (expProjects["\(kind.rawValue)|\(key)"] ?? []).sorted()
             item.favorite = favs.contains("\(kind.rawValue)/\(dir)")
             item.excludedTools = excl["\(kind.rawValue)/\(dir)"]?.sorted() ?? []
+            item.isProtected = prot.contains(dir)
             item.theme = themes["\(kind.rawValue)/\(dir)"]
             item.contentHash = r["lh"]?.string
             return item

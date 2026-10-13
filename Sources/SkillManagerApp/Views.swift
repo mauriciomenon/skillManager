@@ -256,6 +256,9 @@ struct DetailView: View {
             if !item.broken {
                 HStack {
                     Button { model.toggleFavorite([item]) } label: { Label(item.favorite ? "Favorita" : "Favoritar", systemImage: item.favorite ? "star.fill" : "star") }
+                    Button { model.setProtected([item], !item.isProtected) } label: {
+                        Label(item.isProtected ? "Protegida (liberar)" : "Proteger", systemImage: item.isProtected ? "lock.shield.fill" : "lock.shield")
+                    }.help("Protegida: nenhuma ação a tira de ferramenta nem a desinstala")
                     Button { model.openDoc = Model.ItemGroup(items: [item]) } label: { Label("Ler e corrigir o SKILL.md…", systemImage: "doc.text") }
                     if item.inDepot { Button { model.editingTools = Model.ItemGroup(items: [item]) } label: { Label("Ferramentas…", systemImage: "link") } }
                 }

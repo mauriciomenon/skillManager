@@ -48,7 +48,9 @@ extension Model {
     }
 
     func removeSkills(_ items: [CatalogItem]) {
-        let names = Self.cliTargets(items).map(\.dir)
+        let blocked = items.filter(\.isProtected)
+        if !blocked.isEmpty { status = "\(blocked.count) protegida(s) ficaram de fora: \(blocked.map(\.name).joined(separator: ", "))" }
+        let names = Self.cliTargets(items.filter { !$0.isProtected }).map(\.dir)
         guard !names.isEmpty else { status = "nada a desinstalar pelo npx skills: só skills instaladas na pasta global (~/.agents/skills)"; return }
         proposeCLI("Desinstalar \(names.count) skill(s) de TODAS as ferramentas", consequence: "O npx skills apaga a skill de ~/.agents/skills e do registro (lock): ela some de todas as ferramentas ao mesmo tempo. Os atalhos que sobrarem nas ferramentas ficam quebrados (o app propõe removê-los depois). Para tirar de UMA ferramenta só, use a página dela na barra lateral.") { try SkillsCommands.remove(names: names) }
     }

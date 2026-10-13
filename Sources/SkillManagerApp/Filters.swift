@@ -179,6 +179,7 @@ struct BulkDetail: View {
                     action("Religar no Claude (\(inClaude.filter { model.claudeOff.contains($0.name) }.count))", icon: "power",
                            enabled: inClaude.contains { model.claudeOff.contains($0.name) }) { model.setClaudeOff(inClaude, off: false) }
                     action(sel.allSatisfy(\.favorite) ? "Tirar das favoritas" : "Favoritar (\(sel.count))", icon: "star", enabled: true) { model.toggleFavorite(sel) }
+                    action(sel.allSatisfy(\.isProtected) ? "Liberar proteção (\(sel.count))" : "Proteger (\(sel.count))", icon: "lock.shield", enabled: true) { model.setProtected(sel, !sel.allSatisfy(\.isProtected)) }
                     Divider()
                     action("Restringir a ferramentas…", icon: "lock", enabled: !sel.isEmpty) { model.editingRestriction = Model.ItemGroup(items: sel) }
                     action("Definir tema…", icon: "tag", enabled: !sel.isEmpty) { model.editingTheme = Model.ItemGroup(items: sel) }

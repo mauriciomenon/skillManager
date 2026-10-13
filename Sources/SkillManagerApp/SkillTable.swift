@@ -104,6 +104,7 @@ private struct NameCell: View {
             Text(item.name).font(.body.weight(.medium)).lineLimit(1).truncationMode(.middle).tinted(.fg)
             if item.realCopies > 1 { Text("×\(item.realCopies)").font(.caption.monospacedDigit()).tinted(.muted).help("\(item.realCopies) cópias idênticas desta skill") }
             if item.restrictedTo != nil { Image(systemName: "lock.fill").font(.caption2).tinted(.muted) }
+            if item.isProtected { Image(systemName: "lock.shield.fill").font(.caption2).tinted(.accent).help("Protegida: nenhuma ação a tira") }
             if item.verified { Image(systemName: "checkmark.seal.fill").font(.caption2).tinted(.ok).help("Conteúdo confere com o registro do npx skills") }
         }
     }
