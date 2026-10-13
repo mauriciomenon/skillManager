@@ -131,11 +131,13 @@ struct SkillList: View {
     }
 }
 
-/// Ate `max` ferramentas; o resto vira "+N".
+/// Ate `max` ferramentas; o resto vira "+N". Na linha selecionada (fundo azul) o texto vira branco: o fundo da capsula
+/// tem de ficar translucido, senao era capsula branca com texto branco (visto com a janela ativa).
 struct ToolChips: View {
     let tools: [String]
     var max = 3
     @Environment(\.skin) private var skin
+    @Environment(\.backgroundProminence) private var prominence
     var body: some View {
         HStack(spacing: 4) {
             ForEach(tools.prefix(max), id: \.self) { chip($0) }
@@ -143,8 +145,11 @@ struct ToolChips: View {
         }
     }
     private func chip(_ s: String) -> some View {
-        Text(s).font(.caption2).lineLimit(1).padding(.horizontal, 6).padding(.vertical, 2)
-            .background(skin.panel, in: Capsule()).overlay(Capsule().strokeBorder(skin.muted.opacity(0.25)))
+        let sel = prominence == .increased
+        return Text(s).font(.caption2).lineLimit(1).padding(.horizontal, 6).padding(.vertical, 2)
+            .foregroundStyle(sel ? Color.white : skin.fg)
+            .background(sel ? Color.white.opacity(0.2) : skin.panel, in: Capsule())
+            .overlay(Capsule().strokeBorder(sel ? Color.white.opacity(0.5) : skin.muted.opacity(0.25)))
     }
 }
 
