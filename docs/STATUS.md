@@ -65,7 +65,7 @@ Pendências conhecidas: cache de hash por (caminho, tamanho, data); uma janela e
 **Correção de rumo recomendada:** parar revisões externas até as funcionalidades pedidas existirem; ordem fixa do usuário (1 ler/corrigir SKILL.md, 2 ligar skill a ferramenta, 3 visão por projeto, 4 colunas/visões, 5 busca no corpo); validar a UI com a janela ativa (clicar de verdade) antes de dizer "pronto"; não terminar turno com pergunta quando a próxima ação está na lista.
 
 ## O que você pediu e ainda não está pronto
-1. Corrigir avisos pelo app (editar a descrição) e ler o SKILL.md.
+1. ~~Corrigir avisos pelo app e ler o SKILL.md~~ FEITO (`SkillDoc` + `SkillDocSheet`): painel → "Ler e corrigir o SKILL.md…" ou "Corrigir aqui…" no aviso. Edita description e "usar o nome da pasta"; grava em todas as cópias idênticas com backup. Visto com a janela ativa (folha aberta numa skill real); o SALVAR só foi provado por teste (o seletor de pastas do sistema não aceita clique automático para aprovar uma pasta de teste).
 2. Ligar/desligar uma skill por ferramenta (expor).
 3. Tirar skill "local" e arrumar a configuração da ferramenta.
 4. Visão por projeto.

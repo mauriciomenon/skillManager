@@ -1,0 +1,91 @@
+import Foundation
+
+/// Editar o cabecalho do SKILL.md (description, name) no lugar, sem tocar no corpo.
+/// O valor novo e sempre gravado entre aspas duplas numa linha: assim nunca cai nos casos que o parser estrito do `skills` rejeita
+/// (": " sem aspas, indicador reservado no inicio etc.). Toda escrita passa por `Backup.safeEdit` (invariante 1).
+public enum SkillDoc {
+    public enum EditError: Error, CustomStringConvertible {
+        case noHeaderEnd, verifyFailed(String), partial(done: Int, total: Int, path: String, error: String)
+        public var description: String {
+            switch self {
+            case .noHeaderEnd: "O cabeçalho do SKILL.md abre com --- mas não fecha: corrija à mão antes."
+            case .verifyFailed(let k): "Depois de editar, o campo \(k) não foi lido de volta igual: nada foi gravado."
+            case .partial(let d, let t, let p, let e): "Gravado em \(d) de \(t) cópias. Falhou em \(p): \(e)"
+            }
+        }
+    }
+
+    /// Escalar YAML entre aspas duplas. Quebras de linha viram espaco (a descricao e lida como uma frase).
+    static func quoted(_ v: String) -> String {
+        let flat = v.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")
+        return "\"" + flat.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+    }
+
+    /// Valor como o parser vai le-lo depois de gravado (para conferir).
+    public static func normalized(_ v: String) -> String {
+        v.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    /// Troca (ou acrescenta) `key:` no cabecalho. Remove as linhas de continuacao do valor antigo (`>`/`|` multilinha).
+    /// Mantem BOM, CRLF, as demais chaves e o corpo intactos. Sem cabecalho, cria um.
+    public static func setField(_ text: String, key: String, value: String) throws -> String {
+        let bom = text.hasPrefix("\u{FEFF}")
+        let body = bom ? String(text.dropFirst()) : text
+        let eol = body.contains("\r\n") ? "\r\n" : "\n"
+        var lines = body.components(separatedBy: "\n").map { $0.hasSuffix("\r") ? String($0.dropLast()) : $0 }
+        let newLine = "\(key): \(quoted(value))"
+
+        if lines.first?.trimmingCharacters(in: .whitespaces) != "---" {
+            lines = ["---", newLine, "---"] + lines
+        } else {
+            guard let end = lines.dropFirst().firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "---" }) else { throw EditError.noHeaderEnd }
+            if let start = (1..<end).first(where: { lines[$0].hasPrefix(key + ":") }) {
+                // continuacao = linhas indentadas (ou vazias seguidas de indentadas) ate a proxima chave
+                var stop = start + 1
+                while stop < end {
+                    let l = lines[stop]
+                    if l.hasPrefix(" ") || l.hasPrefix("\t") { stop += 1; continue }
+                    if l.trimmingCharacters(in: .whitespaces).isEmpty,
+                       let next = (stop + 1..<end).first(where: { !lines[$0].trimmingCharacters(in: .whitespaces).isEmpty }),
+                       lines[next].hasPrefix(" ") || lines[next].hasPrefix("\t") { stop += 1; continue }
+                    break
+                }
+                lines.replaceSubrange(start..<stop, with: [newLine])
+            } else {
+                // depois de `name:` se houver (ordem habitual), senao logo no inicio
+                let at = (1..<end).first(where: { lines[$0].hasPrefix("name:") }).map { $0 + 1 } ?? 1
+                lines.insert(newLine, at: at)
+            }
+        }
+        let out = (bom ? "\u{FEFF}" : "") + lines.joined(separator: eol)
+        guard Frontmatter.parse(out).fields[key] == normalized(value) else { throw EditError.verifyFailed(key) }
+        return out
+    }
+
+    /// Grava o campo em TODAS as copias (identicas) da skill. Cada arquivo: backup antes, escrita atomica, recusa se mudou no meio.
+    /// Para no primeiro erro; devolve quantas foram gravadas para a tela dizer a verdade.
+    @discardableResult
+    public static func save(dirs: [String], key: String, value: String, backup: Backup) throws -> Int {
+        var done = 0
+        for d in dirs {
+            let md = URL(fileURLWithPath: d).appendingPathComponent("SKILL.md")
+            do {
+                try backup.safeEdit(md, reason: "skill-md-\(key)") { old in
+                    guard let s = String(data: old, encoding: .utf8) else { throw CocoaError(.fileReadInapplicableStringEncoding) }
+                    return Data(try setField(s, key: key, value: value).utf8)
+                }
+            } catch {
+                throw EditError.partial(done: done, total: dirs.count, path: md.path, error: "\(error)")
+            }
+            done += 1
+        }
+        return done
+    }
+
+    /// Texto do SKILL.md para leitura na tela. Erro propaga (ilegivel != vazio).
+    public static func read(dir: String) throws -> String {
+        let data = try Data(contentsOf: URL(fileURLWithPath: dir).appendingPathComponent("SKILL.md"))
+        guard let s = String(data: data, encoding: .utf8) else { throw CocoaError(.fileReadInapplicableStringEncoding) }
+        return s
+    }
+}

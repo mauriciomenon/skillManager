@@ -36,6 +36,7 @@ import SkillCore
     struct ItemGroup: Identifiable { let id = UUID(); let items: [CatalogItem] }
     var editingRestriction: ItemGroup?
     var editingTheme: ItemGroup?
+    var openDoc: ItemGroup?                          // folha do SKILL.md: ler o arquivo e corrigir description/name
     var confirmingRestore: ItemGroup?                // restaurar em lote (so copias VERIFICADAS) aguardando confirmacao
     var restoring: RestoreCandidate?                 // candidata NAO verificada aguardando confirmacao explicita
     /// Ordem da tabela (clique no cabecalho da coluna); varios criterios se empilham.
@@ -378,6 +379,24 @@ import SkillCore
         paletteName = name
         guard let db else { return }
         Task { do { try await db.set("palette", name ?? "") } catch { status = "tema nao salvo: \(error)" } }
+    }
+
+    /// Grava `key` no SKILL.md de TODAS as copias identicas do item (backup antes de cada uma), registra no log e reescaneia.
+    /// Devolve o erro em texto (nil = ok) para a folha mostrar sem fechar.
+    func saveDocField(_ item: CatalogItem, key: String, value: String) async -> String? {
+        let dirs = item.keys
+        let backup = Backup(root: StateBackup.appSupport.appendingPathComponent("backups"))
+        let result: String?
+        do {
+            let n = try await Task.detached { try SkillDoc.save(dirs: dirs, key: key, value: value, backup: backup) }.value
+            result = nil
+            do { try await db?.log("info", "SKILL.md de \(item.name): \(key) alterado em \(n) cópia(s)") } catch { status = "log falhou: \(error)" }
+        } catch {
+            result = "\(error)"
+            do { try await db?.log("error", "SKILL.md de \(item.name): \(error)") } catch { status = "log falhou: \(error)" }
+        }
+        await rescan()   // mesmo em falha parcial: o que foi gravado tem de aparecer
+        return result
     }
 
     func loadDetail() async {

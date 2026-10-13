@@ -209,6 +209,9 @@ struct DetailView: View {
                 }
             }
             if !item.description.isEmpty { Text(item.description).font(.callout).foregroundStyle(skin.muted).textSelection(.enabled) }
+            if !item.broken {
+                Button { model.openDoc = Model.ItemGroup(items: [item]) } label: { Label("Ler e corrigir o SKILL.md…", systemImage: "doc.text") }
+            }
 
             group("De onde vem") {
                 fact("Origem", item.broken ? "—" : item.provenanceLabel)
@@ -283,6 +286,9 @@ struct DetailView: View {
                                 Text(g.impact).font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
                                 Text("O que fazer: \(g.fix)").font(.caption).fixedSize(horizontal: false, vertical: true)
                                 if !i.detail.isEmpty { Text("Detalhe: \(i.detail)").font(.caption.monospaced()).foregroundStyle(skin.muted).textSelection(.enabled) }
+                                if ["HEAVY_DESC", "LONG_DESC", "NO_DESCRIPTION", "NAME_MISMATCH"].contains(i.code) {
+                                    Button("Corrigir aqui…") { model.openDoc = Model.ItemGroup(items: [item]) }.controlSize(.small)
+                                }
                             }
                         }
                     }
