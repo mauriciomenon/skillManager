@@ -24,7 +24,8 @@ public extension Database {
     /// Item vivo = mesmo caminho real; item de skill perdida = links quebrados dessa pasta.
     func rawExposures(of item: CatalogItem) throws -> [Exposure] {
         let all = try exposures(of: item.dir).compactMap(Self.exposure).filter { $0.kind == item.kind }
-        return item.broken ? all.filter { $0.realPath == nil } : all.filter { $0.realPath == item.key }
+        let keys = Set(item.keys)
+        return item.broken ? all.filter { $0.realPath == nil } : all.filter { $0.realPath.map(keys.contains) == true }
     }
 
     /// Chave canonica de um link: pasta-pai RESOLVIDA + nome. Duas ferramentas cujos caminhos textuais diferem mas que caem no mesmo

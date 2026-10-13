@@ -33,6 +33,23 @@ public struct CatalogItem: Identifiable, Hashable, Sendable {
         if c[j].range(of: #"^[0-9a-f]{8}-[0-9a-f-]{4,}"#, options: .regularExpression) != nil { return "sincronizado \(c[j].prefix(8))" }
         return c[j]
     }
+    /// Caminhos reais de TODAS as copias agrupadas neste item (a mesma skill replicada em varias ferramentas = UM item). Vazio = so `key`.
+    public internal(set) var memberKeys: [String] = []
+    public var keys: [String] { memberKeys.isEmpty ? [key] : memberKeys }
+    /// Quantas COPIAS reais (pastas distintas) existem; `copies` conta caminhos/atalhos.
+    public var realCopies: Int { keys.count }
+
+    /// Junta outra copia IDENTICA (mesmo nome, tipo e conteudo) neste item. A representante preferida e a da pasta global.
+    mutating func absorb(_ o: CatalogItem) {
+        let wasDepot = inDepot
+        memberKeys = keys + o.keys
+        tools = Set(tools).union(o.tools).sorted()
+        copies += o.copies
+        if o.health > health { health = o.health; topIssue = o.topIssue }
+        issueCount += o.issueCount
+        if !wasDepot && o.inDepot { key = o.key }
+    }
+
     /// Codigo do aviso MAIS GRAVE desta skill (para a coluna "Estado" dizer o que e, em vez de so uma cor) e quantos avisos ha.
     public internal(set) var topIssue: String? = nil
     public internal(set) var issueCount = 0
@@ -176,8 +193,16 @@ public extension Database {
         }
         // Skill PERDIDA = um item so, nao um por ferramenta: o mesmo nome com links quebrados em 56 ferramentas e UMA skill sumida
         // (e a acao -- restaurar, reapontar, remover -- vale para todos os links dela).
-        var out: [CatalogItem] = [], at: [String: Int] = [:]
+        // A MESMA skill replicada em varias ferramentas (copias reais de conteudo identico, caminhos diferentes) e UM item: antes
+        // `qt-cmake-project` aparecia 70 vezes. Agrupa por (tipo, pasta, hash do conteudo, plugin dono); conteudo diferente = outro item.
+        var grouped: [CatalogItem] = [], gAt: [String: Int] = [:]
         for it in built2 {
+            guard !it.broken, let h = it.contentHash else { grouped.append(it); continue }
+            let gk = "\(it.kind.rawValue)|\(it.dir)|\(h)|\(it.container ?? "")"
+            if let i = gAt[gk] { grouped[i].absorb(it) } else { gAt[gk] = grouped.count; grouped.append(it) }
+        }
+        var out: [CatalogItem] = [], at: [String: Int] = [:]
+        for it in grouped {
             guard it.broken else { out.append(it); continue }
             let k = "broken:\(it.kind.rawValue):\(it.dir)"
             if let i = at[k] {
@@ -193,7 +218,7 @@ public extension Database {
         let ids: [Int64] = item.broken
             ? try query("SELECT id, path FROM skill WHERE real_path IS NULL AND kind = ?", [.text(item.kind.rawValue)])
                 .filter { $0["path"]?.string.map { URL(fileURLWithPath: $0).lastPathComponent } == item.dir }.compactMap { $0["id"]?.int }
-            : try query("SELECT id FROM skill WHERE COALESCE(real_path, path) = ? AND kind = ?", [.text(item.key), .text(item.kind.rawValue)]).compactMap { $0["id"]?.int }
+            : try item.keys.flatMap { k in try query("SELECT id FROM skill WHERE COALESCE(real_path, path) = ? AND kind = ?", [.text(k), .text(item.kind.rawValue)]).compactMap { $0["id"]?.int } }
         var seenCode = Set<String>(), issues: [(code: String, severity: String, detail: String)] = []
         for id in ids {
             for r in try query("SELECT code, severity, detail FROM issue WHERE skill_id = ? ORDER BY CASE severity WHEN 'bad' THEN 0 ELSE 1 END, code", [.int(id)]) {

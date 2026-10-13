@@ -24,7 +24,7 @@ struct SidebarView: View {
                 row(Entry(id: .recovery, title: "Sumiram da pasta global", icon: "arrow.uturn.backward.circle", tint: skin.bad))
             }
             Section("Outras pastas") {
-                row(Entry(id: .folders, title: "Pastas de ferramentas e projetos", icon: "folder.badge.plus", tint: skin.accent))
+                row(Entry(id: .folders, title: "Pastas e projetos", icon: "folder.badge.plus", tint: skin.accent))
             }
             Section("Registro") {
                 row(Entry(id: .history, title: "Histórico e log", icon: "clock.arrow.circlepath"))
@@ -45,13 +45,24 @@ struct SidebarView: View {
     private func row(_ e: Entry) -> some View {
         let n: Int
         switch e.id { case .filter(let f): n = model.count(f); case .recovery: n = model.lostNames.count; case .folders: n = model.proposedFolders.count; case .history: n = model.recoveries.count }
-        return HStack {
-            Label { Text(e.title).lineLimit(1) } icon: { Image(systemName: e.icon).foregroundStyle(e.tint ?? skin.muted) }
-            Spacer(minLength: 4)
-            Text("\(n)").font(.callout.monospacedDigit()).foregroundStyle(skin.muted)
-        }
+        return SidebarRowView(title: e.title, icon: e.icon, tint: e.tint, count: n)
         .tag(e.id)
         .opacity(n == 0 && e.id != .filter(.all) ? 0.55 : 1)
+    }
+}
+
+/// Linha da barra lateral: o icone colorido e a contagem cinza viram BRANCOS quando a linha esta selecionada (senao somem no azul).
+struct SidebarRowView: View {
+    let title: String, icon: String, tint: Color?, count: Int
+    @Environment(\.skin) private var skin
+    @Environment(\.backgroundProminence) private var prominence
+    var body: some View {
+        let sel = prominence == .increased
+        HStack {
+            Label { Text(title).lineLimit(1).truncationMode(.tail) } icon: { Image(systemName: icon).foregroundStyle(sel ? Color.white : (tint ?? skin.muted)) }
+            Spacer(minLength: 4)
+            Text("\(count)").font(.callout.monospacedDigit()).foregroundStyle(sel ? Color.white.opacity(0.85) : skin.muted)
+        }
     }
 }
 
@@ -86,26 +97,27 @@ struct SkillList: View {
             TableColumn("Nome", value: \.name) { item in
                 HStack(spacing: 6) {
                     Image(systemName: item.broken ? "link.badge.plus" : item.health == .ok ? "circle.fill" : "exclamationmark.triangle.fill")
-                        .font(.caption).foregroundStyle(skin.color(item.health)).frame(width: 14)
-                    Text(item.name).font(.body.weight(.medium)).lineLimit(1)
-                    if item.restrictedTo != nil { Image(systemName: "lock.fill").font(.caption2).foregroundStyle(skin.muted) }
-                    if item.verified { Image(systemName: "checkmark.seal.fill").font(.caption2).foregroundStyle(skin.ok).help("Conteúdo confere com o registro do npx skills") }
+                        .font(.caption).tinted(health: item.health == .ok ? .ok : item.health).frame(width: 14)
+                    Text(item.name).font(.body.weight(.medium)).lineLimit(1).truncationMode(.middle).tinted(.fg)
+                    if item.realCopies > 1 { Text("×\(item.realCopies)").font(.caption.monospacedDigit()).tinted(.muted).help("\(item.realCopies) cópias idênticas desta skill") }
+                    if item.restrictedTo != nil { Image(systemName: "lock.fill").font(.caption2).tinted(.muted) }
+                    if item.verified { Image(systemName: "checkmark.seal.fill").font(.caption2).tinted(.ok).help("Conteúdo confere com o registro do npx skills") }
                 }
-            }.width(min: 130, ideal: 190)
+            }.width(min: 170, ideal: 240)
             TableColumn("Estado", value: \.health) { item in
-                Text(item.healthTitle).font(.callout).foregroundStyle(item.health == .ok ? skin.muted : skin.color(item.health)).lineLimit(1)
+                Text(item.healthTitle).font(.callout).tinted(health: item.health).lineLimit(1)
                     .help(item.topIssue.map { IssueGuide.guide($0).impact } ?? "Sem avisos")
-            }.width(min: 90, ideal: 130)
+            }.width(min: 130, ideal: 170)
             TableColumn("Origem", value: \.provenanceLabel) { item in
-                Text(item.broken ? "—" : item.provenanceLabel).font(.callout).lineLimit(1).help("De onde esta skill vem")
-            }.width(min: 100, ideal: 170)
+                Text(item.broken ? "—" : item.provenanceLabel).font(.callout).lineLimit(1).truncationMode(.tail).tinted(.fg).help(item.broken ? "" : item.provenanceLabel)
+            }.width(min: 200, ideal: 270)
             TableColumn("Ferramentas", value: \.harnessCount) { item in
-                HStack(spacing: 6) { Text("\(item.harnessCount)").font(.callout.monospacedDigit()).frame(minWidth: 22, alignment: .trailing); ToolChips(tools: item.harnesses, max: 1) }
-            }.width(min: 90, ideal: 150)
+                HStack(spacing: 6) { Text("\(item.harnessCount)").font(.callout.monospacedDigit()).tinted(.fg).frame(minWidth: 24, alignment: .trailing); ToolChips(tools: item.harnesses, max: 1) }
+            }.width(min: 130, ideal: 180)
             // Descricao por ULTIMO e flexivel: ocupa o que sobra, sem empurrar as colunas importantes para fora da tela.
             TableColumn("Descrição", value: \.description) { item in
-                Text(item.description.isEmpty ? "—" : item.description).font(.callout).foregroundStyle(skin.muted).lineLimit(2).help(item.description)
-            }.width(min: 140, ideal: 340)
+                Text(item.description.isEmpty ? "—" : item.description).font(.callout).tinted(.muted).lineLimit(2).help(item.description)
+            }.width(min: 160, ideal: 360)
         }
         .scrollContentBackground(.hidden)
         .overlay {

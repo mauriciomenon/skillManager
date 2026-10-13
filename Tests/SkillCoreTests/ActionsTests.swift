@@ -18,7 +18,8 @@ import Testing
     try folder(depot, "s1"); try folder(depot, "s2")
     try fm.createDirectory(at: bob, withIntermediateDirectories: true); try fm.createDirectory(at: aug, withIntermediateDirectories: true)
     for n in ["s1", "s2"] { try fm.createSymbolicLink(at: bob.appendingPathComponent(n), withDestinationURL: depot.appendingPathComponent(n)) }
-    try folder(aug, "s1")                                                    // OUTRA skill "s1": copia real em augment (mesmo nome, outro conteudo/caminho)
+    try folder(aug, "s1")                                                    // outra pasta "s1" em augment...
+    try Data("---\nname: s1\ndescription: d\n---\nCONTEUDO DIFERENTE\n".utf8).write(to: aug.appendingPathComponent("s1/SKILL.md"))   // ...com OUTRO conteudo = outra skill (copia identica seria o mesmo item)
     let r = SkillScanner.inspect(StandardRoots.all(home: home, lock: lock))
     let db = try Database(path: ":memory:")
     try await db.ingest(r.infos, origins: [:], lock: LockFile.Snapshot(version: 3, entries: [:]), exposures: r.exposures)
