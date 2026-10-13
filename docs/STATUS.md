@@ -68,8 +68,8 @@ Pendências conhecidas: cache de hash por (caminho, tamanho, data); uma janela e
 Em ordem de gravidade. Marcar aqui ao entregar.
 1. Desligar só no Codex (`[[skills.config]] enabled=false` por caminho do SKILL.md) — hoje só limpa entradas órfãs.
 2. Ligar/desligar PLUGIN inteiro do Claude (`enabledPlugins` no settings.json).
-3. Skills protegidas (plano inicial: superpowers, ponytail, surgical-patch, i-have-adhd, coderabbit-review, systematic-debugging, external-model-audit-coordinator): nenhuma ação em massa as remove.
-4. Confirmar no fonte do CLI `skills` se `update` recria atalho removido de uma ferramenta.
+3. ~~Skills protegidas~~ FEITO: tabela `skill_protected` (v9, semente do plano), recusa em todo plano de tirar de ferramenta e no desinstalar; botão Proteger/Liberar no painel e na seleção; selo na lista. Teste: `ProtectedTests`.
+4. ~~Confirmar se `update` recria atalho~~ CONFIRMADO no fonte (vercel-labs/skills `update.ts`/`add.ts`): `update -g` roda `add -g -y` sem `-a` = todas as ferramentas detectadas. Resposta: `tool_exclusion` (v8) + filtro "Voltaram depois de tiradas" + sugestão "Tirar de novo". Teste: `ReappearedTests`.
 5. "Backup de lista": inventário em backup e exportável (CSV/JSON).
 6. Editar o SKILL.md inteiro no app (hoje: description e name).
 7. Orçamento de contexto gerenciado: limite por ferramenta e alerta.
@@ -77,6 +77,9 @@ Em ordem de gravidade. Marcar aqui ao entregar.
 9. Converter cópia ↔ atalho (ciclo D).
 10. Projetos: ações por projeto.
 11. Instalar/atualizar pela tela: rodar de verdade uma vez (com o usuário).
+
+Também entregue nesta rodada (visto com a janela ativa): favoritas; Claude sem duplicatas (`ClaudePlugins`: só `installed_plugins.json` e geração com `.meta.json`; nunca `.trash`/`marketplaces`); desligar só no Claude (`skillOverrides`); tirar de várias ferramentas numa leva (plugin nunca vai para a Lixeira); clique direito na lista (filtrar/excluir por coluna), em "Onde aparece" e nas ferramentas da barra lateral; busca na lista do meio; colunas que encolhem; painel da skill à direita ou embaixo (menu Skills, ⌘⌥↓/⌘⌥→; embaixo as seções ficam lado a lado); ícone do app.
+**Layout**: a barra lateral esquerda NÃO deve ser mexida (pedido explícito do usuário).
 
 ## O que você pediu e ainda não está pronto
 1. ~~Corrigir avisos pelo app e ler o SKILL.md~~ FEITO (`SkillDoc` + `SkillDocSheet`): painel → "Ler e corrigir o SKILL.md…" ou "Corrigir aqui…" no aviso. Edita description e "usar o nome da pasta"; grava em todas as cópias idênticas com backup. Visto com a janela ativa (folha aberta numa skill real); o SALVAR só foi provado por teste (o seletor de pastas do sistema não aceita clique automático para aprovar uma pasta de teste).

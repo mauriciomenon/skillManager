@@ -20,3 +20,5 @@
 - Usuario nao quer jargao ("deposito", "candidatas", "slop"): texto de UI em portugues claro (pasta global, atalho, desinstalar).
 - ~/.claude/plugins tem .trash, marketplaces e geracoes ~gN: so installed_plugins.json + .meta.json contam (ClaudePlugins.swift).
 - ~/.claude/skills e symlink p/ ~/.agents/skills: tirar so do Claude = skillOverrides off (ToolConfig.setClaudeOff), nunca apagar.
+- Usuario: NUNCA mexer na barra lateral esquerda; mudanca de layout so com desenho aprovado antes (AskUserQuestion+preview).
+- skills update -g = add -g -y sem -a: recria atalho em TODAS as ferramentas (tool_exclusion trata).

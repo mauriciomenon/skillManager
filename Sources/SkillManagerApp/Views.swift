@@ -230,7 +230,8 @@ struct SectionsLayout<Content: View>: View {
     @ViewBuilder let content: () -> Content
     var body: some View {
         if wide {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 360, maximum: 640), spacing: 16, alignment: .top)], alignment: .leading, spacing: 16) { content() }
+            // Uma linha, caixas de MESMA largura (maxWidth infinito divide igual) e MESMA altura (a da mais alta: fixedSize vertical).
+            HStack(alignment: .top, spacing: 16) { content() }.fixedSize(horizontal: false, vertical: true)
         } else {
             VStack(alignment: .leading, spacing: 18) { content() }
         }
@@ -418,9 +419,10 @@ struct DetailView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title.uppercased()).font(.caption.weight(.semibold)).foregroundStyle(skin.muted).tracking(0.6)
             VStack(alignment: .leading, spacing: 8, content: body)
-                .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12).frame(maxWidth: .infinity, maxHeight: wide ? .infinity : nil, alignment: .topLeading)   // embaixo: estica ate a mais alta
                 .background(skin.panel, in: RoundedRectangle(cornerRadius: 10))
         }
+        .frame(maxWidth: .infinity, maxHeight: wide ? .infinity : nil, alignment: .topLeading)
     }
     private func fact(_ k: String, _ v: String, mono: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 1) {

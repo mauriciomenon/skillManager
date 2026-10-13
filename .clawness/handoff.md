@@ -1,13 +1,13 @@
-# Handoff — SkillManager (2026-10-12 23:20)
+# Handoff — SkillManager (2026-10-13 00:55)
 
-Todos os pedidos explícitos do usuário (abertura e a lista de 6) estão em `main` (96 testes). O que foi visto na tela e o que só foi provado por teste: `docs/STATUS.md`.
+Em `main`, tudo commitado, 105 testes. Estado e pendências: `docs/STATUS.md`, seção "Auditoria" (itens 1–11; 3 e 4 feitos).
 
-**Próxima ação**: o que sobra em `docs/STATUS.md` como falta/parcial, nesta ordem: (1) converter cópia ↔ atalho (ciclo D: `LinkOps` + `Restore` já existem); (2) exportar a lista (CSV da visão atual, em `SkillTable.swift`); (3) atualizar a própria ferramenta (brew/npm, a partir de `ToolInfo.manager`, sempre mostrando o comando antes); (4) reconhecer outros instaladores na origem.
+**Próxima ação**: item 1 da Auditoria, "desligar só no Codex". Em `Sources/SkillCore/ToolConfig.swift`, acrescentar `setCodexOff(paths:off:home:backup:)`, espelho de `setClaudeOff`: off acrescenta `[[skills.config]]\nenabled = false\npath = "<dir>/SKILL.md"`, on remove com `removeCodexRefs`. Teste em `ToolConfigTests`. Botão no painel (`Views.swift`, perto de "Desligar só no Claude"), na seleção (`Filters.swift` BulkDetail) e no menu da ferramenta codex (`toolMenu`). Depois os itens 2, 5 e 6.
 
-**Pergunta em aberto**: nenhuma.
+**Regras do usuário (custaram caro)**: NUNCA mexer na barra lateral esquerda. Mudança de layout só depois de mostrar um desenho (AskUserQuestion com preview) e ter aprovação. Ver a tela com a janela ativa antes de dizer "pronto". Não terminar o turno com "qual vem agora?".
 
-**Armadilhas**: menus e o seletor de pastas do sistema não aceitam clique automático (`press_key` com atalho de menu funciona); `fixedSize(vertical:)` em texto longo empurrou a tela para cima (use `lineLimit`); sem heredoc; o guard bloqueia `$VAR` e barra invertida no Bash.
+**Armadilhas**: o guard bloqueia `$VAR`, `$(...)`, barra invertida e `sed -i` com texto longo (use Edit); sem heredoc; menus do sistema não aceitam clique automático (use atalho com `press_key`); o `tab` manda o foco para a busca.
 
-Não commitado: nada.
+Não commitado: nada. Perguntas em aberto: nenhuma.
 
 **Autostart:** no
