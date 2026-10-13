@@ -1,7 +1,7 @@
 import Foundation
 
 // MARK: Filtros combinaveis (barra acima da lista). Todos os grupos se somam (E); dentro de um grupo vale "qualquer um" (OU).
-public struct CatalogCriteria: Equatable, Sendable {
+public struct CatalogCriteria: Equatable, Sendable, Codable {
     /// Filtro por DE ONDE a skill vem (ver `CatalogItem.Provenance`), nao so "tem ou nao entrada no lock".
     public enum OriginRule: String, CaseIterable, Sendable { case any, npx, plugin, bundled, unknown
         public var label: String {

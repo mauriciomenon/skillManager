@@ -109,7 +109,7 @@ public struct CatalogItem: Identifiable, Hashable, Sendable {
 }
 
 /// Filtros da barra lateral. Predicado puro (testavel), sem UI.
-public enum CatalogFilter: Hashable, Sendable {
+public enum CatalogFilter: Hashable, Sendable, Codable {
     case all, problems, broken, plugins, noOrigin, verified, restricted, misplaced
     case tool(String), theme(String), project(String)
 

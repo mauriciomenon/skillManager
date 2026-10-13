@@ -3,7 +3,7 @@ import SkillCore
 
 /// Estado da UI. Todo trabalho pesado (scan/sqlite) roda em Task fora da main; as views so renderizam `items`.
 @MainActor @Observable final class Model {
-    enum SidebarItem: Hashable { case filter(CatalogFilter), recovery, folders, history }
+    enum SidebarItem: Hashable { case filter(CatalogFilter), recovery, folders, history, view(String) }
     struct BackupRow: Identifiable, Equatable {
         let url: URL; let date: Date; let kind: String; let verification: BackupVerification; var rehearsal: Bool?
         var id: String { url.path }
@@ -27,6 +27,8 @@ import SkillCore
 
     var items: [CatalogItem] = []
     var query = ""
+    var grouping: Grouping = .none
+    var savedViews: [SavedView] = []
     var sidebar: SidebarItem = .filter(.all)
     var filter: CatalogFilter { if case .filter(let f) = sidebar { f } else { .all } }
     var lost: [String: [RestoreCandidate]] = [:]     // skills que o lock conhece e o deposito perdeu, com copias reais achadas
@@ -155,6 +157,24 @@ import SkillCore
                 proposal = Proposal(kind: .removeMisplaced, items: [item], plan: plan, customTitle: "Ferramentas de “\(item.name)”: ligar \(add.count), desligar \(remove.count)")
             } catch { status = "não foi possível planejar: \(error)" }
         }
+    }
+
+    // MARK: Visoes salvas (filtro da lateral + filtros + busca + agrupamento)
+    func saveCurrentView(named raw: String) {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let db, !name.isEmpty else { return }
+        let v = SavedView(name: name, filter: filter, criteria: criteria, query: query, grouping: grouping)
+        Task {
+            do { savedViews = try await db.saveView(v); status = "visão “\(name)” salva" } catch { status = "visão não salva: \(error)" }
+        }
+    }
+    func applyView(_ name: String) {
+        guard let v = savedViews.first(where: { $0.name == name }) else { return }
+        sidebar = .filter(v.filter); criteria = v.criteria; query = v.query; grouping = v.grouping
+    }
+    func deleteView(_ name: String) {
+        guard let db else { return }
+        Task { do { savedViews = try await db.deleteView(name) } catch { status = "visão não apagada: \(error)" } }
     }
 
     func restoreVerified(_ items: [CatalogItem]) {
@@ -427,6 +447,7 @@ import SkillCore
             let db = try Database(path: StateBackup.databaseURL.path)
             self.db = db
             if let p = try await db.setting("palette"), !p.isEmpty { paletteName = p }
+            do { savedViews = try await db.savedViews() } catch { status = "visões salvas ilegíveis (não foram apagadas): \(error)" }
             items = try await db.catalog()  // ultimo estado conhecido aparece ANTES do scan e sobrevive a scan abortado
             await refreshActions()
             Task { await discoverLaunchers() }     // roda `--version` dos binarios: fora do caminho do scan

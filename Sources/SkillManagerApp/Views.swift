@@ -9,7 +9,10 @@ struct SidebarView: View {
     private struct Entry: Identifiable { let id: Model.SidebarItem; let title: String; let icon: String; var tint: Color? = nil }
 
     var body: some View {
-        List(selection: Binding<Model.SidebarItem?>(get: { model.sidebar }, set: { if let s = $0 { model.sidebar = s } })) {
+        List(selection: Binding<Model.SidebarItem?>(get: { model.sidebar }, set: { s in
+            guard let s else { return }
+            if case .view(let n) = s { model.applyView(n) } else { model.sidebar = s }   // visao salva = aplica e volta ao filtro dela
+        })) {
             Section("Biblioteca") {
                 row(Entry(id: .filter(.all), title: "Todas", icon: "square.stack.3d.up"))
                 row(Entry(id: .filter(.problems), title: "Com problema", icon: "exclamationmark.triangle", tint: skin.warn))
@@ -19,6 +22,15 @@ struct SidebarView: View {
                 row(Entry(id: .filter(.restricted), title: "Restritas", icon: "lock"))
                 row(Entry(id: .filter(.plugins), title: "De plugins", icon: "puzzlepiece.extension"))
                 row(Entry(id: .filter(.noOrigin), title: "Origem desconhecida", icon: "questionmark.folder"))
+            }
+            if !model.savedViews.isEmpty {
+                Section("Visões salvas") {
+                    ForEach(model.savedViews) { v in
+                        Label(v.name, systemImage: "line.3.horizontal.decrease.circle").lineLimit(1)
+                            .tag(Model.SidebarItem.view(v.name))
+                            .contextMenu { Button("Apagar visão “\(v.name)”", role: .destructive) { model.deleteView(v.name) } }
+                    }
+                }
             }
             Section("Recuperação") {
                 row(Entry(id: .recovery, title: "Sumiram da pasta global", icon: "arrow.uturn.backward.circle", tint: skin.bad))
@@ -53,7 +65,7 @@ struct SidebarView: View {
 
     private func row(_ e: Entry) -> some View {
         let n: Int
-        switch e.id { case .filter(let f): n = model.count(f); case .recovery: n = model.lostNames.count; case .folders: n = model.proposedFolders.count; case .history: n = model.recoveries.count }
+        switch e.id { case .filter(let f): n = model.count(f); case .recovery: n = model.lostNames.count; case .folders: n = model.proposedFolders.count; case .history: n = model.recoveries.count; case .view: n = 0 }
         return SidebarRowView(title: e.title, icon: e.icon, tint: e.tint, count: n)
         .tag(e.id)
         .opacity(n == 0 && e.id != .filter(.all) ? 0.55 : 1)
@@ -85,6 +97,7 @@ struct SkillList: View {
         case .recovery: RecoveryView(model: model)
         case .folders: FoldersView(model: model)
         case .history: HistoryView(model: model)
+        case .view: list
         case .filter: list
         }
     }
@@ -95,39 +108,15 @@ struct SkillList: View {
             if case .filter(.tool(let t)) = model.sidebar { ToolHeader(model: model, tool: t) }
             SuggestionsBanner(model: model)
             FilterBar(model: model)
+            ViewBar(model: model)
             rows
         }
         .navigationSplitViewColumnWidth(min: 560, ideal: 820)
     }
 
-    /// Tabela com colunas (clique no cabecalho para ordenar; arraste a divisoria para alargar). A descricao tem coluna propria.
+    /// Tabela (SkillTable.swift): ordenar pelo cabecalho, colunas escolhidas pelo usuario, secoes quando agrupada.
     private var rows: some View {
-        Table(model.visible, selection: $model.selection, sortOrder: $model.sortOrder) {
-            TableColumn("Nome", value: \.name) { item in
-                HStack(spacing: 6) {
-                    Image(systemName: item.broken ? "link.badge.plus" : item.health == .ok ? "circle.fill" : "exclamationmark.triangle.fill")
-                        .font(.caption).tinted(health: item.health == .ok ? .ok : item.health).frame(width: 14)
-                    Text(item.name).font(.body.weight(.medium)).lineLimit(1).truncationMode(.middle).tinted(.fg)
-                    if item.realCopies > 1 { Text("×\(item.realCopies)").font(.caption.monospacedDigit()).tinted(.muted).help("\(item.realCopies) cópias idênticas desta skill") }
-                    if item.restrictedTo != nil { Image(systemName: "lock.fill").font(.caption2).tinted(.muted) }
-                    if item.verified { Image(systemName: "checkmark.seal.fill").font(.caption2).tinted(.ok).help("Conteúdo confere com o registro do npx skills") }
-                }
-            }.width(min: 170, ideal: 240)
-            TableColumn("Estado", value: \.health) { item in
-                Text(item.healthTitle).font(.callout).tinted(health: item.health).lineLimit(1)
-                    .help(item.topIssue.map { IssueGuide.guide($0).impact } ?? "Sem avisos")
-            }.width(min: 130, ideal: 170)
-            TableColumn("Origem", value: \.provenanceLabel) { item in
-                Text(item.broken ? "—" : item.provenanceLabel).font(.callout).lineLimit(1).truncationMode(.tail).tinted(.fg).help(item.broken ? "" : item.provenanceLabel)
-            }.width(min: 200, ideal: 270)
-            TableColumn("Ferramentas", value: \.harnessCount) { item in
-                HStack(spacing: 6) { Text("\(item.harnessCount)").font(.callout.monospacedDigit()).tinted(.fg).frame(minWidth: 24, alignment: .trailing); ToolChips(tools: item.harnesses, max: 1) }
-            }.width(min: 130, ideal: 180)
-            // Descricao por ULTIMO e flexivel: ocupa o que sobra, sem empurrar as colunas importantes para fora da tela.
-            TableColumn("Descrição", value: \.description) { item in
-                Text(item.description.isEmpty ? "—" : item.description).font(.callout).tinted(.muted).lineLimit(2).help(item.description)
-            }.width(min: 160, ideal: 360)
-        }
+        SkillTable(model: model)
         .scrollContentBackground(.hidden)
         .overlay {
             if model.visible.isEmpty {
