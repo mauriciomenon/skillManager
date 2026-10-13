@@ -4,6 +4,7 @@ import SkillCore
 // MARK: Barra lateral — filtros com contagem (o que o usuario quer saber: "quantas tem problema?", "o que so o Claude ve?")
 struct SidebarView: View {
     @Bindable var model: Model
+    var embedded = false   // embaixo da lista: sem a largura de coluna de barra lateral (senao aperta a lista)
     @Environment(\.skin) private var skin
 
     private struct Entry: Identifiable { let id: Model.SidebarItem; let title: String; let icon: String; var tint: Color? = nil }
@@ -53,7 +54,11 @@ struct SidebarView: View {
                 row(Entry(id: .history, title: "Histórico e log", icon: "clock.arrow.circlepath"))
             }
             if !model.tools.isEmpty {
-                Section("Ferramentas") { ForEach(model.tools, id: \.self) { row(Entry(id: .filter(.tool($0)), title: $0, icon: "terminal")) } }
+                Section("Ferramentas") {
+                    ForEach(model.tools, id: \.self) { t in
+                        row(Entry(id: .filter(.tool(t)), title: t, icon: "terminal")).contextMenu { toolMenu(t) }
+                    }
+                }
             }
             if !model.themes.isEmpty {
                 Section("Temas") { ForEach(model.themes, id: \.self) { row(Entry(id: .filter(.theme($0)), title: $0, icon: "tag")) } }
@@ -62,7 +67,29 @@ struct SidebarView: View {
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
         .background(skin.panel)
-        .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 320)
+        .navigationSplitViewColumnWidth(min: embedded ? 200 : 210, ideal: embedded ? 1060 : 240, max: embedded ? 4000 : 320)
+    }
+
+    /// Clique direito numa ferramenta da barra lateral: as acoes da pagina dela, sem precisar abrir a pagina.
+    @ViewBuilder private func toolMenu(_ t: String) -> some View {
+        let all = model.items.filter { $0.harnesses.contains(t) }
+        Button("Tirar todas as skills de \(t)… (\(all.count))") { model.openToolRemoval(tool: t, onlySelected: false) }
+        if !model.selection.isEmpty {
+            Button("Tirar as \(model.selectedItems.count) selecionadas de \(t)…") { model.openToolRemoval(tool: t, onlySelected: true) }
+        }
+        if t == "claude-code" {
+            Divider()
+            if !model.selection.isEmpty {
+                Button("Desligar as \(model.selectedItems.count) selecionadas só no Claude") { model.setClaudeOff(model.selectedItems, off: true) }
+                Button("Religar as selecionadas no Claude") { model.setClaudeOff(model.selectedItems, off: false) }
+            }
+            Button("Revisar entradas do settings.json…") { model.reviewingConfig = "claude-code" }
+        }
+        if t == "codex" || t == "codex-home" { Divider(); Button("Revisar entradas do config.toml…") { model.reviewingConfig = "codex" } }
+        Divider()
+        Button("Abrir a página de \(t)") { model.sidebar = .filter(.tool(t)) }
+        Button("Na lista: só as vistas por \(t)") { model.addColumnFilter(.init(column: .tool, value: t, exclude: false)) }
+        Button("Na lista: sem as vistas por \(t)") { model.addColumnFilter(.init(column: .tool, value: t, exclude: true)) }
     }
 
     private func row(_ e: Entry) -> some View {

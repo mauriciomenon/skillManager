@@ -30,6 +30,7 @@ public struct LinkRefusal: Equatable, Sendable {
         case exists               // ja existe algo no caminho
         case changedSincePlan     // o disco mudou entre planejar e aplicar
         case sharedWithAllowedTool // o mesmo link e usado por uma ferramenta PERMITIDA: remover tiraria a skill dela tambem
+        case protected            // skill protegida pelo usuario: nenhuma acao a tira
     }
     public let path: String
     public let why: Why
@@ -47,6 +48,7 @@ public extension LinkRefusal.Why {
         case .exists: "já existe algo nesse caminho"
         case .changedSincePlan: "o disco mudou desde o plano; reabra a ação"
         case .sharedWithAllowedTool: "uma ferramenta permitida usa este mesmo atalho: removê-lo tiraria a skill dela também"
+        case .protected: "skill protegida: libere a proteção no painel dela antes"
         }
     }
 }

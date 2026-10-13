@@ -39,8 +39,12 @@ public extension Database {
         let depot = lock.skillsDir.resolvingSymlinksInPath().path
         var out: [ToolRemovalPlan.Entry] = []
         let rows = try query("SELECT * FROM exposure WHERE tool = ? AND scope = 'global' ORDER BY skill_dir, path", [.text(tool)])
+        let protected = try protectedDirs()
         for e in rows.compactMap(Self.exposure) {
             if let dirs, !dirs.contains(e.skillDir) { continue }
+            if protected.contains(e.skillDir) {
+                out.append(.init(dir: e.skillDir, path: e.path, action: .cannot, detail: "skill protegida: libere a proteção no painel dela antes")); continue
+            }
             let parent = URL(fileURLWithPath: e.path).deletingLastPathComponent().resolvingSymlinksInPath().path
             func entry(_ a: ToolRemovalPlan.Action, _ d: String) -> ToolRemovalPlan.Entry { .init(dir: e.skillDir, path: e.path, action: a, detail: d) }
             if parent == depot { out.append(entry(.cannot, "esta ferramenta lê a pasta global direto: não existe atalho dela para remover")); continue }

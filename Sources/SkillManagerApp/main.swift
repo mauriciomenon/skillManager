@@ -10,12 +10,15 @@ struct ContentView: View {
     var body: some View {
         Group {
             if sidebarAtBottom {
-                HSplitView {
+                // MESMA janela de sempre (lista no meio, painel a direita); so a barra lateral fica embaixo da lista.
+                NavigationSplitView {
                     VSplitView {
-                        SkillList(model: model).frame(minHeight: 260, maxHeight: .infinity)
-                        SidebarView(model: model).frame(minHeight: 120, idealHeight: 240, maxHeight: .infinity)
-                    }.frame(minWidth: 560, maxWidth: .infinity, maxHeight: .infinity).layoutPriority(1)
-                    DetailView(model: model).frame(minWidth: 300, idealWidth: 380, maxHeight: .infinity)
+                        SkillList(model: model).frame(minHeight: 300, maxHeight: .infinity)
+                        SidebarView(model: model, embedded: true).frame(minHeight: 160, idealHeight: 300, maxHeight: .infinity)
+                    }
+                    .navigationSplitViewColumnWidth(min: 560, ideal: 1060)
+                } detail: {
+                    DetailView(model: model)
                 }
             } else {
                 NavigationSplitView(columnVisibility: $columns) {

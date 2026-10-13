@@ -61,6 +61,11 @@ public extension Database {
     /// Atalhos deste item nas ferramentas `tools`. Atalho compartilhado com uma ferramenta que FICA nao e removivel por aqui.
     func planRemoveFromTools(_ item: CatalogItem, tools bad: Set<String>, lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> LinkPlan {
         guard !bad.isEmpty else { return LinkPlan() }
+        if try protectedDirs().contains(item.dir) {
+            var p = LinkPlan()
+            for e in try rawExposures(of: item) where bad.contains(e.tool) { p.refused.append(.init(path: e.path, why: .protected)) }
+            return p
+        }
         let all = try rawExposures(of: item)
         // Um link e UM caminho (canonico), mesmo que varias ferramentas o leiam: se uma ferramenta PERMITIDA usa o mesmo link, remover
         // tiraria a skill dela tambem. Esse caso nao e removivel por aqui (`sharedWithAllowedTool`).

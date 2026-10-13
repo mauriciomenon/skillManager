@@ -218,6 +218,13 @@ public extension Database {
         else { try exec("DELETE FROM skill_favorite WHERE dir_name=? AND kind=?", [.text(dirName), .text(kind.rawValue)]) }
     }
 
+    /// Protege (ou libera) uma skill pelo nome da pasta: protegida nao sai de ferramenta nem e desinstalada por nenhuma acao do app.
+    func setProtected(_ dirName: String, _ on: Bool) throws {
+        if on { try exec("INSERT OR IGNORE INTO skill_protected(dir_name, added_at) VALUES(?,?)", [.text(dirName), .text(isoStamp())]) }
+        else { try exec("DELETE FROM skill_protected WHERE dir_name=?", [.text(dirName)]) }
+    }
+    func protectedDirs() throws -> Set<String> { Set(try query("SELECT dir_name FROM skill_protected").compactMap { $0["dir_name"]?.string }) }
+
     /// Lembra que o usuario tirou `dir` de `tools` (ou esquece, quando ele religa).
     func setExcluded(_ dirName: String, kind: SkillKind = .pure, tools: Set<String>, _ excluded: Bool) throws {
         for t in tools {

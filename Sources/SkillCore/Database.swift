@@ -212,6 +212,11 @@ public actor Database {
         """
         CREATE TABLE tool_exclusion (dir_name TEXT NOT NULL, kind TEXT NOT NULL, tool TEXT NOT NULL, added_at TEXT NOT NULL, PRIMARY KEY (dir_name, kind, tool));
         """,
+        // v9: skills PROTEGIDAS (por nome de pasta): nenhuma acao as tira de ferramenta nem desinstala. Lista inicial do plano do usuario.
+        """
+        CREATE TABLE skill_protected (dir_name TEXT PRIMARY KEY, added_at TEXT NOT NULL);
+        INSERT INTO skill_protected(dir_name, added_at) VALUES ('superpowers','seed'),('ponytail','seed'),('surgical-patch','seed'),('i-have-adhd','seed'),('coderabbit-review','seed'),('systematic-debugging','seed'),('external-model-audit-coordinator','seed');
+        """,
         // (approved_root.kind: 'candidate' | 'project'. Nunca termine uma migracao com comentario `--`: o runner concatena
         // `; PRAGMA user_version=N; COMMIT;` na mesma linha e o comentario engoliria o COMMIT.)
     ]
