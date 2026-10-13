@@ -29,7 +29,7 @@ struct ToolHeader: View {
                 let direct = p.entries(.cannot).count
                 if direct == p.entries.count {
                     Text("Esta ferramenta lê a pasta global (~/.agents/skills) direto: as \(direct) skills dela são as mesmas de todas as outras ferramentas que fazem o mesmo. Não existe atalho dela para tirar; para sumir daqui é preciso desinstalar a skill (npx skills) ou restringi-la a outras ferramentas.")
-                        .font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
+                        .font(.caption).foregroundStyle(skin.muted).lineLimit(3).help("Esta ferramenta lê a pasta global direto")
                 } else {
                     HStack(spacing: 12) {
                         stat("\(p.entries(.removeLink).count)", "atalhos")
@@ -45,9 +45,26 @@ struct ToolHeader: View {
                     }
                 }
             }
+            configRow
         }
+        .frame(maxWidth: .infinity, alignment: .leading)   // sem isto o texto longo pedia a largura de uma linha so e empurrava a tela para fora
         .padding(.horizontal, 14).padding(.vertical, 10).background(skin.panel).overlay(alignment: .bottom) { Divider() }
         .task(id: tool) { await model.loadToolPlan(tool) }
+    }
+
+    /// Entradas por skill na config desta ferramenta (so Codex e Claude Code tem formato conhecido).
+    @ViewBuilder private var configRow: some View {
+        let refs = model.configRefs.filter { $0.kind.tool == tool }
+        if let e = model.configRefsError, tool == "codex" || tool == "claude-code" {
+            Label("Config ilegível: \(e)", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(skin.bad)
+        } else if !refs.isEmpty {
+            HStack(spacing: 10) {
+                Image(systemName: "doc.badge.gearshape").foregroundStyle(skin.muted)
+                Text("Config da ferramenta: \(refs.count) entrada(s) de skills, \(refs.filter(\.orphan).count) sem skill no disco").font(.callout)
+                Button("Revisar entradas…") { model.reviewingConfig = tool }.controlSize(.small)
+                Spacer()
+            }
+        }
     }
 
     private func stat(_ n: String, _ label: String) -> some View {

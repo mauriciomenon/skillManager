@@ -238,6 +238,30 @@ import SkillCore
     func loadToolPlan(_ tool: String) async {
         guard let db else { return }
         if let p = try? await db.toolRemovalPlan(tool: tool) { toolPlans[tool] = p }
+        await loadConfigRefs()
+    }
+
+    // MARK: Entradas por skill na config da ferramenta (Codex config.toml, Claude settings.json)
+    var configRefs: [ConfigRef] = []
+    var configRefsError: String?
+    var reviewingConfig: String?                     // ferramenta cuja folha de entradas esta aberta
+    func loadConfigRefs() async {
+        let claudeSees = Set(items.filter { $0.harnesses.contains("claude-code") }.flatMap { [$0.dir, $0.name] })
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        do { configRefs = try await Task.detached { try ToolConfig.refs(home: home, claudeSkills: claudeSees) }.value; configRefsError = nil }
+        catch { configRefs = []; configRefsError = "\(error)" }   // config ilegivel: dizer, nunca tratar como "sem entradas"
+    }
+    func cleanConfigRefs(_ refs: [ConfigRef]) {
+        guard !refs.isEmpty else { return }
+        let backup = Backup(root: StateBackup.appSupport.appendingPathComponent("backups"))
+        Task {
+            do {
+                let n = try await Task.detached { try ToolConfig.clean(refs, backup: backup) }.value
+                status = "\(n) entrada(s) removida(s) da config (backup feito antes)"
+                do { try await db?.log("info", "config: removidas \(refs.map(\.key).joined(separator: ", "))") } catch { status += " — log falhou: \(error)" }
+            } catch { status = "config não alterada: \(error)" }
+            await loadConfigRefs()
+        }
     }
 
     /// `onlySelected`: limita as skills as que estao selecionadas na lista.
