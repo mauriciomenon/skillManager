@@ -82,6 +82,19 @@ public enum SkillDoc {
         return done
     }
 
+    /// Busca no CONTEUDO do SKILL.md (cabecalho + corpo) de cada alvo `(id, pasta)`. Arquivo ilegivel nao vira "sem resultado"
+    /// em silencio: e contado em `unreadable` para a tela dizer. Para cedo se a tarefa for cancelada (o usuario continuou digitando).
+    public static func bodyMatches(_ targets: [(id: String, dir: String)], query: String) -> (hits: Set<String>, unreadable: Int) {
+        var hits = Set<String>(), bad = 0
+        for t in targets {
+            if Task.isCancelled { break }
+            do {
+                if try read(dir: t.dir).range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil { hits.insert(t.id) }
+            } catch { bad += 1 }
+        }
+        return (hits, bad)
+    }
+
     /// Texto do SKILL.md para leitura na tela. Erro propaga (ilegivel != vazio).
     public static func read(dir: String) throws -> String {
         let data = try Data(contentsOf: URL(fileURLWithPath: dir).appendingPathComponent("SKILL.md"))

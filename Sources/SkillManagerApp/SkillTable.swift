@@ -89,8 +89,14 @@ struct ViewBar: View {
             }.pickerStyle(.menu).fixedSize()
             Button { name = ""; naming = true } label: { Label("Salvar visão…", systemImage: "square.and.arrow.down") }
                 .help("Guarda o filtro da lateral, os filtros, a busca e o agrupamento com um nome")
-            Text("Colunas: clique direito no cabeçalho").font(.caption).foregroundStyle(.secondary)
+            Toggle("Buscar no conteúdo do SKILL.md", isOn: $model.searchBody)
+                .toggleStyle(.checkbox).help("A busca do topo também procura no texto inteiro de cada SKILL.md, não só no nome e na descrição")
+            if model.searchBody {
+                if model.bodySearching { ProgressView().controlSize(.mini) }
+                else if model.bodyUnreadable > 0 { Text("\(model.bodyUnreadable) SKILL.md ilegíveis").font(.caption).foregroundStyle(.orange) }
+            }
             Spacer()
+            Text("Colunas: clique direito no cabeçalho").font(.caption).foregroundStyle(.secondary)
         }
         .controlSize(.small).padding(.horizontal, 12).padding(.vertical, 4)
         .alert("Salvar visão", isPresented: $naming) {

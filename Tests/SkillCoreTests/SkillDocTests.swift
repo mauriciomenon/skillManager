@@ -30,6 +30,18 @@ import Testing
     #expect(throws: SkillDoc.EditError.self) { try SkillDoc.setField("---\nname: a\n", key: "name", value: "b") }
 }
 
+@Test func bodySearchFindsTextInBodyAndCountsUnreadable() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("sb-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let a = root.appendingPathComponent("a"), b = root.appendingPathComponent("b")
+    for d in [a, b] { try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
+    try "---\nname: a\ndescription: x\n---\nUse o comando kubectl Apply".write(to: a.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+    try "---\nname: b\ndescription: x\n---\nnada".write(to: b.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+    let r = SkillDoc.bodyMatches([("A", a.path), ("B", b.path), ("C", root.appendingPathComponent("sumiu").path)], query: "KUBECTL apply")
+    #expect(r.hits == ["A"])
+    #expect(r.unreadable == 1)
+}
+
 @Test func saveWritesEveryCopyWithBackup() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("sd-\(UUID().uuidString)")
     let dirs = ["a/skill", "b/skill"].map { root.appendingPathComponent($0) }

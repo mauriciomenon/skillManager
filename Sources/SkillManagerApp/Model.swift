@@ -26,7 +26,29 @@ import SkillCore
     var approvedFolders: [RootProposal] = []
 
     var items: [CatalogItem] = []
-    var query = ""
+    var query = "" { didSet { if query != oldValue { refreshBodySearch() } } }
+    /// "Buscar no conteudo": a busca tambem le o SKILL.md inteiro (fora da main thread, com atraso enquanto digita).
+    var searchBody = false { didSet { refreshBodySearch() } }
+    var bodyHits: Set<String> = []
+    var bodySearching = false
+    var bodyUnreadable = 0
+    private var bodyTask: Task<Void, Never>?
+
+    func refreshBodySearch() {
+        bodyTask?.cancel()
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard searchBody, q.count >= 2 else { bodyHits = []; bodySearching = false; bodyUnreadable = 0; return }
+        let targets = items.filter { !$0.broken }.flatMap { i in i.keys.map { (id: i.id, dir: $0) } }
+        bodySearching = true
+        bodyTask = Task {
+            try? await Task.sleep(for: .milliseconds(250))     // espera parar de digitar; cancelado = nova busca ja comecou
+            if Task.isCancelled { return }
+            let worker = Task.detached(priority: .userInitiated) { SkillDoc.bodyMatches(targets, query: q) }
+            let r = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+            guard !Task.isCancelled, q == query.trimmingCharacters(in: .whitespaces) else { return }
+            bodyHits = r.hits; bodyUnreadable = r.unreadable; bodySearching = false
+        }
+    }
     var grouping: Grouping = .none
     var savedViews: [SavedView] = []
     var sidebar: SidebarItem = .filter(.all)
@@ -91,7 +113,7 @@ import SkillCore
             // Busca no nome (aproximada) E no texto da descricao, na origem e no aviso: antes so achava pelo nome.
             let hit = Set(Search.run(out.map(\.name), query: query, mode: .fuzzy(tolerance: 0.5)))
             out = out.filter { i in
-                hit.contains(i.name) || i.description.localizedCaseInsensitiveContains(query)
+                hit.contains(i.name) || bodyHits.contains(i.id) || i.description.localizedCaseInsensitiveContains(query)
                     || i.provenanceLabel.localizedCaseInsensitiveContains(query) || i.healthTitle.localizedCaseInsensitiveContains(query)
             }
         }
