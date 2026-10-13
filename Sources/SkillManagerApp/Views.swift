@@ -15,6 +15,7 @@ struct SidebarView: View {
         })) {
             Section("Biblioteca") {
                 row(Entry(id: .filter(.all), title: "Todas", icon: "square.stack.3d.up"))
+                row(Entry(id: .filter(.favorites), title: "Favoritas", icon: "star.fill", tint: .yellow))
                 row(Entry(id: .filter(.problems), title: "Com problema", icon: "exclamationmark.triangle", tint: skin.warn))
                 row(Entry(id: .filter(.broken), title: "Atalhos quebrados", icon: "link.badge.plus", tint: skin.bad))
                 row(Entry(id: .filter(.verified), title: "Verificadas", icon: "checkmark.seal", tint: skin.ok))
@@ -209,10 +210,21 @@ struct DetailView: View {
             if !item.description.isEmpty { Text(item.description).font(.callout).foregroundStyle(skin.muted).textSelection(.enabled) }
             if !item.broken {
                 HStack {
+                    Button { model.toggleFavorite([item]) } label: { Label(item.favorite ? "Favorita" : "Favoritar", systemImage: item.favorite ? "star.fill" : "star") }
                     Button { model.openDoc = Model.ItemGroup(items: [item]) } label: { Label("Ler e corrigir o SKILL.md…", systemImage: "doc.text") }
                     if item.inDepot { Button { model.editingTools = Model.ItemGroup(items: [item]) } label: { Label("Ferramentas…", systemImage: "link") } }
                 }
                 if !item.inDepot { Text("Ligar a outras ferramentas só vale para skills da pasta global (~/.agents/skills).").font(.caption).foregroundStyle(skin.muted) }
+                if item.harnesses.contains("claude-code") {
+                    let off = model.claudeOff.contains(item.name)
+                    HStack {
+                        Button { model.setClaudeOff([item], off: !off) } label: {
+                            Label(off ? "Religar no Claude" : "Desligar só no Claude", systemImage: off ? "power" : "poweroff")
+                        }
+                        Text(off ? "Desligada no Claude (settings.json)." : "Só o Claude deixa de usar; arquivos, outras ferramentas e o lock ficam iguais.")
+                            .font(.caption).foregroundStyle(off ? skin.warn : skin.muted)
+                    }
+                }
             }
 
             group("De onde vem") {

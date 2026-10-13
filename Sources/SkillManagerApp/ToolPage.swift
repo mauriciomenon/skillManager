@@ -47,6 +47,17 @@ struct ToolHeader: View {
             }
             budgetRow
             configRow
+            if tool == "claude-code" {
+                HStack(spacing: 10) {
+                    Image(systemName: "poweroff").foregroundStyle(skin.muted)
+                    Text("Desligadas só no Claude: \(model.claudeOff.count)").font(.callout)
+                    if !model.selection.isEmpty {
+                        Button("Desligar as \(model.selectedItems.count) selecionadas no Claude") { model.setClaudeOff(model.selectedItems, off: true) }.controlSize(.small)
+                        Button("Religar") { model.setClaudeOff(model.selectedItems, off: false) }.controlSize(.small)
+                    }
+                    Spacer()
+                }.help("Usa o skillOverrides do próprio Claude Code: a skill some só do Claude, sem apagar nada e sem afetar as outras ferramentas nem o lock do skills")
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)   // sem isto o texto longo pedia a largura de uma linha so e empurrava a tela para fora
         .padding(.horizontal, 14).padding(.vertical, 10).background(skin.panel).overlay(alignment: .bottom) { Divider() }

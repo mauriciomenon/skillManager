@@ -203,6 +203,10 @@ public actor Database {
         """
         ALTER TABLE recovery_history ADD COLUMN batch TEXT;
         """,
+        // v7: favoritas do usuario, por (pasta, tipo) como tema e restricao. Decisao do usuario: entra no backup do estado.
+        """
+        CREATE TABLE skill_favorite (dir_name TEXT NOT NULL, kind TEXT NOT NULL, added_at TEXT NOT NULL, PRIMARY KEY (dir_name, kind));
+        """,
         // (approved_root.kind: 'candidate' | 'project'. Nunca termine uma migracao com comentario `--`: o runner concatena
         // `; PRAGMA user_version=N; COMMIT;` na mesma linha e o comentario engoliria o COMMIT.)
     ]

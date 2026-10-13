@@ -212,6 +212,12 @@ public extension Database {
                  [.text(dirName), .text(kind.rawValue), .text(theme)])
     }
 
+    /// Favorita por (pasta, tipo). Liga ou desliga.
+    func setFavorite(_ dirName: String, kind: SkillKind = .pure, _ on: Bool) throws {
+        if on { try exec("INSERT OR IGNORE INTO skill_favorite(dir_name,kind,added_at) VALUES(?,?,?)", [.text(dirName), .text(kind.rawValue), .text(isoStamp())]) }
+        else { try exec("DELETE FROM skill_favorite WHERE dir_name=? AND kind=?", [.text(dirName), .text(kind.rawValue)]) }
+    }
+
     // MARK: Compatibilidade por ferramenta (skill que so funciona em algumas: ex. .clawness = so claude)
     /// `tools` vazio/nil remove a restricao (volta a "todas").
     /// Chave: (nome da pasta do conteudo, tipo): restringir a skill pura `x` nao restringe um plugin homonimo `x`.

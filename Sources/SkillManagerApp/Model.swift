@@ -194,6 +194,18 @@ import SkillCore
         }
     }
 
+    /// Liga/desliga favorita (vale para 1 ou para a selecao inteira) e atualiza a lista na hora.
+    func toggleFavorite(_ targets: [CatalogItem]) {
+        guard let db, !targets.isEmpty else { return }
+        let on = !targets.allSatisfy(\.favorite)
+        Task {
+            do {
+                for t in targets { try await db.setFavorite(t.dir, kind: t.kind, on) }
+                items = try await db.catalog()
+            } catch { status = "favorita não salva: \(error)" }
+        }
+    }
+
     // MARK: Visoes salvas (filtro da lateral + filtros + busca + agrupamento)
     func saveCurrentView(named raw: String) {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -264,6 +276,25 @@ import SkillCore
         do { configRefs = try await Task.detached { try ToolConfig.refs(home: home, claudeSkills: claudeSees) }.value; configRefsError = nil }
         catch { configRefs = []; configRefsError = "\(error)" }   // config ilegivel: dizer, nunca tratar como "sem entradas"
     }
+    /// Nomes desligados no Claude Code (`skillOverrides` = "off").
+    var claudeOff: Set<String> { Set(configRefs.filter { $0.kind == .claudeOverride && $0.value == "off" }.map(\.key)) }
+
+    /// Desliga/religa SO no Claude (settings.json, com backup). Nao mexe em pasta, link, lock nem outras ferramentas.
+    func setClaudeOff(_ targets: [CatalogItem], off: Bool) {
+        let names = Set(targets.map(\.name))
+        guard !names.isEmpty else { return }
+        let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        Task {
+            do {
+                try await Task.detached { try ToolConfig.setClaudeOff(names, off: off, home: home, backup: backup) }.value
+                status = "\(names.count) skill(s) \(off ? "desligada(s)" : "religada(s)") no Claude (settings.json; backup feito antes). Reinicie o Claude Code para valer."
+                do { try await db?.log("info", "claude \(off ? "off" : "on"): \(names.sorted().joined(separator: ", "))") } catch { status += " — log falhou: \(error)" }
+            } catch { status = "settings.json do Claude não alterado: \(error)" }
+            await loadConfigRefs()
+        }
+    }
+
     func cleanConfigRefs(_ refs: [ConfigRef]) {
         guard !refs.isEmpty else { return }
         let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
@@ -537,6 +568,7 @@ import SkillCore
             Task { await discoverLaunchers() }     // roda `--version` dos binarios: fora do caminho do scan
             Task { await detectTools() }           // quem gerencia cada ferramenta (brew/npm/app...)
             await rescan()
+            await loadConfigRefs()   // estado "desligada no Claude" no painel desde o inicio
         } catch { status = "erro: \(error)" }
     }
 

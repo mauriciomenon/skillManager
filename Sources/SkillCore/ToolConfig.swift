@@ -115,6 +115,51 @@ public enum ToolConfig {
         return out
     }
 
+    /// Acrescenta `"<nome>": "off"` em skillOverrides (cria o bloco se nao existir). Ja presente com outro valor: vira "off".
+    /// Conferido: o JSON novo = antigo + essas chaves em "off", nada mais muda.
+    public static func addClaudeOverrides(_ text: String, names: Set<String>) throws -> String {
+        guard !names.isEmpty else { return text }
+        var base = text
+        if !text.contains("\"skillOverrides\"") {
+            // bloco novo logo depois da primeira linha "{"
+            var lines = text.components(separatedBy: "\n")
+            guard let open = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "{" }) else { throw EditError.unexpectedFormat("settings.json") }
+            let hasMore = lines[(open + 1)...].contains { !$0.trimmingCharacters(in: .whitespaces).isEmpty && !$0.trimmingCharacters(in: .whitespaces).hasPrefix("}") }
+            lines.insert(contentsOf: ["  \"skillOverrides\": {", "  }" + (hasMore ? "," : "")], at: open + 1)
+            base = lines.joined(separator: "\n")
+        }
+        let current = try claudeOverrides(base)
+        var lines = try removeClaudeOverrides(base, names: Set(current.keys).intersection(names)).components(separatedBy: "\n")
+        guard let start = lines.firstIndex(where: { $0.contains("\"skillOverrides\"") && $0.hasSuffix("{") }),
+              let end = lines[(start + 1)...].firstIndex(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("}") })
+        else { throw EditError.unexpectedFormat("settings.json (skillOverrides precisa de uma entrada por linha)") }
+        var entries = lines[(start + 1)..<end].map { $0.hasSuffix(",") ? String($0.dropLast()) : $0 }.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        let indent = String(lines[start].prefix { $0 == " " }) + "  "
+        for n in names.sorted() {
+            let esc = n.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+            entries.append("\(indent)\"\(esc)\": \"off\"")
+        }
+        lines.replaceSubrange((start + 1)..<end, with: entries.enumerated().map { $0.offset < entries.count - 1 ? $0.element + "," : $0.element })
+        let out = lines.joined(separator: "\n")
+        guard let a = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+              let b = try? JSONSerialization.jsonObject(with: Data(out.utf8)) as? NSDictionary else { throw EditError.verifyFailed("settings.json") }
+        var expected = a
+        var ov = a["skillOverrides"] as? [String: Any] ?? [:]
+        for n in names { ov[n] = "off" }
+        expected["skillOverrides"] = ov
+        guard (expected as NSDictionary).isEqual(to: b as! [AnyHashable: Any]) else { throw EditError.verifyFailed("settings.json") }
+        return out
+    }
+
+    /// Desliga (`off = true`) ou religa skills SO no Claude Code, editando `~/.claude/settings.json` com backup.
+    /// Nao toca nos arquivos da skill, nas outras ferramentas nem no lock do `skills`.
+    public static func setClaudeOff(_ names: Set<String>, off: Bool, home: URL, backup: Backup) throws {
+        try backup.safeEdit(claudeFile(home: home), reason: off ? "claude-off" : "claude-on") { old in
+            guard let s = String(data: old, encoding: .utf8) else { throw EditError.unexpectedFormat("settings.json") }
+            return Data((off ? try addClaudeOverrides(s, names: names) : try removeClaudeOverrides(s, names: names)).utf8)
+        }
+    }
+
     // MARK: Leitura e limpeza
     /// Todas as referencias. Arquivo ausente = sem referencias; ilegivel/invalido PROPAGA. `claudeSkills` = nomes que o Claude enxerga hoje.
     public static func refs(home: URL, claudeSkills: Set<String>) throws -> [ConfigRef] {

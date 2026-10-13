@@ -59,6 +59,19 @@ import Testing
     #expect(throws: ToolConfig.EditError.self) { try ToolConfig.removeClaudeOverrides("{\"skillOverrides\": {\"a\": \"off\"}}", names: ["a"]) }
 }
 
+@Test func claudeOffAddsAndRemovesOverridesKeepingTheRest() throws {
+    let json = "{\n  \"model\": \"opus\",\n  \"skillOverrides\": {\n    \"keep\": \"off\"\n  },\n  \"x\": 1\n}\n"
+    let off = try ToolConfig.addClaudeOverrides(json, names: ["humanizer", "keep"])
+    #expect(try ToolConfig.claudeOverrides(off) == ["keep": "off", "humanizer": "off"])
+    #expect(off.contains("\"x\": 1") && off.contains("\"model\": \"opus\""))
+    let back = try ToolConfig.removeClaudeOverrides(off, names: ["humanizer"])
+    #expect(try ToolConfig.claudeOverrides(back) == ["keep": "off"])
+    // settings sem o bloco: cria
+    let created = try ToolConfig.addClaudeOverrides("{\n  \"model\": \"opus\"\n}\n", names: ["a"])
+    #expect(try ToolConfig.claudeOverrides(created) == ["a": "off"])
+    #expect(created.contains("\"model\": \"opus\""))
+}
+
 @Test func refsFlagOrphansAndCleanWritesWithBackup() throws {
     let home = FileManager.default.temporaryDirectory.appendingPathComponent("tc-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: home) }

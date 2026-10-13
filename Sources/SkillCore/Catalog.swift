@@ -98,6 +98,8 @@ public struct CatalogItem: Identifiable, Hashable, Sendable {
     public var dir: String = ""
     /// Projetos (pasta raiz aprovada) onde a skill aparece em `<proj>/.<tool>/skills`. Vazio = so global.
     public internal(set) var projects: [String] = []
+    /// Marcada como favorita pelo usuario (tabela `skill_favorite`, por pasta + tipo).
+    public internal(set) var favorite = false
     /// Ferramentas que a enxergam FORA da lista permitida (`<tool>:system` conta como `<tool>`). Vazio = sem regra ou tudo certo.
     public var misplacedTools: [String] {
         guard let only = restrictedTo else { return [] }
@@ -110,7 +112,7 @@ public struct CatalogItem: Identifiable, Hashable, Sendable {
 
 /// Filtros da barra lateral. Predicado puro (testavel), sem UI.
 public enum CatalogFilter: Hashable, Sendable, Codable {
-    case all, problems, broken, plugins, noOrigin, verified, restricted, misplaced
+    case all, problems, broken, plugins, noOrigin, verified, restricted, misplaced, favorites
     case tool(String), theme(String), project(String)
 
     public func matches(_ i: CatalogItem) -> Bool {
@@ -126,6 +128,7 @@ public enum CatalogFilter: Hashable, Sendable, Codable {
         case .tool(let t): i.tools.contains(t)
         case .theme(let t): i.theme == t
         case .project(let p): i.projects.contains(p)
+        case .favorites: i.favorite
         }
     }
 }
@@ -161,6 +164,9 @@ public extension Database {
             """)
         let lockOrigins = try knownProvenance().origins
         // Tema vem de `skill_theme` (a fonte), nao da coluna copiada no scan: mudar o tema de varias skills reflete na hora, sem rescan.
+        let favs = Set(try query("SELECT dir_name, kind FROM skill_favorite").compactMap { r in
+            r["dir_name"]?.string.map { "\(r["kind"]?.string ?? "pure")/\($0)" }
+        })
         var themes: [String: String] = [:]
         for t in try query("SELECT dir_name, kind, theme FROM skill_theme") {
             if let d = t["dir_name"]?.string, let k = t["kind"]?.string, let th = t["theme"]?.string { themes["\(k)/\(d)"] = th }
@@ -180,6 +186,7 @@ public extension Database {
                                restrictedTo: compat["\(kind.rawValue)/\(dir)"])
             item.dir = dir
             item.projects = (expProjects["\(kind.rawValue)|\(key)"] ?? []).sorted()
+            item.favorite = favs.contains("\(kind.rawValue)/\(dir)")
             item.theme = themes["\(kind.rawValue)/\(dir)"]
             item.contentHash = r["lh"]?.string
             return item

@@ -29,6 +29,7 @@ public enum StateBackup {
         "recovery_history": ["id", "ts", "kind", "skill", "source_path", "dest_path", "evidence", "backup", "before_state", "after_state", "result", "error", "batch"],
         "skill_compat": ["skill_name", "kind", "tools"],
         "skill_theme": ["dir_name", "kind", "theme"],
+        "skill_favorite": ["dir_name", "kind", "added_at"],
         "approved_root": ["path", "kind", "tool", "added_at"],
     ]
 

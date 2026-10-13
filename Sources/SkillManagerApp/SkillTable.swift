@@ -19,7 +19,7 @@ struct SkillTable: View {
     var body: some View {
         let groups = model.grouping == .none ? [] : model.grouping.groups(model.visible)
         Table(of: CatalogItem.self, selection: $model.selection, sortOrder: $model.sortOrder, columnCustomization: $columns) {
-            TableColumn("Nome", value: \.name) { item in NameCell(item: item) }
+            TableColumn("Nome", value: \.name) { item in NameCell(item: item) { model.toggleFavorite([item]) } }
                 .width(min: 170, ideal: 240).customizationID("name").disabledCustomizationBehavior(.visibility)
             TableColumn("Estado", value: \.health) { item in
                 Text(item.healthTitle).font(.callout).tinted(health: item.health).lineLimit(1)
@@ -65,8 +65,13 @@ struct SkillTable: View {
 
 private struct NameCell: View {
     let item: CatalogItem
+    let toggleFavorite: () -> Void
     var body: some View {
         HStack(spacing: 6) {
+            Button(action: toggleFavorite) {
+                Image(systemName: item.favorite ? "star.fill" : "star").font(.caption)
+                    .foregroundStyle(item.favorite ? Color.yellow : Color.secondary.opacity(0.35))
+            }.buttonStyle(.plain).help(item.favorite ? "Tirar das favoritas" : "Marcar como favorita")
             Image(systemName: item.broken ? "link.badge.plus" : item.health == .ok ? "circle.fill" : "exclamationmark.triangle.fill")
                 .font(.caption).tinted(health: item.health == .ok ? .ok : item.health).frame(width: 14)
             Text(item.name).font(.body.weight(.medium)).lineLimit(1).truncationMode(.middle).tinted(.fg)

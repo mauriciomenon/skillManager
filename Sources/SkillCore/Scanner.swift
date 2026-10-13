@@ -179,10 +179,12 @@ public enum SkillScanner {
         else { return [Root(tool: tool, url: base, kind: .plugin, required: true)] }
         var roots: [Root] = []
         let baseDepth = base.pathComponents.count
+        let active = ClaudePlugins(base: base)
         for case let u as URL in en {
             guard u.pathComponents.count - baseDepth <= maxDepth else { en.skipDescendants(); continue }
             let n = u.lastPathComponent
             if n == "node_modules" || n == ".git" { en.skipDescendants(); continue }
+            if !active.mayContainActive(u) { en.skipDescendants(); continue }   // lixeira, fonte de loja, geracao velha, nao instalado
             if n == "skills", (try? u.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
                 roots.append(Root(tool: tool, url: u, kind: .plugin, required: true))
                 en.skipDescendants()
