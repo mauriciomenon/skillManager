@@ -55,9 +55,12 @@ public extension Database {
     func applyLockRebuild(_ approved: LockRebuildPlan, lock: LockFile = .standard(), backup: Backup) throws -> [String] {
         guard !approved.add.isEmpty else { throw LockRebuildError.nothingApproved }
         guard let fresh = try lockRebuildPlan(lock: lock), fresh.base == approved.base else { throw LockRebuildError.changedSincePlan }
-        let wanted = Set(approved.add.map(\.name))
-        let items = fresh.add.filter { wanted.contains($0.name) }
-        guard items.count == wanted.count else { throw LockRebuildError.changedSincePlan }     // algo mudou (reinstalacao, pasta sumiu): reabrir
+        // O que se grava e EXATAMENTE o que o usuario viu: cada item aprovado tem de ser IDENTICO ao item de agora (origem, JSON, status
+        // do hash). Evidencia alterada ou hash que passou de `matches` para `differs` depois da confirmacao => reabrir o diff.
+        let freshByName = Dictionary(fresh.add.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
+        guard Set(approved.add.map(\.name)).count == approved.add.count,
+              approved.add.allSatisfy({ freshByName[$0.name] == $0 }) else { throw LockRebuildError.changedSincePlan }
+        let items = approved.add
         let pairs: [(String, String)] = items.map { ($0.name, $0.entryJSON) }     // so Strings cruzam o closure (Sendable); o JSON e lido la dentro
         func build(_ base: [String: Any]) throws -> Data {
             var root = base
@@ -80,7 +83,7 @@ public extension Database {
             }
         case .create:
             try FileManager.default.createDirectory(at: lock.url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try build([:]).write(to: lock.url, options: [.withoutOverwriting])   // se apareceu um lock no meio, FALHA em vez de sobrescrever
+            try Backup.publishNew(try build([:]), at: lock.url)     // atomico e sem sobrescrever: lock que apareceu no meio faz FALHAR
         }
         let names = pairs.map(\.0).sorted()
         try recordRecovery(kind: "lock-rebuild", skill: names.joined(separator: ","), dest: lock.url.path, before: "\(approved.existing)",

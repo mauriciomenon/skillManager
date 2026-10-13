@@ -199,6 +199,10 @@ public actor Database {
         -- Aprovacoes EXPLICITAS do usuario: candidatos fora do catalogo e projetos. Nada disso e escaneado sem estar aqui.
         CREATE TABLE approved_root (path TEXT PRIMARY KEY, kind TEXT NOT NULL, tool TEXT, added_at TEXT NOT NULL);
         """,
+        // v6: `batch` agrupa os passos de UMA aplicacao de links (o desfazer desfaz a leva, nao "o que caiu no mesmo segundo").
+        """
+        ALTER TABLE recovery_history ADD COLUMN batch TEXT;
+        """,
         // (approved_root.kind: 'candidate' | 'project'. Nunca termine uma migracao com comentario `--`: o runner concatena
         // `; PRAGMA user_version=N; COMMIT;` na mesma linha e o comentario engoliria o COMMIT.)
     ]

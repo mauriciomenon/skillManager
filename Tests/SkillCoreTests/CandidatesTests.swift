@@ -33,7 +33,8 @@ import Testing
     #expect(StandardRoots.all(home: home, lock: lock, env: env, approved: approved).contains { $0.tool == "fx" })
 
     // projeto: so pasta absoluta, existente, que nao seja o HOME, a raiz do disco nem o deposito
-    for bad in [home.path, "/", home.appendingPathComponent(".agents/skills").path, "relativo", home.appendingPathComponent("nao-existe").path] {
+    // inclui o PAI do deposito (`~/.agents`): aprovado como projeto, o deposito seria lido como se fosse de projeto
+    for bad in [home.path, "/", home.appendingPathComponent(".agents/skills").path, home.appendingPathComponent(".agents").path, "relativo", home.appendingPathComponent("nao-existe").path] {
         await #expect(throws: RootApproval.self) { try await db.approveProject(bad, lock: lock, home: home) }
     }
     let proj = home.appendingPathComponent("meu-projeto"); try fm.createDirectory(at: proj, withIntermediateDirectories: true)

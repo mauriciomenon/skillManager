@@ -38,7 +38,10 @@ struct HistoryView: View {
                                 titleVisibility: .visible, presenting: model.confirmingLockRestore) { row in
                 Button("Restaurar lock", role: .destructive) { model.restoreLock(from: row) }
                 Button("Cancelar", role: .cancel) { model.confirmingLockRestore = nil }
-            } message: { row in Text("O lock atual é guardado antes (dá para voltar). Origem: \(row.url.lastPathComponent)") }
+            } message: { row in
+                Text("O lock atual é guardado antes (dá para voltar). Origem: \(row.url.lastPathComponent)"
+                     + (row.verification.hasManifest ? "" : "\n\nATENÇÃO: este backup é antigo e NÃO tem manifesto; não há prova de que esteja completo. Só restaure se você confia nele."))
+            }
             .overlay { if (tab == 0 ? actions.isEmpty : tab == 1 ? logs.isEmpty : model.backupRows.isEmpty) { ContentUnavailableView("Nada registrado", systemImage: "clock", description: Text(filter.isEmpty ? "Ações do app aparecem aqui." : "Nada combina com o filtro.")) } }
             StatusBar(model: model)
         }
@@ -74,7 +77,7 @@ struct HistoryView: View {
                 Spacer()
                 if let r = b.rehearsal { Label(r ? "ensaio ok" : "ensaio falhou", systemImage: r ? "checkmark" : "xmark").font(.caption).foregroundStyle(r ? skin.ok : skin.bad) }
                 Button("Ensaiar") { model.rehearse(b) }.controlSize(.small)
-                if b.kind == "lock" { Button("Restaurar…") { model.confirmingLockRestore = b }.controlSize(.small).disabled(v.hasManifest && !v.isOK) }
+                if b.kind == "lock" { Button("Restaurar…") { model.confirmingLockRestore = b }.controlSize(.small).disabled(v.manifestCorrupt || (v.hasManifest && !v.isOK)) }
             }
             Text(v.summary).font(.caption).foregroundStyle(v.isOK ? skin.muted : (v.hasManifest ? skin.bad : skin.warn))
             Text(b.url.lastPathComponent).font(.caption2.monospaced()).foregroundStyle(skin.muted).lineLimit(1).truncationMode(.middle)

@@ -3,6 +3,44 @@ import Testing
 @testable import SkillCore
 
 /// O caso ".clawness so Claude": skill restrita vista por outra ferramenta -> plano de remover o link, aprovacao, aplicar, desfazer.
+/// Revisao externa (Codex, rodada 2): o desfazer desfaz UMA aplicacao (batch), nao "o que caiu no mesmo segundo"; e o plano de um item
+/// nao alcanca links de OUTRA skill de mesmo nome.
+@Test func undoTouchesOnlyTheLastBatchAndPlansStayWithinTheSelectedItem() async throws {
+    let fm = FileManager.default
+    let home = fm.temporaryDirectory.appendingPathComponent("sm-batch-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: home) }
+    let depot = home.appendingPathComponent(".agents/skills"), lock = LockFile(url: home.appendingPathComponent(".agents/.skill-lock.json"), skillsDir: depot)
+    func folder(_ root: URL, _ n: String) throws {
+        let d = root.appendingPathComponent(n); try fm.createDirectory(at: d, withIntermediateDirectories: true)
+        try Data("---\nname: \(n)\ndescription: d\n---\n".utf8).write(to: d.appendingPathComponent("SKILL.md"))
+    }
+    let aug = home.appendingPathComponent(".augment/skills"), bob = home.appendingPathComponent(".bob/skills")
+    try folder(depot, "s1"); try folder(depot, "s2")
+    try fm.createDirectory(at: bob, withIntermediateDirectories: true); try fm.createDirectory(at: aug, withIntermediateDirectories: true)
+    for n in ["s1", "s2"] { try fm.createSymbolicLink(at: bob.appendingPathComponent(n), withDestinationURL: depot.appendingPathComponent(n)) }
+    try folder(aug, "s1")                                                    // OUTRA skill "s1": copia real em augment (mesmo nome, outro conteudo/caminho)
+    let r = SkillScanner.inspect(StandardRoots.all(home: home, lock: lock))
+    let db = try Database(path: ":memory:")
+    try await db.ingest(r.infos, origins: [:], lock: LockFile.Snapshot(version: 3, entries: [:]), exposures: r.exposures)
+    for n in ["s1", "s2"] { try await db.setCompat(n, tools: ["claude-code"], validateAgainstCatalog: true) }   // so claude-code: bob/augment ficam fora da regra
+
+    let items = try await db.catalog()
+    let s1 = try #require(items.first { $0.dir == "s1" && $0.key == depot.appendingPathComponent("s1").resolvingSymlinksInPath().path })
+    let plan1 = try await db.planRemoveMisplaced(s1, lock: lock, home: home)
+    let touched = (plan1.steps.map(\.path) + plan1.refused.map(\.path))
+    #expect(!touched.contains { $0.hasPrefix(aug.path) })                    // a `s1` real de augment e OUTRO item: fora deste plano
+    #expect(plan1.steps.map(\.path) == [bob.appendingPathComponent("s1").path])
+
+    // duas aplicacoes no mesmo segundo: desfazer volta so a ULTIMA
+    _ = try await db.applyLinks(plan1, lock: lock, home: home)
+    let s2 = try #require(items.first { $0.dir == "s2" })
+    _ = try await db.applyLinks(try await db.planRemoveMisplaced(s2, lock: lock, home: home), lock: lock, home: home)
+    #expect(try await db.lastLinkBatch().count == 1)
+    _ = try await db.undoLastLinkBatch(lock: lock, home: home)
+    #expect((try? fm.destinationOfSymbolicLink(atPath: bob.appendingPathComponent("s2").path)) != nil)    // s2 voltou
+    #expect((try? fm.destinationOfSymbolicLink(atPath: bob.appendingPathComponent("s1").path)) == nil)    // s1 continua removido (outra leva)
+}
+
 @Test func uniqueByPathKeepsOneExposurePerLink() {
     func e(_ p: String, _ t: String) -> Exposure { Exposure(path: p, skillDir: "x", tool: t, scope: "global", projectRoot: nil, mode: "symlink", realPath: nil) }
     #expect(Database.uniqueByPath([e("/a/x", "t1"), e("/a/x", "t2"), e("/b/x", "t1")]).map(\.path) == ["/a/x", "/b/x"])

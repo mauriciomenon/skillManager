@@ -136,9 +136,9 @@ public extension Database {
     }
 
     // MARK: Diario dos links aplicados (sobrevive ao app: desfazer depois de um crash)
-    func recordLinkResult(_ applied: [LinkStep]) throws {
+    func recordLinkResult(_ applied: [LinkStep], batch: String? = nil) throws {
         for s in applied {
-            try recordRecovery(kind: "link-\(s.kind.rawValue)", skill: URL(fileURLWithPath: s.path).lastPathComponent, source: s.expectedOld, dest: s.target, evidence: s.path, result: "applied")
+            try recordRecovery(kind: "link-\(s.kind.rawValue)", skill: URL(fileURLWithPath: s.path).lastPathComponent, source: s.expectedOld, dest: s.target, evidence: s.path, result: "applied", batch: batch)
         }
     }
 

@@ -29,7 +29,12 @@ extension Model {
     var installedLauncher: SkillsLauncher? { SkillsCLI.choose(launchers) }
     var runnerLauncher: SkillsLauncher? { launchers.first { $0.downloadsCode && $0.trusted } }
 
+    /// So a skill GLOBAL pura que esta no deposito e alvo valido de `skills update/remove -g`: o CLI age pelo NOME no deposito, entao uma
+    /// selecao de plugin, de copia de projeto ou de skill perdida com o mesmo nome removeria a skill errada.
+    static func cliTargets(_ items: [CatalogItem]) -> [CatalogItem] { items.filter { $0.kind == .pure && $0.inDepot && !$0.broken } }
+
     func proposeCLI(_ title: String, consequence: String, _ build: () throws -> SkillsCommands.Command) {
+        guard !running else { status = "já há um comando do `skills` em execução: aguarde terminar"; return }   // dois comandos no mesmo lock = corrida
         do {
             let cmd = try build()
             cliPlan = CLIPlan(title: title, consequence: consequence, command: cmd, launcher: installedLauncher ?? runnerLauncher, skew: SkillsCLI.versionSkew(launchers))
@@ -37,13 +42,14 @@ extension Model {
     }
 
     func updateSkills(_ items: [CatalogItem]) {
-        let names = items.filter { $0.origin != nil && !$0.broken }.map(\.dir)
+        let names = Self.cliTargets(items).filter { $0.origin != nil }.map(\.dir)
         proposeCLI(names.isEmpty ? "Atualizar todas as skills do lock" : "Atualizar \(names.count) skill(s)",
                    consequence: "Baixa a versão mais nova do repositório de origem e troca a pasta no depósito. Só skills com entrada no lock podem ser atualizadas.") { try SkillsCommands.update(names: names) }
     }
 
     func removeSkills(_ items: [CatalogItem]) {
-        let names = items.filter { !$0.broken }.map(\.dir)
+        let names = Self.cliTargets(items).map(\.dir)
+        guard !names.isEmpty else { status = "nada a remover pelo CLI: só skills globais do depósito"; return }
         proposeCLI("Remover \(names.count) skill(s) do depósito", consequence: "O CLI apaga a pasta do depósito e a entrada do lock. Os links nas ferramentas ficam quebrados (o app propõe removê-los depois).") { try SkillsCommands.remove(names: names) }
     }
 
@@ -54,6 +60,7 @@ extension Model {
 
     /// Executa pelo `GuardedRun`: confere o lock antes, guarda backup validado, roda, confere depois e restaura sozinho se o lock for destruido.
     func runCLI(_ plan: CLIPlan, allowDownloading: Bool) {
+        guard !running else { status = "já há um comando do `skills` em execução"; cliPlan = nil; return }
         guard let l = plan.launcher, let db = databaseForCLI else { status = "nenhum lançador do `skills` encontrado"; cliPlan = nil; return }
         cliPlan = nil; running = true; status = "executando skills…"
         Task {

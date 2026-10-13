@@ -17,25 +17,39 @@ public extension Database {
     /// Exposicoes de UM item (mesma pasta e mesmo tipo), UMA por caminho: ferramentas que compartilham a mesma pasta geram varias
     /// exposicoes para o MESMO link, e planejar o mesmo `unlink` duas vezes faria o segundo passo ser recusado por "mudou".
     func exposures(of item: CatalogItem) throws -> [Exposure] {
-        Self.uniqueByPath(try exposures(of: item.dir).compactMap(Self.exposure).filter { $0.kind == item.kind })
+        Self.uniqueByPath(try rawExposures(of: item))
+    }
+
+    /// So as exposicoes DESTE item: o nome da pasta nao basta (skill global `foo`, `foo` de projeto e `foo` de plugin sao itens distintos).
+    /// Item vivo = mesmo caminho real; item de skill perdida = links quebrados dessa pasta.
+    func rawExposures(of item: CatalogItem) throws -> [Exposure] {
+        let all = try exposures(of: item.dir).compactMap(Self.exposure).filter { $0.kind == item.kind }
+        return item.broken ? all.filter { $0.realPath == nil } : all.filter { $0.realPath == item.key }
+    }
+
+    /// Chave canonica de um link: pasta-pai RESOLVIDA + nome. Duas ferramentas cujos caminhos textuais diferem mas que caem no mesmo
+    /// link (uma raiz que e symlink para a outra) sao o MESMO link.
+    static func canonicalLinkKey(_ path: String) -> String {
+        let u = URL(fileURLWithPath: path)
+        return u.deletingLastPathComponent().resolvingSymlinksInPath().path + "/" + u.lastPathComponent
     }
 
     static func uniqueByPath(_ e: [Exposure]) -> [Exposure] {
         var seen = Set<String>()
-        return e.filter { seen.insert($0.path).inserted }
+        return e.filter { seen.insert(canonicalLinkKey($0.path)).inserted }
     }
 
     /// Remover os links das ferramentas que a enxergam fora da regra "so estas ferramentas". Ferramenta que le o deposito direto
     /// volta como `readsDepotDirectly` (nao existe link dela: a unica saida e tirar a skill do deposito).
     func planRemoveMisplaced(_ item: CatalogItem, lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> LinkPlan {
         let bad = Set(item.misplacedTools)
-        let all = try exposures(of: item.dir).compactMap(Self.exposure).filter { $0.kind == item.kind }
-        // Um link e UM caminho, mesmo que varias ferramentas o leiam: se uma ferramenta PERMITIDA usa o mesmo caminho, remover tiraria
-        // a skill dela tambem. Esse caso nao e removivel por aqui (`sharedWithAllowedTool`).
-        let allowedPaths = Set(all.filter { !bad.contains($0.tool) && $0.tool != "agents" }.map(\.path))   // "agents" = armazenamento, nao harness
+        let all = try rawExposures(of: item)
+        // Um link e UM caminho (canonico), mesmo que varias ferramentas o leiam: se uma ferramenta PERMITIDA usa o mesmo link, remover
+        // tiraria a skill dela tambem. Esse caso nao e removivel por aqui (`sharedWithAllowedTool`).
+        let allowedPaths = Set(all.filter { !bad.contains($0.tool) && $0.tool != "agents" }.map { Self.canonicalLinkKey($0.path) })   // "agents" = armazenamento, nao harness
         let misplaced = all.filter { bad.contains($0.tool) }
-        var plan = LinkOps.planRemove(Self.uniqueByPath(misplaced.filter { !allowedPaths.contains($0.path) }), depot: lock.skillsDir, allowed: try allowedRoots(lock: lock, home: home))
-        for e in Self.uniqueByPath(misplaced.filter { allowedPaths.contains($0.path) }) { plan.refused.append(.init(path: e.path, why: .sharedWithAllowedTool)) }
+        var plan = LinkOps.planRemove(Self.uniqueByPath(misplaced.filter { !allowedPaths.contains(Self.canonicalLinkKey($0.path)) }), depot: lock.skillsDir, allowed: try allowedRoots(lock: lock, home: home))
+        for e in Self.uniqueByPath(misplaced.filter { allowedPaths.contains(Self.canonicalLinkKey($0.path)) }) { plan.refused.append(.init(path: e.path, why: .sharedWithAllowedTool)) }
         return plan
     }
 
@@ -53,15 +67,17 @@ public extension Database {
     @discardableResult
     func applyLinks(_ plan: LinkPlan, lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> LinkOps.Result {
         let res = LinkOps.apply(plan, allowed: try allowedRoots(lock: lock, home: home), depot: lock.skillsDir)
-        try recordLinkResult(res.applied)
+        try recordLinkResult(res.applied, batch: UUID().uuidString)      // um id por aplicacao: o desfazer nunca mistura duas levas
         return res
     }
 
-    /// Quantos passos o "desfazer" desfaria (a ultima leva: passos gravados no mesmo instante).
+    /// A ultima leva desfazivel: todos os passos com o MESMO `batch`. Linhas antigas (sem `batch`) caem no agrupamento por instante.
     func lastLinkBatch() throws -> [(id: Int64, step: LinkStep)] {
-        let rows = try query("SELECT id, ts FROM recovery_history WHERE kind LIKE 'link-%' AND result='applied' ORDER BY id DESC")
-        guard let ts = rows.first?["ts"]?.string else { return [] }
-        let ids = Set(rows.filter { $0["ts"]?.string == ts }.compactMap { $0["id"]?.int })
+        let rows = try query("SELECT id, ts, batch FROM recovery_history WHERE kind LIKE 'link-%' AND result='applied' ORDER BY id DESC")
+        guard let first = rows.first else { return [] }
+        let ids: Set<Int64>
+        if let b = first["batch"]?.string { ids = Set(rows.filter { $0["batch"]?.string == b }.compactMap { $0["id"]?.int }) }
+        else { ids = Set(rows.filter { $0["batch"]?.string == nil && $0["ts"]?.string == first["ts"]?.string }.compactMap { $0["id"]?.int }) }
         return try undoableLinkSteps().filter { ids.contains($0.id) }
     }
 

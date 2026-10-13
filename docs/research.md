@@ -83,6 +83,11 @@ UI: estender `Pending` (preso ao valor visto) para `allowDownloading`, `trustPro
 Testes que faltam: neto segurando o pipe no probe; `# comentário` no frontmatter; restauração por cópia renomeada; `GuardedRun` com lock `.unreadable`; desfazer parcial.
 Pi: `opencode-go/glm-5.3` bate em limite de uso (429); use `nvidia/z-ai/glm-5.3` em **primeiro plano** (~10 min).
 
+## Rodada 3 de revisão externa (Codex astra xhigh + Cursor ask, sobre UI-B/ciclos C e E; prompt em `docs/review-prompt-2.md`) — aplicada
+Verificado no código e corrigido, com teste por item: ações de links agora filtram pela IDENTIDADE do item (`realPath == item.key`), não só pelo nome da pasta; link compartilhado comparado por caminho CANÔNICO (pai resolvido + nome); desfazer por `batch` (migração v6), não por segundo; inverso de desfazer recusa raiz que virou alias do depósito; `importState` valida `approved_root` (absoluto, sem `..`, existe, não é `/` nem HOME) e importa histórico `link-*` como `imported` (nunca desfazível); `approveProject` recusa pasta que CONTÉM o depósito; reconstrução do lock compara o item aprovado byte a byte com o de agora e publica o `create` com `link(2)` (atômico, sem sobrescrever); `LockFile.restore` exige snapshot com manifesto (backup antigo só com `allowUnverified` e aviso), recusa manifesto ilegível, symlink no snapshot e arquivo ambíguo; YAML valida escapes (`\q` inválido, `\uXXXX`/`\xNN` decodificam); comandos do CLI só para skill global pura do depósito (plugin/projeto/perdida com o mesmo nome removeria a errada) e um comando por vez.
+Não aplicado/aceito: lock `.shrunk` continua reconstruível (é o caso de uso: acrescenta a um lock válido, com backup); aspas em várias linhas (YAML permite); `mode` no manifesto não é conferido (baixa); `setRestriction`/`setTheme` podem publicar lista de um rescan em voo (janela estreita, baixa); `loadDetail` com `try?` (baixa); `probeVersion` não cancela o Task no timeout (o runner mata o filho).
+Limite conhecido: revogar uma pasta apaga a linha; importar um estado ANTIGO reativa aprovação revogada depois dele (só passa se o caminho for uma pasta real válida).
+
 ## Como reverificar (read-only)
 - `swift run skillctl plan` (simulação do reparo de links; nada é aplicado).
 - `swift run skillctl doctor [--baseline N]` (mesmo código do app, não escreve nada; sai 1 se o lock não estiver `.ok`).

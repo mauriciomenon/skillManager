@@ -151,6 +151,10 @@ public enum LinkOps {
             if inv.kind == .remove { let r = apply(LinkPlan(steps: [inv]), allowed: allowed, depot: depot); res.applied += r.applied; res.refused += r.refused; continue }
             // create/replace de volta ao destino ANTERIOR (pode ser um link quebrado): so symlink(2)/rename atomico, mesmas revalidacoes de raiz
             guard inside(inv.path, allowed), let t = inv.target, !t.isEmpty else { res.refused.append(.init(path: inv.path, why: .outsideAllowedRoots)); continue }
+            // Se a raiz virou alias do deposito DEPOIS de aplicar, desfazer criaria o link dentro do deposito: mesma regra do `apply`.
+            if URL(fileURLWithPath: inv.path).deletingLastPathComponent().resolvingSymlinksInPath().path == depot.resolvingSymlinksInPath().path {
+                res.refused.append(.init(path: inv.path, why: .readsDepotDirectly)); continue
+            }
             let cur = try? FileManager.default.destinationOfSymbolicLink(atPath: inv.path)
             if inv.kind == .create {
                 guard (try? FileManager.default.attributesOfItem(atPath: inv.path)) == nil, symlink(t, inv.path) == 0 else { res.refused.append(.init(path: inv.path, why: .exists)); continue }

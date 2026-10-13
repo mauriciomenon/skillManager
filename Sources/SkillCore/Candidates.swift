@@ -62,7 +62,9 @@ public extension Database {
         var isDir: ObjCBool = false
         guard path.hasPrefix("/"), FileManager.default.fileExists(atPath: u.path, isDirectory: &isDir), isDir.boolValue,
               u.path != "/", u.path != home.resolvingSymlinksInPath().path,
-              !(u.path + "/").hasPrefix(lock.skillsDir.resolvingSymlinksInPath().path + "/") else { throw RootApproval.badProject(path) }
+              !(u.path + "/").hasPrefix(lock.skillsDir.resolvingSymlinksInPath().path + "/"),          // nao pode estar DENTRO do deposito
+              !(lock.skillsDir.resolvingSymlinksInPath().path + "/").hasPrefix(u.path + "/")             // nem CONTER o deposito (`~/.agents`): o deposito seria lido como "projeto"
+        else { throw RootApproval.badProject(path) }
         try approveRoot(path: u.path, kind: "project")
     }
 }

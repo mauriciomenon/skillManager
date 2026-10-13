@@ -40,6 +40,13 @@ import Testing
 
     // aprovacao parcial: so `b`. Nada alem do aprovado entra; a entrada existente fica intacta (inclusive campo desconhecido)
     let approved = LockRebuildPlan(base: plan.base, existing: plan.existing, add: plan.add.filter { $0.name == "b" }, skipped: [:])
+    // a evidencia mudou DEPOIS da confirmacao (origem trocada): grava o que o usuario VIU ou nada
+    let orig = try #require(try await db.query("SELECT entry_json FROM lock_evidence WHERE name='b'").first?["entry_json"]?.string)
+    try await db.exec("UPDATE lock_evidence SET entry_json=? WHERE name='b'", [.text(#"{"skillFolderHash":"\#(hb)","source":"evil/b"}"#)])
+    await #expect(throws: LockRebuildError.changedSincePlan) { try await db.applyLockRebuild(approved, lock: lock, backup: backup) }
+    #expect(Set(try lock.entries().keys) == ["a"])                            // nada gravado
+    try await db.exec("UPDATE lock_evidence SET entry_json=? WHERE name='b'", [.text(orig)])
+
     let added = try await db.applyLockRebuild(approved, lock: lock, backup: backup)
     #expect(added == ["b"])
     let after = try lock.entries()

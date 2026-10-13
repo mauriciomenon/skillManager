@@ -290,7 +290,9 @@ import SkillCore
         Task {
             do {
                 let backup = Backup(root: StateBackup.appSupport.appendingPathComponent("backups"))
-                try await Task.detached { try LockFile.standard().restore(from: row.url, backup: backup) }.value
+                // Backup antigo SEM manifesto so restaura porque o usuario confirmou o aviso do dialogo; manifesto que nao confere nunca.
+                let legacy = !row.verification.hasManifest && !row.verification.manifestCorrupt
+                try await Task.detached { try LockFile.standard().restore(from: row.url, backup: backup, allowUnverified: legacy) }.value
                 status = "lock restaurado de \(row.url.lastPathComponent)"
                 try? await db?.recordRecovery(kind: "lock-restore", skill: "(lock)", source: row.url.path, result: "ok")
                 await rescan(); await refreshActions(); await refreshBackups()

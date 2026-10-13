@@ -40,6 +40,16 @@ public enum StateBackup {
     }
 }
 
+extension Database {
+    static func importableApprovedRoot(_ row: [String: Any]) -> Bool {
+        guard let p = row["path"] as? String, p.hasPrefix("/"), !p.contains(".."), (row["kind"] as? String).map({ ["candidate", "project"].contains($0) }) == true else { return false }
+        let u = URL(fileURLWithPath: p).resolvingSymlinksInPath()
+        var isDir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: u.path, isDirectory: &isDir) && isDir.boolValue
+            && u.path != "/" && u.path != FileManager.default.homeDirectoryForCurrentUser.resolvingSymlinksInPath().path
+    }
+}
+
 public extension Database {
     /// Estado do usuario em JSON (somente leitura).
     public func exportState() throws -> Data {
@@ -84,8 +94,17 @@ public extension Database {
             for row in (rowsAny as? [[String: Any]]) ?? [] {
                 let cols = row.keys.sorted()
                 if let bad = cols.first(where: { !allowed.contains($0) }) { throw StateBackup.Invalid.unknownColumn(table: table, column: bad) }
-                let args: [Value] = cols.map { c in
+                // Pasta aprovada vinda de um arquivo e ENTRADA NAO CONFIAVEL: so volta se for caminho absoluto, sem `..`, que existe como pasta
+                // e nao e a raiz do disco nem o HOME. (Limite conhecido: revogar apaga a linha; importar um backup antigo reativa uma
+                // aprovacao revogada depois dele. O que importa aqui e nunca abrir caminho que o usuario nunca aprovou.)
+                if table == "approved_root", !Self.importableApprovedRoot(row) { continue }
+                var args: [Value] = cols.map { c in
                     switch row[c] { case let n as NSNumber: .int(n.int64Value); case let s as String: .text(s); default: .null }
+                }
+                // Historico importado e INFORMATIVO: um passo de link `applied` forjado viraria acao desfazivel (criaria link num destino
+                // escolhido pelo arquivo). Vira `imported`, que `undoableLinkSteps` nao considera.
+                if table == "recovery_history", let ri = cols.firstIndex(of: "result"), (row["kind"] as? String)?.hasPrefix("link-") == true, row["result"] as? String == "applied" {
+                    args[ri] = .text("imported")
                 }
                 plan.append(("INSERT OR IGNORE INTO \(table) (\(cols.joined(separator: ","))) VALUES (\(cols.map { _ in "?" }.joined(separator: ",")))", args))
             }

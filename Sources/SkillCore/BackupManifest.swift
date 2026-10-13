@@ -6,12 +6,15 @@ import CryptoKit
 /// de ser a unica copia boa. `rehearse` ensaia a restauracao numa pasta isolada, sem tocar no lock real.
 public struct BackupVerification: Equatable, Sendable {
     public var hasManifest = false
+    /// O arquivo de manifesto EXISTE mas nao le (truncado/adulterado): isso nao e "backup antigo", e backup suspeito.
+    public var manifestCorrupt = false
     public var files = 0
     public var missing: [String] = []
     public var changed: [String] = []
     public var extra: [String] = []
     public var isOK: Bool { hasManifest && files > 0 && missing.isEmpty && changed.isEmpty && extra.isEmpty }
     public var summary: String {
+        if manifestCorrupt { return "MANIFESTO ILEGÍVEL (truncado ou adulterado): não confie neste backup" }
         if !hasManifest { return "sem manifesto (backup antigo: não dá para provar que está completo)" }
         if isOK { return "verificado: \(files) arquivo(s) conferem" }
         return "INCOMPLETO/ALTERADO: \(missing.count) faltando, \(changed.count) alterado(s), \(extra.count) a mais"
@@ -42,6 +45,15 @@ public extension Backup {
         return out
     }
 
+    /// Publica um arquivo NOVO sem nunca sobrescrever e sem estado intermediario: grava num temporario ao lado e faz `link(2)` (falha com
+    /// EEXIST se algo apareceu no meio). Crash no meio deixa so o temporario, nunca um JSON rasgado no caminho final.
+    static func publishNew(_ data: Data, at url: URL) throws {
+        let tmp = url.deletingLastPathComponent().appendingPathComponent(".sm-new-\(UUID().uuidString)")
+        try data.write(to: tmp, options: .atomic)
+        defer { unlink(tmp.path) }
+        guard link(tmp.path, url.path) == 0 else { throw BackupError.changedDuringEdit(url.path) }
+    }
+
     static func writeManifest(in dir: URL) throws {
         let m = Manifest(version: 1, created: isoStamp(), entries: try entries(in: dir))
         let enc = JSONEncoder(); enc.outputFormatting = [.sortedKeys, .prettyPrinted]
@@ -51,8 +63,11 @@ public extension Backup {
     /// Recalcula tudo e compara com o manifesto. Somente leitura.
     func verify(_ snapshot: URL) -> BackupVerification {
         var v = BackupVerification()
-        guard let data = try? Data(contentsOf: snapshot.appendingPathComponent(Self.manifestName)),
-              let m = try? JSONDecoder().decode(Manifest.self, from: data), m.version == 1 else { return v }
+        let mf = snapshot.appendingPathComponent(Self.manifestName)
+        guard FileManager.default.fileExists(atPath: mf.path) else { return v }            // sem arquivo: backup antigo (legado)
+        guard let data = try? Data(contentsOf: mf), let m = try? JSONDecoder().decode(Manifest.self, from: data), m.version == 1 else {
+            v.manifestCorrupt = true; return v                                              // existe mas nao le: suspeito, NAO legado
+        }
         v.hasManifest = true; v.files = m.entries.count
         guard let now = try? Self.entries(in: snapshot) else { v.missing = ["(snapshot ilegível)"]; return v }
         let have = Dictionary(uniqueKeysWithValues: now.map { ($0.path, $0) })

@@ -154,20 +154,29 @@ public struct LockFile: Sendable {
 
     /// Remedio do `GuardedRun.Report.suspect`: devolve o lock a partir de um snapshot do `Backup`. Valida os bytes do snapshot, faz
     /// backup do estado atual (restaurar tambem e reversivel) e grava atomico preservando o modo do arquivo.
-    public func restore(from snapshot: URL, backup: Backup) throws {
+    /// `allowUnverified`: so para backup ANTIGO sem manifesto, e so depois de o usuario confirmar que sabe que nao ha prova de integridade.
+    /// Manifesto presente que nao confere, ou ilegivel, NUNCA restaura (nem com `allowUnverified`).
+    public func restore(from snapshot: URL, backup: Backup, allowUnverified: Bool = false) throws {
         let fm = FileManager.default
         let name = url.lastPathComponent
         // O snapshot guarda por caminho relativo ao HOME, ou `_outside/<i>-<nome>` para arquivos fora dele.
-        guard let rel = try fm.subpathsOfDirectory(atPath: snapshot.path).first(where: {
-            ($0 as NSString).lastPathComponent == name || ($0.hasPrefix("_outside/") && ($0 as NSString).lastPathComponent.hasSuffix("-" + name)) })
-        else { throw Backup.BackupError.missing(snapshot.path) }
-        // Snapshot com manifesto que nao confere (arquivo alterado/faltando/sobrando) NAO e restaurado: pode ser um backup meio gravado.
+        let matches = try fm.subpathsOfDirectory(atPath: snapshot.path).filter {
+            ($0 as NSString).lastPathComponent == name || ($0.hasPrefix("_outside/") && ($0 as NSString).lastPathComponent.hasSuffix("-" + name)) }
+        guard matches.count == 1, let rel = matches.first else { throw Backup.BackupError.missing(snapshot.path) }   // ausente OU ambiguo
+        // Manifesto que nao confere (alterado/faltando/sobrando) ou ilegivel: backup suspeito, recusa.
         let check = backup.verify(snapshot)
-        if check.hasManifest, !check.isOK { throw Backup.BackupError.invalidContent("\(snapshot.path): \(check.summary)") }
-        let bytes = try Data(contentsOf: snapshot.appendingPathComponent(rel))
+        if check.manifestCorrupt || (check.hasManifest && !check.isOK) { throw Backup.BackupError.invalidContent("\(snapshot.path): \(check.summary)") }
+        if !check.hasManifest, !allowUnverified { throw Backup.BackupError.invalidContent("\(snapshot.path): \(check.summary)") }
+        // Arquivo REGULAR dentro do snapshot: um symlink (para fora) seria lido como se fosse parte do backup.
+        let src = snapshot.appendingPathComponent(rel)
+        guard (try fm.attributesOfItem(atPath: src.path))[.type] as? FileAttributeType == .typeRegular else { throw Backup.BackupError.invalidContent("\(rel): nao e arquivo regular") }
+        let bytes = try Data(contentsOf: src)
         guard Self.isValidLock(bytes) else { throw Backup.BackupError.invalidContent(snapshot.path) }
         if fm.fileExists(atPath: url.path) { try backup.safeEdit(url, reason: "pre-restore") { _ in bytes } }
-        else { try bytes.write(to: url, options: .atomic) }
+        else {
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Backup.publishNew(bytes, at: url)       // se um lock apareceu entre a checagem e a escrita, FALHA em vez de sobrescrever
+        }
     }
 
     /// Erro de IO no deposito PROPAGA: deposito ilegivel nao e deposito vazio. So DIRETORIOS contam como skills.

@@ -181,9 +181,9 @@ struct BulkDetail: View {
                     action("Remover links quebrados (\(broken.count))", icon: "link.badge.plus", enabled: !broken.isEmpty, destructive: true) { model.propose(.removeDeadLinks, items: broken) }
                     action("Remover links fora da regra (\(misplaced.count))", icon: "exclamationmark.lock", enabled: !misplaced.isEmpty, destructive: true) { model.propose(.removeMisplaced, items: misplaced) }
                     Divider()
-                    let managed = sel.filter { $0.origin != nil && !$0.broken }
-                    action("Atualizar pelo CLI (\(managed.count))", icon: "arrow.triangle.2.circlepath", enabled: !managed.isEmpty) { model.updateSkills(managed) }
-                    action("Remover do depósito pelo CLI (\(sel.filter { !$0.broken }.count))", icon: "trash", enabled: sel.contains { !$0.broken }, destructive: true) { model.removeSkills(sel) }
+                    let targets = Model.cliTargets(sel), managed = targets.filter { $0.origin != nil }
+                    action("Atualizar pelo CLI (\(managed.count))", icon: "arrow.triangle.2.circlepath", enabled: !managed.isEmpty && !model.running) { model.updateSkills(managed) }
+                    action("Remover do depósito pelo CLI (\(targets.count))", icon: "trash", enabled: !targets.isEmpty && !model.running, destructive: true) { model.removeSkills(targets) }
                     Divider()
                     action("Limpar seleção", icon: "xmark.circle", enabled: true) { model.clearSelection() }
                 }

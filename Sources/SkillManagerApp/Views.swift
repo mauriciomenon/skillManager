@@ -216,7 +216,7 @@ struct DetailView: View {
                 Button(item.restrictedTo == nil ? "Restringir a ferramentas…" : "Editar restrição…") { model.editingRestriction = Model.ItemGroup(items: [item]) }
             }
 
-            if !item.broken {
+            if !Model.cliTargets([item]).isEmpty {
                 group("Gerenciar (CLI skills)") {
                     if item.origin != nil && !item.originInherited {
                         note("Instalada pelo npx skills: o CLI atualiza e remove.")

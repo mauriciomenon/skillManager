@@ -61,5 +61,39 @@ import Testing
     try good.write(to: old.appendingPathComponent("lock.json"))
     let o = backup.verify(old.deletingLastPathComponent())
     #expect(!o.hasManifest && !o.isOK && o.summary.hasPrefix("sem manifesto"))
-    try lock.restore(from: old.deletingLastPathComponent(), backup: backup)
+    // sem manifesto NAO restaura sozinho (apagar o manifesto e trocar o arquivo nao pode passar); so com confirmacao explicita
+    #expect(throws: Backup.BackupError.self) { try lock.restore(from: old.deletingLastPathComponent(), backup: backup) }
+    try lock.restore(from: old.deletingLastPathComponent(), backup: backup, allowUnverified: true)
+}
+
+/// Revisao externa: manifesto ILEGIVEL nao e "backup antigo"; symlink no snapshot nao e arquivo do backup; criar lock nao sobrescreve.
+@Test func corruptManifestAndSymlinkedSnapshotsAreRefusedAndNewFilesNeverOverwrite() throws {
+    let fm = FileManager.default
+    let dir = fm.temporaryDirectory.appendingPathComponent("sm-man2-\(UUID().uuidString)"); try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: dir) }
+    let lockURL = dir.appendingPathComponent("lock.json")
+    let good = Data(#"{"version":3,"skills":{"a":{"source":"o/a"}}}"#.utf8)
+    try good.write(to: lockURL)
+    let backup = Backup(root: dir.appendingPathComponent("bk"))
+    let lock = LockFile(url: lockURL, skillsDir: dir.appendingPathComponent("skills"))
+
+    // manifesto truncado: suspeito, recusa MESMO com allowUnverified
+    let snap = try backup.snapshot([lockURL], reason: "t", validate: LockFile.isValidLock)
+    try Data("{trunc".utf8).write(to: snap.appendingPathComponent(Backup.manifestName))
+    let v = backup.verify(snap)
+    #expect(v.manifestCorrupt && !v.isOK && v.summary.hasPrefix("MANIFESTO ILEG"))
+    #expect(throws: Backup.BackupError.self) { try lock.restore(from: snap, backup: backup, allowUnverified: true) }
+
+    // symlink dentro do snapshot (apontando para fora): nao e arquivo do backup
+    let sym = dir.appendingPathComponent("bk/2026-02-02T00-00-00Z_sym-bbbbbb"); try fm.createDirectory(at: sym, withIntermediateDirectories: true)
+    try fm.createSymbolicLink(at: sym.appendingPathComponent("lock.json"), withDestinationURL: lockURL)
+    #expect(throws: Backup.BackupError.self) { try lock.restore(from: sym, backup: backup, allowUnverified: true) }
+
+    // publishNew: cria sem sobrescrever e sem deixar temporario
+    let fresh = dir.appendingPathComponent("novo.json")
+    try Backup.publishNew(good, at: fresh)
+    #expect(try Data(contentsOf: fresh) == good)
+    #expect(throws: Backup.BackupError.self) { try Backup.publishNew(Data("outro".utf8), at: fresh) }
+    #expect(try Data(contentsOf: fresh) == good)
+    #expect(try fm.contentsOfDirectory(atPath: dir.path).filter { $0.hasPrefix(".sm-new-") }.isEmpty)
 }

@@ -206,22 +206,32 @@ public enum SkillScanner {
 /// Parser minimo de frontmatter YAML (`key: value`, `>`/`|` multilinha, aspas). Suficiente para SKILL.md.
 public enum Frontmatter {
     /// Escalar entre aspas numa unica linha. nil = nao fechou na linha. `cleanTail` = depois de fechar so ha espaco ou ` # comentario`.
-    static func scanQuoted(_ s: String) -> (value: String, cleanTail: Bool)? {
+    static func scanQuoted(_ s: String) -> (value: String, cleanTail: Bool, validEscapes: Bool)? {
         guard let q = s.first, q == "\"" || q == "'" else { return nil }
         let chars = Array(s.dropFirst())
-        var out = "", i = 0
+        var out = "", i = 0, valid = true
+        // Escapes do YAML 1.2 (so nas aspas duplas): 0 a b t TAB n v f r e espaco " / \ N _ L P, \xNN \uNNNN \UNNNNNNNN. Outro = invalido.
+        let simple: [Character: String] = ["0": "\0", "a": "\u{07}", "b": "\u{08}", "t": "\t", "\t": "\t", "n": "\n", "v": "\u{0B}", "f": "\u{0C}", "r": "\r",
+                                           "e": "\u{1B}", " ": " ", "\"": "\"", "/": "/", "\\": "\\", "N": "\u{85}", "_": "\u{A0}", "L": "\u{2028}", "P": "\u{2029}"]
+        let hexLen: [Character: Int] = ["x": 2, "u": 4, "U": 8]
         while i < chars.count {
             let c = chars[i]
-            if q == "\"", c == "\\", i + 1 < chars.count {            // escape YAML: \" \\ \/ \n \t
+            if q == "\"", c == "\\" {
+                guard i + 1 < chars.count else { valid = false; i += 1; continue }
                 let n = chars[i + 1]
-                out.append(n == "n" ? "\n" : n == "t" ? "\t" : n); i += 2; continue
+                if let r = simple[n] { out += r; i += 2; continue }
+                if let len = hexLen[n], i + 1 + len < chars.count + 0,
+                   case let hex = String(chars[(i + 2)..<min(i + 2 + len, chars.count)]), hex.count == len, let code = UInt32(hex, radix: 16), let u = Unicode.Scalar(code) {
+                    out.unicodeScalars.append(u); i += 2 + len; continue
+                }
+                valid = false; out.append(n); i += 2; continue          // escape desconhecido ou \x/\u/\U malformado
             }
             if c == q {
                 if q == "'", i + 1 < chars.count, chars[i + 1] == "'" { out.append("'"); i += 2; continue }   // '' = aspa simples literal
                 let rest = String(chars[(i + 1)...])
                 let t = rest.trimmingCharacters(in: .whitespaces)
                 // comentario exige espaco antes do `#`; qualquer outra coisa depois das aspas e YAML invalido
-                return (out, t.isEmpty || (rest.first.map { $0 == " " || $0 == "\t" } == true && t.hasPrefix("#")))
+                return (out, t.isEmpty || (rest.first.map { $0 == " " || $0 == "\t" } == true && t.hasPrefix("#")), valid)
             }
             out.append(c); i += 1
         }
@@ -263,6 +273,7 @@ public enum Frontmatter {
                 if let f = v.first, f == "\"" || f == "'" {
                     if let q = Self.scanQuoted(v) {
                         if !q.cleanTail { problems.append("\(key!): texto depois das aspas fechadas") }
+                        if !q.validEscapes { problems.append("\(key!): escape invalido entre aspas duplas") }
                         fields[key!] = q.value; continue
                     }
                     openQuotes[key!] = f        // abriu e nao fechou nesta linha: a continuacao pode fechar; so e problema se nenhuma fechar

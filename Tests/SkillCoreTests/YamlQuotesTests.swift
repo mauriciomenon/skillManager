@@ -14,6 +14,10 @@ import Testing
     #expect(fm(#""com: dois pontos""#) == ("com: dois pontos", []))         // ": " so e problema SEM aspas
     #expect(fm(#""aberta"#).problems.isEmpty == false)                      // aspas nao fechadas
     #expect(fm("sem aspas: erro").problems.isEmpty == false)                // ": " em escalar simples
+    #expect(fm(#""ABC""#) == ("ABC", []))                              // \uXXXX decodifica (nao vira texto literal)
+    #expect(fm(#""x\x41y\ tz""#) == ("xAy tz", []))                         // \xNN e "\ " (espaco escapado)
+    #expect(fm(#""ruim \q""#).problems.isEmpty == false)                    // escape que o YAML nao define
+    #expect(fm(#""ruim \u12""#).problems.isEmpty == false)                  // \u incompleto
     #expect(fm(#""abc" xyz"#).problems.isEmpty == false)                    // texto solto depois de fechar as aspas
     #expect(fm(##""abc"# x"##).problems.isEmpty == false)                   // `#` colado nas aspas nao e comentario
 }

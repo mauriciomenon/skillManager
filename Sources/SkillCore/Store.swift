@@ -277,12 +277,12 @@ public extension Database {
 
     // MARK: Historico duravel de recuperacao (o log ciclico NAO serve para isso: e podado)
     func recordRecovery(kind: String, skill: String, source: String? = nil, dest: String? = nil, evidence: String? = nil,
-                        backup: String? = nil, before: String? = nil, after: String? = nil, result: String, error: String? = nil) throws {
+                        backup: String? = nil, before: String? = nil, after: String? = nil, result: String, error: String? = nil, batch: String? = nil) throws {
         func v(_ s: String?) -> Value { s.map { .text($0) } ?? .null }
         try exec("""
-            INSERT INTO recovery_history(ts,kind,skill,source_path,dest_path,evidence,backup,before_state,after_state,result,error)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?)
-            """, [.text(isoStamp()), .text(kind), .text(skill), v(source), v(dest), v(evidence), v(backup), v(before), v(after), .text(result), v(error)])
+            INSERT INTO recovery_history(ts,kind,skill,source_path,dest_path,evidence,backup,before_state,after_state,result,error,batch)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+            """, [.text(isoStamp()), .text(kind), .text(skill), v(source), v(dest), v(evidence), v(backup), v(before), v(after), .text(result), v(error), v(batch)])
     }
 
     func recoveries(limit: Int = 200) throws -> [Row] {
