@@ -1,0 +1,116 @@
+import SwiftUI
+import SkillCore
+
+/// Cabecalho da pagina de UMA ferramenta (quando se clica nela na lateral): quem a gerencia, como as skills dela estao instaladas e o que
+/// da para fazer. Antes, clicar numa ferramenta so filtrava a lista.
+struct ToolHeader: View {
+    @Bindable var model: Model
+    let tool: String
+    @Environment(\.skin) private var skin
+
+    private var info: ToolInfo? { model.toolInfos[tool] }
+    private var plan: ToolRemovalPlan? { model.toolPlans[tool] }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(info?.name ?? tool).font(.title3.weight(.semibold))
+                Text(tool).font(.caption.monospaced()).foregroundStyle(skin.muted)
+                Spacer()
+            }
+            if let i = info {
+                Label {
+                    Text(i.found == nil ? i.manager : "Gerenciada por: \(i.manager)").font(.callout)
+                    + Text(i.found.map { "  ·  \($0.path)" } ?? "").font(.caption).foregroundColor(skin.muted)
+                } icon: { Image(systemName: i.found == nil ? "questionmark.circle" : "shippingbox") }.labelStyle(.titleAndIcon)
+            } else { Text("Detectando como está instalada…").font(.caption).foregroundStyle(skin.muted) }
+
+            if let p = plan, !p.entries.isEmpty {
+                let direct = p.entries(.cannot).count
+                if direct == p.entries.count {
+                    Text("Esta ferramenta lê a pasta global (~/.agents/skills) direto: as \(direct) skills dela são as mesmas de todas as outras ferramentas que fazem o mesmo. Não existe atalho dela para tirar; para sumir daqui é preciso desinstalar a skill (npx skills) ou restringi-la a outras ferramentas.")
+                        .font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    HStack(spacing: 12) {
+                        stat("\(p.entries(.removeLink).count)", "atalhos")
+                        stat("\(p.entries(.trashCopy).count)", "cópias")
+                        stat("\(p.entries(.trashOwnFolder).count)", "pastas próprias")
+                        stat("\(p.entries(.removeBrokenLink).count)", "atalhos quebrados")
+                        if direct > 0 { stat("\(direct)", "leem a pasta global") }
+                        Spacer()
+                        Button("Tirar skills desta ferramenta…") { model.openToolRemoval(tool: tool, onlySelected: false) }
+                        if !model.selection.isEmpty {
+                            Button("Só as \(model.selection.count) selecionadas…") { model.openToolRemoval(tool: tool, onlySelected: true) }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10).background(skin.panel).overlay(alignment: .bottom) { Divider() }
+        .task(id: tool) { await model.loadToolPlan(tool) }
+    }
+
+    private func stat(_ n: String, _ label: String) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(n).font(.headline.monospacedDigit())
+            Text(label).font(.caption2).foregroundStyle(skin.muted)
+        }
+    }
+}
+
+/// Diff do que sera feito com as skills de uma ferramenta, por TIPO de instalacao. Cada grupo liga/desliga; o que o app nao pode fazer so e
+/// informado. A pasta global e o registro do npx skills nunca mudam.
+struct ToolRemovalSheet: View {
+    let model: Model
+    let plan: ToolRemovalPlan
+    let scoped: Bool
+    @State private var include: Set<ToolRemovalPlan.Action> = [.removeLink, .removeBrokenLink, .trashCopy]
+    @Environment(\.skin) private var skin
+    @Environment(\.dismiss) private var dismiss
+
+    private var total: Int { plan.entries.filter { include.contains($0.action) }.count }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Tirar skills de \(plan.tool)").font(.title3.weight(.semibold))
+            Text(scoped ? "Só as skills que estão selecionadas na lista." : "Todas as skills desta ferramenta.").font(.caption).foregroundStyle(skin.muted)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(ToolRemovalPlan.Action.allCases, id: \.self) { a in
+                        let es = plan.entries(a)
+                        if !es.isEmpty { group(a, es) }
+                    }
+                }
+            }.frame(height: 340)
+            Text("A pasta global (~/.agents/skills) e o registro do npx skills não mudam: a skill continua instalada para as outras ferramentas. Cópias e pastas vão para a Lixeira e dá para desfazer logo depois. O app não edita a configuração da ferramenta.")
+                .font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("Cancelar", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Aplicar (\(total))") { model.applyToolRemoval(plan, include: include); dismiss() }.keyboardShortcut(.defaultAction).disabled(total == 0)
+            }
+        }
+        .padding(20).frame(width: 640).modifier(Themed(skin: skin))
+    }
+
+    @ViewBuilder private func group(_ a: ToolRemovalPlan.Action, _ es: [ToolRemovalPlan.Entry]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if a.applicable {
+                Toggle(isOn: Binding(get: { include.contains(a) }, set: { if $0 { include.insert(a) } else { include.remove(a) } })) {
+                    Text("\(es.count) · \(a.label)").font(.callout.weight(.semibold)).foregroundStyle(a == .trashOwnFolder ? skin.warn : skin.fg)
+                }
+            } else {
+                Text("\(es.count) · \(a.label)").font(.callout.weight(.semibold)).foregroundStyle(skin.muted)
+            }
+            if a == .trashOwnFolder { Text("Conteúdo que só existe nesta ferramenta. Fica desmarcado por padrão.").font(.caption).foregroundStyle(skin.warn) }
+            ForEach(es.prefix(8)) { e in
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(e.dir).font(.caption.weight(.medium))
+                    Text("\(e.path) — \(e.detail)").font(.caption2.monospaced()).foregroundStyle(skin.muted).lineLimit(1).truncationMode(.middle)
+                }.padding(.leading, 18)
+            }
+            if es.count > 8 { Text("… e mais \(es.count - 8)").font(.caption).foregroundStyle(skin.muted).padding(.leading, 18) }
+        }
+        .padding(10).frame(maxWidth: .infinity, alignment: .leading).background(skin.panel, in: RoundedRectangle(cornerRadius: 8))
+    }
+}

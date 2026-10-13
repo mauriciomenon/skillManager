@@ -16,10 +16,6 @@ struct ContentView: View {
         .searchable(text: $model.query, placement: .toolbar, prompt: "Buscar skill")
         .toolbar {
             ToolbarItem {
-                Picker("Ordenar", selection: $model.sort) { ForEach(Model.Sort.allCases) { Text($0.rawValue).tag($0) } }
-                    .pickerStyle(.menu).help("Ordenar por")
-            }
-            ToolbarItem {
                 Menu {
                     Button("Instalar skill…") { model.installing = true }
                     Button("Atualizar todas as skills do lock…") { model.updateSkills([]) }
@@ -44,6 +40,7 @@ struct ContentView: View {
         .sheet(item: $model.editingRestriction) { RestrictionSheet(model: model, group: $0.items) }
         .sheet(item: $model.editingTheme) { ThemeSheet(model: model, group: $0.items) }
         .sheet(item: $model.rebuilding) { RebuildSheet(model: model, plan: $0.plan) }
+        .sheet(item: $model.removingFromTool) { ToolRemovalSheet(model: model, plan: $0.plan, scoped: $0.scoped) }
         .sheet(item: $model.cliPlan) { CLIPlanSheet(model: model, plan: $0) }
         .sheet(item: $model.cliReport) { CLIReportSheet(report: $0) }
         .sheet(isPresented: $model.installing) { InstallSheet(model: model) }
@@ -51,12 +48,12 @@ struct ContentView: View {
                             titleVisibility: .visible, presenting: model.confirmingRestore) { g in
             Button("Restaurar \(g.items.count)") { model.restoreVerified(g.items) }
             Button("Cancelar", role: .cancel) { model.confirmingRestore = nil }
-        } message: { g in Text("Copia, de uma pasta que bate com o hash do lock, \(g.items.count) skill(s) para o depósito. Nunca sobrescreve.") }
+        } message: { g in Text("Copia, de uma pasta que bate com o hash do lock, \(g.items.count) skill(s) para a pasta global. Nunca sobrescreve.") }
         .confirmationDialog("Restaurar uma cópia que não confere com o lock?", isPresented: Binding(get: { model.restoring != nil }, set: { if !$0 { model.restoring = nil } }),
                             titleVisibility: .visible, presenting: model.restoring) { c in
             Button("Restaurar mesmo assim", role: .destructive) { model.restore(c, confirmedUnverified: true) }
             Button("Cancelar", role: .cancel) { model.restoring = nil }
-        } message: { c in Text("Copia \(c.source) para o depósito como “\(c.name)”. O conteúdo pode ser de outra versão.") }
+        } message: { c in Text("Copia \(c.source) para a pasta global como “\(c.name)”. O conteúdo pode ser de outra versão.") }
         .modifier(Themed(skin: model.skin))
         .frame(minWidth: 1000, minHeight: 640)
         .task { await model.start() }

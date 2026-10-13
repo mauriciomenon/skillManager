@@ -3,8 +3,6 @@ import SkillCore
 
 /// Estado da UI. Todo trabalho pesado (scan/sqlite) roda em Task fora da main; as views so renderizam `items`.
 @MainActor @Observable final class Model {
-    enum Sort: String, CaseIterable, Identifiable { case name = "Nome", health = "Saúde", origin = "Origem"; var id: String { rawValue } }
-
     enum SidebarItem: Hashable { case filter(CatalogFilter), recovery, folders, history }
     struct BackupRow: Identifiable, Equatable {
         let url: URL; let date: Date; let kind: String; let verification: BackupVerification; var rehearsal: Bool?
@@ -40,7 +38,12 @@ import SkillCore
     var editingTheme: ItemGroup?
     var confirmingRestore: ItemGroup?                // restaurar em lote (so copias VERIFICADAS) aguardando confirmacao
     var restoring: RestoreCandidate?                 // candidata NAO verificada aguardando confirmacao explicita
-    var sort: Sort = .name
+    /// Ordem da tabela (clique no cabecalho da coluna); varios criterios se empilham.
+    var sortOrder: [KeyPathComparator<CatalogItem>] = [KeyPathComparator(\.name, comparator: .localizedStandard)]
+    var toolInfos: [String: ToolInfo] = [:]          // como cada ferramenta esta instalada (brew, npm, app...)
+    var toolPlans: [String: ToolRemovalPlan] = [:]   // o que dá para tirar de cada ferramenta, por tipo de instalacao
+    var removingFromTool: ToolRemovalBox?
+    struct ToolRemovalBox: Identifiable { let id = UUID(); let plan: ToolRemovalPlan; let scoped: Bool }
     var criteria = CatalogCriteria()
     var suggestions: [Suggestion] = []
     var selection: Set<String> = [] { didSet { if selection != oldValue { Task { await loadDetail() } } } }
@@ -81,15 +84,14 @@ import SkillCore
     var visible: [CatalogItem] {
         var out = items.filter { filter.matches($0) && criteria.matches($0) }
         if !query.isEmpty {
+            // Busca no nome (aproximada) E no texto da descricao, na origem e no aviso: antes so achava pelo nome.
             let hit = Set(Search.run(out.map(\.name), query: query, mode: .fuzzy(tolerance: 0.5)))
-            out = out.filter { hit.contains($0.name) }
+            out = out.filter { i in
+                hit.contains(i.name) || i.description.localizedCaseInsensitiveContains(query)
+                    || i.provenanceLabel.localizedCaseInsensitiveContains(query) || i.healthTitle.localizedCaseInsensitiveContains(query)
+            }
         }
-        switch sort {
-        case .name: break   // ja vem ordenado por nome
-        case .health: out.sort { ($0.health, $1.name.lowercased()) > ($1.health, $0.name.lowercased()) }
-        case .origin: out.sort { (($0.origin ?? "~"), $0.name.lowercased()) < (($1.origin ?? "~"), $1.name.lowercased()) }
-        }
-        return out
+        return out.sorted(using: sortOrder)
     }
     /// Skills que o lock conhece e o deposito perdeu: com copia achada (restaurar) ou so com origem (reinstalar pelo CLI).
     var lostNames: [String] { Set(lost.keys).union(items.filter { $0.broken && $0.origin != nil }.map(\.dir)).sorted() }
@@ -119,7 +121,7 @@ import SkillCore
             if items.count == 1, let i = items.first {
                 switch kind {
                 case .removeMisplaced: return "Remover links de “\(i.name)” fora da regra"
-                case .repairLinks: return "Reapontar links quebrados de “\(i.name)” ao depósito"
+                case .repairLinks: return "Reapontar links quebrados de “\(i.name)” à pasta global"
                 case .removeDeadLinks: return "Remover links quebrados de “\(i.name)”"
                 case .restoreVerified: return "Restaurar “\(i.name)”"
                 }
@@ -166,11 +168,46 @@ import SkillCore
         guard let db else { return }
         Task {
             do {
-                let r = try await db.undoLastLinkBatch()
-                status = "desfeito: \(r.applied.count) link(s)" + (r.refused.isEmpty ? "" : ", \(r.refused.count) recusado(s)")
+                let r = try await db.undoLastBatch()
+                status = "desfeito: \(r.links) atalho(s)" + (r.trash > 0 ? ", \(r.trash) pasta(s) voltaram da Lixeira" : "") + (r.refused == 0 ? "" : ", \(r.refused) recusado(s)")
                 await rescan(); await refreshActions()
             } catch { status = "erro ao desfazer: \(error)" }
         }
+    }
+
+    // MARK: Tirar skills de UMA ferramenta (atalho some; copia vai para a Lixeira; pasta propria so se marcada)
+    func loadToolPlan(_ tool: String) async {
+        guard let db else { return }
+        if let p = try? await db.toolRemovalPlan(tool: tool) { toolPlans[tool] = p }
+    }
+
+    /// `onlySelected`: limita as skills as que estao selecionadas na lista.
+    func openToolRemoval(tool: String, onlySelected: Bool) {
+        guard let db else { return }
+        let dirs: Set<String>? = onlySelected ? Set(selectedItems.map(\.dir)) : nil
+        Task {
+            do { removingFromTool = ToolRemovalBox(plan: try await db.toolRemovalPlan(tool: tool, dirs: dirs), scoped: onlySelected) }
+            catch { status = "não foi possível planejar: \(error)" }
+        }
+    }
+
+    func applyToolRemoval(_ plan: ToolRemovalPlan, include: Set<ToolRemovalPlan.Action>) {
+        guard let db else { return }
+        removingFromTool = nil
+        Task {
+            do {
+                let r = try await db.applyToolRemoval(plan, include: include)
+                status = "\(plan.tool): \(r.linksRemoved) atalho(s) removido(s), \(r.trashed) pasta(s) na Lixeira" + (r.refused.isEmpty ? "" : ", \(r.refused.count) recusado(s)")
+                await rescan(); await refreshActions(); await loadToolPlan(plan.tool)
+            } catch { status = "erro ao remover: \(error)" }
+        }
+    }
+
+    func detectTools() async {
+        let found = await Task.detached(priority: .utility) { () -> [String: ToolInfo] in
+            Dictionary(Harnesses.everything.map { ($0.id, ToolDetect.info($0)) }, uniquingKeysWith: { a, _ in a })
+        }.value
+        toolInfos = found
     }
 
     /// Regra "so estas ferramentas" (`nil`/vazio remove). Validada contra o catalogo: nome errado nunca vira restricao silenciosa.
@@ -217,7 +254,9 @@ import SkillCore
     /// Estado que depende do banco e nao do scan: ha o que desfazer? o que o deposito perdeu?
     func refreshActions() async {
         guard let db else { return }
-        canUndo = ((try? await db.lastLinkBatch())?.isEmpty == false)
+        let links = (try? await db.lastLinkBatch())?.isEmpty == false
+        let trash = (try? await db.lastTrashBatch())?.isEmpty == false
+        canUndo = links || trash
         lost = (try? await db.restoreCandidates()) ?? [:]
         suggestions = (try? await db.suggestions()) ?? []
         rebuildPlan = (try? await db.lockRebuildPlan()).flatMap { $0.isEmpty ? nil : $0 }
@@ -356,6 +395,7 @@ import SkillCore
             items = try await db.catalog()  // ultimo estado conhecido aparece ANTES do scan e sobrevive a scan abortado
             await refreshActions()
             Task { await discoverLaunchers() }     // roda `--version` dos binarios: fora do caminho do scan
+            Task { await detectTools() }           // quem gerencia cada ferramenta (brew/npm/app...)
             await rescan()
         } catch { status = "erro: \(error)" }
     }

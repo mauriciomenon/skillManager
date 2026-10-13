@@ -33,6 +33,13 @@ public struct CatalogItem: Identifiable, Hashable, Sendable {
         if c[j].range(of: #"^[0-9a-f]{8}-[0-9a-f-]{4,}"#, options: .regularExpression) != nil { return "sincronizado \(c[j].prefix(8))" }
         return c[j]
     }
+    /// Codigo do aviso MAIS GRAVE desta skill (para a coluna "Estado" dizer o que e, em vez de so uma cor) e quantos avisos ha.
+    public internal(set) var topIssue: String? = nil
+    public internal(set) var issueCount = 0
+    public var healthTitle: String { topIssue.map { IssueGuide.guide($0).title } ?? health.label }
+    /// Para ordenar a tabela por numero de ferramentas.
+    public var harnessCount: Int { harnesses.count }
+
     /// Hash do conteudo (tree SHA local): permite descobrir que uma skill "solta" e copia de uma skill de plugin.
     public internal(set) var contentHash: String? = nil
     public internal(set) var copyOfPlugin: String? = nil
@@ -153,9 +160,19 @@ public extension Database {
         // "Solta" so na aparencia: pasta pura com o MESMO conteudo de uma skill de plugin veio desse plugin (copiada/sincronizada).
         var pluginByHash: [String: String] = [:]
         for it in built where it.kind == .plugin && !it.broken { if let h = it.contentHash, let c = it.container, pluginByHash[h] == nil { pluginByHash[h] = c } }
+        // Aviso mais grave por skill (bad antes de warn; empate = codigo em ordem), para a coluna "Estado" dizer O QUE e.
+        var worst: [String: (code: String, rank: Int, count: Int)] = [:]
+        for r in try query("SELECT COALESCE(s.real_path, s.path) AS k, s.kind AS kind, i.code AS code, i.severity AS sev FROM issue i JOIN skill s ON s.id = i.skill_id") {
+            guard let k = r["k"]?.string, let kd = r["kind"]?.string, let code = r["code"]?.string else { continue }
+            let key = "\(kd)|\(k)", rank = r["sev"]?.string == "bad" ? 0 : 1
+            if let w = worst[key] { worst[key] = (rank, code) < (w.rank, w.code) ? (code, rank, w.count + 1) : (w.code, w.rank, w.count + 1) } else { worst[key] = (code, rank, 1) }
+        }
         let built2: [CatalogItem] = built.map { it in
-            guard it.kind == .pure, it.origin == nil, let h = it.contentHash, let p = pluginByHash[h] else { return it }
-            var c = it; c.copyOfPlugin = p; return c
+            var c = it
+            if let w = worst["\(it.kind.rawValue)|\(it.key)"] { c.topIssue = w.code; c.issueCount = w.count }
+            if it.broken { c.topIssue = "BROKEN_LINK"; c.issueCount = max(c.issueCount, 1) }
+            if it.kind == .pure, it.origin == nil, let h = it.contentHash, let p = pluginByHash[h] { c.copyOfPlugin = p }
+            return c
         }
         // Skill PERDIDA = um item so, nao um por ferramenta: o mesmo nome com links quebrados em 56 ferramentas e UMA skill sumida
         // (e a acao -- restaurar, reapontar, remover -- vale para todos os links dela).

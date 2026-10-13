@@ -122,7 +122,7 @@ struct RecoveryView: View {
     var body: some View {
         List {
             Section {
-                Text("Skills que o lock do npx skills ainda conhece, mas que sumiram do depósito e têm cópia em outra pasta. Cópia verificada = o conteúdo bate com o hash do lock. O app copia e nunca sobrescreve.")
+                Text("Skills que o lock do npx skills ainda conhece, mas que sumiram da pasta global e têm cópia em outra pasta. Cópia verificada = o conteúdo bate com o hash do lock. O app copia e nunca sobrescreve.")
                     .font(.caption).foregroundStyle(skin.muted)
             }
             ForEach(model.lostNames, id: \.self) { name in
@@ -137,7 +137,7 @@ struct RecoveryView: View {
         }
         .listStyle(.inset).scrollContentBackground(.hidden)
         .overlay {
-            if model.lostNames.isEmpty { ContentUnavailableView("Nada a recuperar", systemImage: "checkmark.circle", description: Text("O depósito tem tudo o que o lock conhece (ou não há cópia em outro lugar).")) }
+            if model.lostNames.isEmpty { ContentUnavailableView("Nada a recuperar", systemImage: "checkmark.circle", description: Text("A pasta global tem tudo o que o lock conhece (ou não há cópia em outro lugar).")) }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { StatusBar(model: model) }
         .navigationSplitViewColumnWidth(min: 340, ideal: 520)

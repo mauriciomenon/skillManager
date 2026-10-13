@@ -13,18 +13,18 @@ struct SidebarView: View {
             Section("Biblioteca") {
                 row(Entry(id: .filter(.all), title: "Todas", icon: "square.stack.3d.up"))
                 row(Entry(id: .filter(.problems), title: "Com problema", icon: "exclamationmark.triangle", tint: skin.warn))
-                row(Entry(id: .filter(.broken), title: "Links quebrados", icon: "link.badge.plus", tint: skin.bad))
+                row(Entry(id: .filter(.broken), title: "Atalhos quebrados", icon: "link.badge.plus", tint: skin.bad))
                 row(Entry(id: .filter(.verified), title: "Verificadas", icon: "checkmark.seal", tint: skin.ok))
                 row(Entry(id: .filter(.misplaced), title: "Fora da regra", icon: "exclamationmark.lock", tint: skin.warn))
                 row(Entry(id: .filter(.restricted), title: "Restritas", icon: "lock"))
                 row(Entry(id: .filter(.plugins), title: "De plugins", icon: "puzzlepiece.extension"))
-                row(Entry(id: .filter(.noOrigin), title: "Locais, sem origem", icon: "questionmark.folder"))
+                row(Entry(id: .filter(.noOrigin), title: "Origem desconhecida", icon: "questionmark.folder"))
             }
             Section("Recuperação") {
-                row(Entry(id: .recovery, title: "Perdidas do depósito", icon: "arrow.uturn.backward.circle", tint: skin.bad))
+                row(Entry(id: .recovery, title: "Sumiram da pasta global", icon: "arrow.uturn.backward.circle", tint: skin.bad))
             }
-            Section("Pastas") {
-                row(Entry(id: .folders, title: "Candidatas e projetos", icon: "folder.badge.plus", tint: skin.accent))
+            Section("Outras pastas") {
+                row(Entry(id: .folders, title: "Pastas de ferramentas e projetos", icon: "folder.badge.plus", tint: skin.accent))
             }
             Section("Registro") {
                 row(Entry(id: .history, title: "Histórico e log", icon: "clock.arrow.circlepath"))
@@ -39,7 +39,7 @@ struct SidebarView: View {
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
         .background(skin.panel)
-        .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 280)
+        .navigationSplitViewColumnWidth(min: 230, ideal: 260, max: 340)
     }
 
     private func row(_ e: Entry) -> some View {
@@ -72,18 +72,40 @@ struct SkillList: View {
     /// Filtros e sugestoes ficam FORA da lista (VStack): `safeAreaInset` no topo de uma List do macOS rola junto com o conteudo e some.
     private var list: some View {
         VStack(spacing: 0) {
+            if case .filter(.tool(let t)) = model.sidebar { ToolHeader(model: model, tool: t) }
             SuggestionsBanner(model: model)
             FilterBar(model: model)
             rows
         }
-        .navigationSplitViewColumnWidth(min: 460, ideal: 560)
+        .navigationSplitViewColumnWidth(min: 640, ideal: 900)
     }
 
+    /// Tabela com colunas (clique no cabecalho para ordenar; arraste a divisoria para alargar). A descricao tem coluna propria.
     private var rows: some View {
-        List(model.visible, selection: $model.selection) { item in
-            SkillRow(item: item).tag(item.id)
+        Table(model.visible, selection: $model.selection, sortOrder: $model.sortOrder) {
+            TableColumn("Nome", value: \.name) { item in
+                HStack(spacing: 6) {
+                    Image(systemName: item.broken ? "link.badge.plus" : item.health == .ok ? "circle.fill" : "exclamationmark.triangle.fill")
+                        .font(.caption).foregroundStyle(skin.color(item.health)).frame(width: 14)
+                    Text(item.name).font(.body.weight(.medium)).lineLimit(1)
+                    if item.restrictedTo != nil { Image(systemName: "lock.fill").font(.caption2).foregroundStyle(skin.muted) }
+                    if item.verified { Image(systemName: "checkmark.seal.fill").font(.caption2).foregroundStyle(skin.ok).help("Conteúdo confere com o registro do npx skills") }
+                }
+            }.width(min: 150, ideal: 220)
+            TableColumn("Descrição", value: \.description) { item in
+                Text(item.description.isEmpty ? "—" : item.description).font(.callout).foregroundStyle(skin.muted).lineLimit(2).help(item.description)
+            }.width(min: 200, ideal: 420)
+            TableColumn("Origem", value: \.provenanceLabel) { item in
+                Text(item.broken ? "—" : item.provenanceLabel).font(.callout).lineLimit(1).help("De onde esta skill vem")
+            }.width(min: 120, ideal: 190)
+            TableColumn("Ferramentas", value: \.harnessCount) { item in
+                HStack(spacing: 6) { Text("\(item.harnessCount)").font(.callout.monospacedDigit()).frame(minWidth: 22, alignment: .trailing); ToolChips(tools: item.harnesses, max: 2) }
+            }.width(min: 120, ideal: 200)
+            TableColumn("Estado", value: \.health) { item in
+                Text(item.healthTitle).font(.callout).foregroundStyle(item.health == .ok ? skin.muted : skin.color(item.health)).lineLimit(1)
+                    .help(item.topIssue.map { IssueGuide.guide($0).impact } ?? "Sem avisos")
+            }.width(min: 110, ideal: 160)
         }
-        .listStyle(.inset)
         .scrollContentBackground(.hidden)
         .overlay {
             if model.visible.isEmpty {
@@ -96,41 +118,15 @@ struct SkillList: View {
     }
 }
 
-struct SkillRow: View {
-    let item: CatalogItem
-    @Environment(\.skin) private var skin
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: icon).foregroundStyle(skin.color(item.health)).frame(width: 18)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.name).font(.body.weight(.medium)).lineLimit(1)
-                Text(subtitle).font(.caption).foregroundStyle(skin.muted).lineLimit(1)
-            }
-            Spacer(minLength: 6)
-            if item.restrictedTo != nil { Image(systemName: "lock.fill").font(.caption).foregroundStyle(skin.muted) }
-            if item.verified { Image(systemName: "checkmark.seal.fill").font(.caption).foregroundStyle(skin.ok).help("Conteúdo confere com o lock") }
-            ToolChips(tools: item.harnesses)
-        }
-        .padding(.vertical, 3)
-    }
-
-    private var icon: String { item.broken ? "link.badge.plus" : item.health == .ok ? "circle.fill" : "exclamationmark.triangle.fill" }
-    private var subtitle: String {
-        if item.broken { return "Link quebrado — o destino não existe" }
-        if let o = item.origin { return item.originInherited ? "\(o) · origem herdada" : o }
-        return item.kind == .plugin ? "Plugin · \(item.container ?? "desconhecido")" : "Local, sem origem"
-    }
-}
-
-/// Ate 3 ferramentas; o resto vira "+N". Largura estavel: a coluna nao "pula" de linha para linha.
+/// Ate `max` ferramentas; o resto vira "+N".
 struct ToolChips: View {
     let tools: [String]
+    var max = 3
     @Environment(\.skin) private var skin
     var body: some View {
         HStack(spacing: 4) {
-            ForEach(tools.prefix(3), id: \.self) { chip($0) }
-            if tools.count > 3 { chip("+\(tools.count - 3)") }
+            ForEach(tools.prefix(max), id: \.self) { chip($0) }
+            if tools.count > max { chip("+\(tools.count - max)") }
         }
     }
     private func chip(_ s: String) -> some View {
@@ -196,9 +192,17 @@ struct DetailView: View {
             }
             if !item.description.isEmpty { Text(item.description).font(.callout).foregroundStyle(skin.muted).textSelection(.enabled) }
 
-            group("Origem") {
-                if let o = item.origin { fact("Repositório", o); if item.originInherited { note("Herdada pelo nome da pasta: não é fato do lock.") } }
-                else { note(item.kind == .plugin ? "Skill do plugin \(item.container ?? "?"): o lock do npx skills não a controla." : "Sem origem conhecida (local).") }
+            group("De onde vem") {
+                fact("Origem", item.broken ? "—" : item.provenanceLabel)
+                switch item.provenance {
+                case .npx(let o):
+                    fact("Repositório", o)
+                    if item.originInherited { note("Herdada pelo nome da pasta: não é registro do npx skills.") }
+                case .plugin(let p): note("Skill do plugin “\(p)”: quem a instala e atualiza é o plugin da ferramenta, não o npx skills.")
+                case .copyOfPlugin(let p): note("Pasta solta, mas com o MESMO conteúdo de uma skill do plugin “\(p)”: provavelmente foi copiada ou sincronizada dele.")
+                case .bundled(let t): note("Vem embutida na própria ferramenta (\(t)); ela a recria sozinha.")
+                case .unknown: note(item.broken ? "O atalho está quebrado: não há pasta para identificar a origem." : "Nenhuma evidência: não está no registro do npx skills, nem em plugin, nem embutida. Foi instalada à mão ou por outro meio.")
+                }
                 if item.broken { fact("Links quebrados", "\(item.copies) em \(item.harnesses.count) ferramenta(s)") }
                 else { fact("Caminho", item.key, mono: true) }
             }
@@ -222,18 +226,18 @@ struct DetailView: View {
                         note("Instalada pelo npx skills: o CLI atualiza e remove.")
                         HStack {
                             Button("Atualizar…") { model.updateSkills([item]) }
-                            Button("Remover do depósito…", role: .destructive) { model.removeSkills([item]) }
+                            Button("Remover da pasta global…", role: .destructive) { model.removeSkills([item]) }
                         }
                     } else {
-                        note("Sem entrada no lock: o CLI não a atualiza. Remover apaga a pasta do depósito.")
-                        Button("Remover do depósito…", role: .destructive) { model.removeSkills([item]) }
+                        note("Sem entrada no lock: o CLI não a atualiza. Remover apaga a pasta da pasta global.")
+                        Button("Remover da pasta global…", role: .destructive) { model.removeSkills([item]) }
                     }
                 }
             }
 
             if item.broken {
                 group("Link quebrado") {
-                    note("O destino não existe mais. Restaure uma cópia verificada, reaponte ao depósito ou remova o link.")
+                    note("O destino não existe mais. Restaure uma cópia verificada, reaponte à pasta global ou remova o link.")
                     if let cands = model.lost[item.dir], !cands.isEmpty {
                         ForEach(cands, id: \.source) { c in CandidateRow(model: model, c: c) }
                     }
@@ -242,21 +246,25 @@ struct DetailView: View {
                         Text("npx skills add \(o) -g").font(.callout.monospaced()).textSelection(.enabled)
                     }
                     HStack {
-                        Button("Reapontar…") { model.propose(.repairLinks, items: [item]) }.help("Aponta os links de volta para a pasta de mesmo nome no depósito")
+                        Button("Reapontar…") { model.propose(.repairLinks, items: [item]) }.help("Aponta os links de volta para a pasta de mesmo nome na pasta global")
                         Button("Remover links…", role: .destructive) { model.propose(.removeDeadLinks, items: [item]) }
                     }
                 }
             }
 
             if let d = model.detail, !d.issues.isEmpty {
-                group("Problemas (\(d.issues.count))") {
+                group("Avisos (\(d.issues.count))") {
                     ForEach(Array(d.issues.enumerated()), id: \.offset) { _, i in
+                        let g = IssueGuide.guide(i.code)
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Image(systemName: i.severity == "bad" ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
                                 .foregroundStyle(i.severity == "bad" ? skin.bad : skin.warn).font(.caption)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(i.code).font(.callout.weight(.medium))
-                                if !i.detail.isEmpty { Text(i.detail).font(.caption).foregroundStyle(skin.muted).textSelection(.enabled) }
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(g.title).font(.callout.weight(.semibold))
+                                Text(IssueGuide.severityText(i.severity)).font(.caption2).foregroundStyle(i.severity == "bad" ? skin.bad : skin.warn)
+                                Text(g.impact).font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
+                                Text("O que fazer: \(g.fix)").font(.caption).fixedSize(horizontal: false, vertical: true)
+                                if !i.detail.isEmpty { Text("Detalhe: \(i.detail)").font(.caption.monospaced()).foregroundStyle(skin.muted).textSelection(.enabled) }
                             }
                         }
                     }

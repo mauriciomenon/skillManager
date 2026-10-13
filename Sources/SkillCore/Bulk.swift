@@ -45,7 +45,7 @@ public struct Suggestion: Identifiable, Sendable {
         let n = items.count
         switch kind {
         case .restoreVerified: return "Restaurar \(n) skill\(n == 1 ? "" : "s") perdida\(n == 1 ? "" : "s") de cópia verificada"
-        case .repairLinks: return "Reapontar links quebrados de \(n) skill\(n == 1 ? "" : "s") ao depósito"
+        case .repairLinks: return "Reapontar links quebrados de \(n) skill\(n == 1 ? "" : "s") à pasta global"
         case .removeDeadLinks: return "Remover links órfãos de \(n) skill\(n == 1 ? "" : "s") que não existem em lugar nenhum"
         case .removeMisplaced: return "Tirar \(n) skill\(n == 1 ? "" : "s") restrita\(n == 1 ? "" : "s") de ferramentas fora da regra"
         }
@@ -53,9 +53,9 @@ public struct Suggestion: Identifiable, Sendable {
     public var detail: String {
         switch kind {
         case .restoreVerified: "O conteúdo da cópia bate com o hash do lock. O app copia e nunca sobrescreve."
-        case .repairLinks: "A pasta de mesmo nome existe no depósito: só o apontamento do link muda."
-        case .removeDeadLinks: "Sem cópia, sem origem no lock e sem pasta no depósito: só sobram links apontando para o nada."
-        case .removeMisplaced: "Só links são removidos; ferramentas que leem o depósito direto ou compartilham o link com uma permitida ficam de fora."
+        case .repairLinks: "A pasta de mesmo nome existe na pasta global: só o apontamento do link muda."
+        case .removeDeadLinks: "Sem cópia, sem origem no lock e sem pasta na pasta global: só sobram links apontando para o nada."
+        case .removeMisplaced: "Só links são removidos; ferramentas que leem a pasta global direto ou compartilham o link com uma permitida ficam de fora."
         }
     }
 }

@@ -39,7 +39,7 @@ struct SuggestionsBanner: View {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(rp.base == .create ? "Recriar o lock a partir da evidência (\(rp.add.count) entradas)" : "Reconstruir o lock: \(rp.add.count) entrada(s) conhecida(s) faltam")
                                             .font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
-                                        Text("Só acrescenta o que você aprovar, de skills cuja pasta existe no depósito. Nada existente é alterado; há backup antes.").font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
+                                        Text("Só acrescenta o que você aprovar, de skills cuja pasta existe na pasta global. Nada existente é alterado; há backup antes.").font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
                                     }
                                     Spacer(minLength: 8)
                                     Button("Revisar…") { model.rebuilding = Model.RebuildBox(plan: rp) }.controlSize(.small).buttonStyle(.borderedProminent)
@@ -143,7 +143,7 @@ struct ToolFilterPopover: View {
             }.controlSize(.small)
             Toggle(isOn: $model.criteria.noTool) {
                 HStack { Text("Sem nenhuma ferramenta"); Spacer(); Text("\(model.items.filter { $0.harnesses.isEmpty }.count)").foregroundStyle(skin.muted).monospacedDigit() }
-            }.help("Skills que só existem no depósito e nenhuma ferramenta usa")
+            }.help("Skills que só existem na pasta global e nenhuma ferramenta usa")
             Divider()
             let c = counts
             List(shown, id: \.self) { t in
@@ -183,7 +183,7 @@ struct BulkDetail: View {
                     Divider()
                     let targets = Model.cliTargets(sel), managed = targets.filter { $0.origin != nil }
                     action("Atualizar pelo CLI (\(managed.count))", icon: "arrow.triangle.2.circlepath", enabled: !managed.isEmpty && !model.running) { model.updateSkills(managed) }
-                    action("Remover do depósito pelo CLI (\(targets.count))", icon: "trash", enabled: !targets.isEmpty && !model.running, destructive: true) { model.removeSkills(targets) }
+                    action("Remover da pasta global pelo CLI (\(targets.count))", icon: "trash", enabled: !targets.isEmpty && !model.running, destructive: true) { model.removeSkills(targets) }
                     Divider()
                     action("Limpar seleção", icon: "xmark.circle", enabled: true) { model.clearSelection() }
                 }

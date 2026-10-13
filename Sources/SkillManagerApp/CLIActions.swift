@@ -44,18 +44,18 @@ extension Model {
     func updateSkills(_ items: [CatalogItem]) {
         let names = Self.cliTargets(items).filter { $0.origin != nil }.map(\.dir)
         proposeCLI(names.isEmpty ? "Atualizar todas as skills do lock" : "Atualizar \(names.count) skill(s)",
-                   consequence: "Baixa a versão mais nova do repositório de origem e troca a pasta no depósito. Só skills com entrada no lock podem ser atualizadas.") { try SkillsCommands.update(names: names) }
+                   consequence: "Baixa a versão mais nova do repositório de origem e troca a pasta na pasta global. Só skills com entrada no lock podem ser atualizadas.") { try SkillsCommands.update(names: names) }
     }
 
     func removeSkills(_ items: [CatalogItem]) {
         let names = Self.cliTargets(items).map(\.dir)
-        guard !names.isEmpty else { status = "nada a remover pelo CLI: só skills globais do depósito"; return }
-        proposeCLI("Remover \(names.count) skill(s) do depósito", consequence: "O CLI apaga a pasta do depósito e a entrada do lock. Os links nas ferramentas ficam quebrados (o app propõe removê-los depois).") { try SkillsCommands.remove(names: names) }
+        guard !names.isEmpty else { status = "nada a remover pelo CLI: só skills globais da pasta global"; return }
+        proposeCLI("Remover \(names.count) skill(s) da pasta global", consequence: "O CLI apaga a pasta da pasta global e a entrada do lock. Os links nas ferramentas ficam quebrados (o app propõe removê-los depois).") { try SkillsCommands.remove(names: names) }
     }
 
     func installSkill(source: String) {
         installing = false
-        proposeCLI("Instalar \(source)", consequence: "Baixa o repositório e instala no depósito global, com links para as ferramentas. Código de terceiros: confira a origem.") { try SkillsCommands.add(source: source) }
+        proposeCLI("Instalar \(source)", consequence: "Baixa o repositório e instala na pasta global, com links para as ferramentas. Código de terceiros: confira a origem.") { try SkillsCommands.add(source: source) }
     }
 
     /// Executa pelo `GuardedRun`: confere o lock antes, guarda backup validado, roda, confere depois e restaura sozinho se o lock for destruido.
