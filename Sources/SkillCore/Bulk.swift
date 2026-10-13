@@ -2,8 +2,14 @@ import Foundation
 
 // MARK: Filtros combinaveis (barra acima da lista). Todos os grupos se somam (E); dentro de um grupo vale "qualquer um" (OU).
 public struct CatalogCriteria: Equatable, Sendable {
-    public enum OriginRule: String, CaseIterable, Sendable { case any, with, without
-        public var label: String { switch self { case .any: "Qualquer origem"; case .with: "Com origem"; case .without: "Sem origem" } }
+    /// Filtro por DE ONDE a skill vem (ver `CatalogItem.Provenance`), nao so "tem ou nao entrada no lock".
+    public enum OriginRule: String, CaseIterable, Sendable { case any, npx, plugin, bundled, unknown
+        public var label: String {
+            switch self {
+            case .any: "Qualquer origem"; case .npx: "Instalada pelo npx skills"; case .plugin: "Plugin (ou cópia de plugin)"
+            case .bundled: "Embutida na ferramenta"; case .unknown: "Origem desconhecida"
+            }
+        }
     }
     public var tools: Set<String> = []                 // vazio = sem filtro; senao, vista por QUALQUER uma destas
     public var noTool = false                          // so skills que NENHUMA ferramenta usa (so existem no deposito/pasta)
@@ -21,8 +27,10 @@ public struct CatalogCriteria: Equatable, Sendable {
         if noTool, !i.harnesses.isEmpty { return false }
         if !kinds.isEmpty, !kinds.contains(i.kind) { return false }
         if !healths.isEmpty, !healths.contains(i.health) { return false }
-        switch origin { case .any: break; case .with: if i.origin == nil { return false }; case .without: if i.origin != nil { return false } }
-        return true
+        switch (origin, i.provenance) {
+        case (.any, _), (.npx, .npx), (.plugin, .plugin), (.plugin, .copyOfPlugin), (.bundled, .bundled), (.unknown, .unknown): return true
+        default: return false
+        }
     }
 }
 

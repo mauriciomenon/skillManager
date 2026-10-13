@@ -33,6 +33,42 @@ public struct CatalogItem: Identifiable, Hashable, Sendable {
         if c[j].range(of: #"^[0-9a-f]{8}-[0-9a-f-]{4,}"#, options: .regularExpression) != nil { return "sincronizado \(c[j].prefix(8))" }
         return c[j]
     }
+    /// Hash do conteudo (tree SHA local): permite descobrir que uma skill "solta" e copia de uma skill de plugin.
+    public internal(set) var contentHash: String? = nil
+    public internal(set) var copyOfPlugin: String? = nil
+
+    /// DE ONDE a skill vem, na melhor evidencia disponivel (nao so "tem ou nao entrada no lock").
+    public enum Provenance: Equatable, Sendable {
+        case npx(String)            // entrada no lock do npx skills (owner/repo)
+        case plugin(String)         // vive dentro de um plugin da ferramenta
+        case copyOfPlugin(String)   // pasta solta com o MESMO conteudo de uma skill desse plugin
+        case bundled(String)        // embutida na propria ferramenta (`.system`)
+        case unknown                // nenhuma evidencia: instalada a mao ou por outro meio
+    }
+    /// `<tool>/skills/.system/<skill>`: skills que a propria ferramenta traz.
+    public var bundledIn: String? {
+        let c = URL(fileURLWithPath: key).pathComponents
+        guard let i = c.firstIndex(of: ".system"), i >= 2 else { return nil }
+        return c[i - 2].trimmingCharacters(in: CharacterSet(charactersIn: "."))
+    }
+    public var provenance: Provenance {
+        if kind == .plugin { return .plugin(container ?? "?") }
+        if let o = origin, !originInherited { return .npx(o) }
+        if let p = copyOfPlugin { return .copyOfPlugin(p) }
+        if let b = bundledIn { return .bundled(b) }
+        if let o = origin { return .npx(o) }
+        return .unknown
+    }
+    /// Texto curto e claro para a coluna "Origem".
+    public var provenanceLabel: String {
+        switch provenance {
+        case .npx(let o): originInherited ? "npx skills · \(o) (herdada)" : "npx skills · \(o)"
+        case .plugin(let p): "plugin · \(p)"
+        case .copyOfPlugin(let p): "cópia do plugin \(p)"
+        case .bundled(let t): "embutida em \(t)"
+        case .unknown: "origem desconhecida"
+        }
+    }
     /// Nome da pasta da skill (identidade estavel; chave de `skill_compat` e de `exposure`).
     public var dir: String = ""
     /// Ferramentas que a enxergam FORA da lista permitida (`<tool>:system` conta como `<tool>`). Vazio = sem regra ou tudo certo.
@@ -56,7 +92,7 @@ public enum CatalogFilter: Hashable, Sendable {
         case .problems: i.health != .ok
         case .broken: i.broken
         case .plugins: i.kind == .plugin
-        case .noOrigin: i.kind == .pure && i.origin == nil
+        case .noOrigin: i.provenance == .unknown                 // sem NENHUMA evidencia (nem lock, nem plugin, nem embutida)
         case .verified: i.verified
         case .restricted: i.restrictedTo != nil
         case .misplaced: !i.misplacedTools.isEmpty
@@ -86,7 +122,7 @@ public extension Database {
         }
         let rows = try query("""
             SELECT COALESCE(real_path, path) AS key, MIN(name) AS name, kind, MAX(origin) AS origin, MAX(origin_inherited) AS inh, MAX(verified) AS ver,
-                   MAX(theme) AS theme, MAX(description) AS description, MAX(CASE health WHEN 'bad' THEN 2 WHEN 'warn' THEN 1 ELSE 0 END) AS h,
+                   MAX(theme) AS theme, MAX(local_hash) AS lh, MAX(description) AS description, MAX(CASE health WHEN 'bad' THEN 2 WHEN 'warn' THEN 1 ELSE 0 END) AS h,
                    group_concat(DISTINCT tool) AS tools, COUNT(*) AS copies, MAX(real_path IS NULL) AS broken, MIN(path) AS path
             FROM skill GROUP BY key, kind ORDER BY name COLLATE NOCASE
             """)
@@ -111,12 +147,20 @@ public extension Database {
                                restrictedTo: compat["\(kind.rawValue)/\(dir)"])
             item.dir = dir
             item.theme = themes["\(kind.rawValue)/\(dir)"]
+            item.contentHash = r["lh"]?.string
             return item
+        }
+        // "Solta" so na aparencia: pasta pura com o MESMO conteudo de uma skill de plugin veio desse plugin (copiada/sincronizada).
+        var pluginByHash: [String: String] = [:]
+        for it in built where it.kind == .plugin && !it.broken { if let h = it.contentHash, let c = it.container, pluginByHash[h] == nil { pluginByHash[h] = c } }
+        let built2: [CatalogItem] = built.map { it in
+            guard it.kind == .pure, it.origin == nil, let h = it.contentHash, let p = pluginByHash[h] else { return it }
+            var c = it; c.copyOfPlugin = p; return c
         }
         // Skill PERDIDA = um item so, nao um por ferramenta: o mesmo nome com links quebrados em 56 ferramentas e UMA skill sumida
         // (e a acao -- restaurar, reapontar, remover -- vale para todos os links dela).
         var out: [CatalogItem] = [], at: [String: Int] = [:]
-        for it in built {
+        for it in built2 {
             guard it.broken else { out.append(it); continue }
             let k = "broken:\(it.kind.rawValue):\(it.dir)"
             if let i = at[k] {

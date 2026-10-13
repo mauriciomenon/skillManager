@@ -15,7 +15,7 @@ private func item(_ name: String, kind: SkillKind = .pure, origin: String? = nil
     f.tools = ["claude-code", "codex"]; #expect([a, b, c].filter(f.matches).map(\.name) == ["a", "b"])        // OU dentro do grupo
     f.healths = [.bad]; #expect([a, b, c].filter(f.matches).map(\.name) == ["b"])                             // E entre grupos
     f = CatalogCriteria(); f.noTool = true; #expect([a, b, c].filter(f.matches).map(\.name) == ["c"])
-    f = CatalogCriteria(); f.origin = .without; f.kinds = [.pure]; #expect([a, b, c].filter(f.matches).map(\.name) == ["c"] && f.activeCount == 2)
+    f = CatalogCriteria(); f.origin = .unknown; f.kinds = [.pure]; #expect([a, b, c].filter(f.matches).map(\.name) == ["c"] && f.activeCount == 2)
 }
 
 /// O app propoe sozinho o que conserta (restaurar verificada, reapontar, remover orfaos) e aplica em lote, sem tocar em pasta real.
