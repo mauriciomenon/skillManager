@@ -4,7 +4,7 @@ import SkillCore
 /// O que o app FEZ (diario duravel: nao e podado) e o que deu errado (log ciclico). Somente leitura.
 struct HistoryView: View {
     @Bindable var model: Model
-    @State private var tab = 0
+
     @State private var filter = ""
     @Environment(\.skin) private var skin
 
@@ -20,15 +20,24 @@ struct HistoryView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Picker("", selection: $tab) { Text("Ações (\(model.recoveries.count))").tag(0); Text("Log (\(model.logRows.count))").tag(1); Text("Backups (\(model.backupRows.count))").tag(2) }
-                    .pickerStyle(.segmented).labelsHidden().frame(width: 360)
+                Picker("", selection: $model.historyTab) { Text("Ações (\(model.recoveries.count))").tag(0); Text("Log (\(model.logRows.count))").tag(1); Text("Backups (\(model.backupRows.count))").tag(2); Text("Evolução").tag(3) }
+                    .pickerStyle(.segmented).labelsHidden().frame(width: 460)
                 TextField("Filtrar", text: $filter).textFieldStyle(.roundedBorder)
             }.padding(.horizontal, 12).padding(.vertical, 8).background(skin.bg).overlay(alignment: .bottom) { Divider() }
+            if model.historyTab == 3 { StatsChartView(model: model) } else {
             List {
-                if tab == 0 { ForEach(Array(actions.enumerated()), id: \.offset) { _, r in actionRow(r) } }
-                else if tab == 1 { ForEach(Array(logs.enumerated()), id: \.offset) { _, r in logRow(r) } }
+                if model.historyTab == 0 { ForEach(Array(actions.enumerated()), id: \.offset) { _, r in actionRow(r) } }
+                else if model.historyTab == 1 { ForEach(Array(logs.enumerated()), id: \.offset) { _, r in logRow(r) } }
                 else {
                     Section { HStack { Button("Fazer backup agora") { model.backupNow() }; Button("Reverificar") { Task { await model.refreshBackups() } }; Spacer() }.controlSize(.small) }
+                    Section {
+                        HStack(spacing: 16) {
+                            Stepper("Backup automático a cada \(model.backupIntervalHours) h", value: Binding(get: { model.backupIntervalHours }, set: { model.setBackupPolicy(hours: $0, keep: model.backupKeep) }), in: 1...24).fixedSize()
+                            Stepper("Manter \(model.backupKeep) cópias", value: Binding(get: { model.backupKeep }, set: { model.setBackupPolicy(hours: model.backupIntervalHours, keep: $0) }), in: 1...365).fixedSize()
+                            Spacer()
+                        }.controlSize(.small)
+                        Text("Vale para o lock, o estado do app e as configs das ferramentas. No máximo 24 h (pelo menos um por dia).").font(.caption).foregroundStyle(skin.muted)
+                    }
                     Section { Text("Cada backup guarda o hash de cada arquivo. “Verificado” prova que está completo; “Ensaiar” restaura numa pasta temporária para provar que funciona. Só um backup verificado deveria ser a sua cópia boa.").font(.caption).foregroundStyle(skin.muted) }
                     ForEach(model.backupRows) { backupRow($0) }
                 }
@@ -42,7 +51,8 @@ struct HistoryView: View {
                 Text("O lock atual é guardado antes (dá para voltar). Origem: \(row.url.lastPathComponent)"
                      + (row.verification.hasManifest ? "" : "\n\nATENÇÃO: este backup é antigo e NÃO tem manifesto; não há prova de que esteja completo. Só restaure se você confia nele."))
             }
-            .overlay { if (tab == 0 ? actions.isEmpty : tab == 1 ? logs.isEmpty : model.backupRows.isEmpty) { ContentUnavailableView("Nada registrado", systemImage: "clock", description: Text(filter.isEmpty ? "Ações do app aparecem aqui." : "Nada combina com o filtro.")) } }
+            .overlay { if (model.historyTab == 0 ? actions.isEmpty : model.historyTab == 1 ? logs.isEmpty : model.backupRows.isEmpty) { ContentUnavailableView("Nada registrado", systemImage: "clock", description: Text(filter.isEmpty ? "Ações do app aparecem aqui." : "Nada combina com o filtro.")) } }
+            }
             StatusBar(model: model)
         }
         .navigationSplitViewColumnWidth(min: 460, ideal: 640)
@@ -72,11 +82,12 @@ struct HistoryView: View {
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Image(systemName: v.isOK ? "checkmark.shield.fill" : "exclamationmark.shield.fill").foregroundStyle(v.isOK ? skin.ok : (v.hasManifest ? skin.bad : skin.warn))
-                Text(b.kind == "lock" ? "Lock" : "Estado").font(.callout.weight(.medium))
+                Text(b.kind == "lock" ? "Lock" : b.kind == "configs" ? "Configs das ferramentas" : "Estado").font(.callout.weight(.medium))
                 Text(b.date.formatted(date: .abbreviated, time: .shortened)).font(.callout)
                 Spacer()
                 if let r = b.rehearsal { Label(r ? "ensaio ok" : "ensaio falhou", systemImage: r ? "checkmark" : "xmark").font(.caption).foregroundStyle(r ? skin.ok : skin.bad) }
-                Button("Ensaiar") { model.rehearse(b) }.controlSize(.small)
+                if b.kind == "configs" { Button("Mostrar no Finder") { NSWorkspace.shared.activateFileViewerSelecting([b.url]) }.controlSize(.small) }
+                else { Button("Ensaiar") { model.rehearse(b) }.controlSize(.small) }
                 if b.kind == "lock" { Button("Restaurar…") { model.confirmingLockRestore = b }.controlSize(.small).disabled(v.manifestCorrupt || (v.hasManifest && !v.isOK)) }
             }
             Text(v.summary).font(.caption).foregroundStyle(v.isOK ? skin.muted : (v.hasManifest ? skin.bad : skin.warn))

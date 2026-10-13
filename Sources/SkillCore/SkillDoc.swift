@@ -84,12 +84,17 @@ public enum SkillDoc {
 
     /// Busca no CONTEUDO do SKILL.md (cabecalho + corpo) de cada alvo `(id, pasta)`. Arquivo ilegivel nao vira "sem resultado"
     /// em silencio: e contado em `unreadable` para a tela dizer. Para cedo se a tarefa for cancelada (o usuario continuou digitando).
-    public static func bodyMatches(_ targets: [(id: String, dir: String)], query: String) -> (hits: Set<String>, unreadable: Int) {
+    public static func bodyMatches(_ targets: [(id: String, dir: String)], query: String, regex: Bool = false) -> (hits: Set<String>, unreadable: Int) {
         var hits = Set<String>(), bad = 0
+        let re = regex ? try? NSRegularExpression(pattern: query, options: [.caseInsensitive]) : nil
+        if regex && re == nil { return ([], 0) }     // regex invalida: a tela ja mostra o erro
         for t in targets {
             if Task.isCancelled { break }
             do {
-                if try read(dir: t.dir).range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil { hits.insert(t.id) }
+                let text = try read(dir: t.dir)
+                let hit = re.map { $0.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil }
+                    ?? (text.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil)
+                if hit { hits.insert(t.id) }
             } catch { bad += 1 }
         }
         return (hits, bad)

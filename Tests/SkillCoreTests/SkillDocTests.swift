@@ -40,6 +40,8 @@ import Testing
     let r = SkillDoc.bodyMatches([("A", a.path), ("B", b.path), ("C", root.appendingPathComponent("sumiu").path)], query: "KUBECTL apply")
     #expect(r.hits == ["A"])
     #expect(r.unreadable == 1)
+    #expect(SkillDoc.bodyMatches([("A", a.path), ("B", b.path)], query: #"kube\w+ apply"#, regex: true).hits == ["A"])
+    #expect(SkillDoc.bodyMatches([("A", a.path)], query: "([", regex: true).hits.isEmpty)
 }
 
 @Test func saveWritesEveryCopyWithBackup() throws {

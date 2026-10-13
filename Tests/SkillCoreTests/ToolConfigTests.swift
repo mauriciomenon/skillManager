@@ -2,6 +2,22 @@ import Foundation
 import Testing
 @testable import SkillCore
 
+@Test func mainConfigsListOnlyExistingFilesAndBackUpWithoutCollision() throws {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent("mc-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: home) }
+    for p in [".claude/settings.json", ".gemini/settings.json"] {
+        let u = home.appendingPathComponent(p)
+        try FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try p.write(to: u, atomically: true, encoding: .utf8)
+    }
+    try FileManager.default.createDirectory(at: home.appendingPathComponent(".codex/config.toml"), withIntermediateDirectories: true)  // pasta, nao arquivo
+    let found = ToolConfig.mainConfigs(home: home)
+    #expect(found.map(\.lastPathComponent) == ["settings.json", "settings.json"])
+    let snap = try Backup(root: home.appendingPathComponent("bk")).snapshot(found, reason: "tool-configs")
+    // dois "settings.json" de ferramentas diferentes nao colidem no backup (o caminho e preservado)
+    #expect(Set(try FileManager.default.subpathsOfDirectory(atPath: snap.path).filter { $0.hasSuffix("settings.json") }).count == 2)
+}
+
 @Test func codexRemovesOnlyTheChosenSkillBlocks() throws {
     let toml = """
     model = "x"

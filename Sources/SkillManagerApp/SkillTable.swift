@@ -89,6 +89,16 @@ struct ViewBar: View {
             }.pickerStyle(.menu).fixedSize()
             Button { name = ""; naming = true } label: { Label("Salvar visão…", systemImage: "square.and.arrow.down") }
                 .help("Guarda o filtro da lateral, os filtros, a busca e o agrupamento com um nome")
+            Picker("Busca", selection: $model.useRegex) {
+                Text("Aproximada").tag(false); Text("Regex").tag(true)
+            }.pickerStyle(.segmented).fixedSize().help("Aproximada tolera erros de digitação no nome; Regex aceita expressão regular")
+            if model.useRegex {
+                if model.regexError { Text("regex inválida").font(.caption).foregroundStyle(.red) }
+            } else {
+                Text("Tolerância").font(.caption).foregroundStyle(.secondary)
+                Slider(value: $model.fuzziness, in: 0...1).frame(width: 90)
+                    .help("0 = só nomes quase exatos; 1 = aceita letras faltando e fora de ordem")
+            }
             Toggle("Buscar no conteúdo do SKILL.md", isOn: $model.searchBody)
                 .toggleStyle(.checkbox).help("A busca do topo também procura no texto inteiro de cada SKILL.md, não só no nome e na descrição")
             if model.searchBody {

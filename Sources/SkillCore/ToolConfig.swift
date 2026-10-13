@@ -28,6 +28,19 @@ public enum ToolConfig {
         }
     }
 
+    /// Configs PRINCIPAIS das ferramentas (pedido: backup "de suas configs principais (somente)"). Relativas ao HOME; so as que existem
+    /// entram no backup. Nada de credenciais a parte (`.claude.json`, `auth.json`, tokens): so o arquivo de configuracao de cada uma.
+    public static let mainConfigPaths = [
+        ".claude/settings.json", ".codex/config.toml", ".hermes/config.yaml", ".gemini/settings.json", ".cursor/cli-config.json",
+        ".config/opencode/opencode.json", ".factory/settings.json", ".qwen/settings.json", ".kimi/config.toml", ".config/goose/config.yaml",
+        ".pi/agent/settings.json", ".omp/agent/settings.json", ".continue/config.yaml", ".config/crush/crush.json",
+    ]
+    public static func mainConfigs(home: URL) -> [URL] {
+        mainConfigPaths.map { home.appendingPathComponent($0) }.filter {
+            (try? $0.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+        }
+    }
+
     public static func codexFile(home: URL) -> URL { home.appendingPathComponent(".codex/config.toml") }
     public static func claudeFile(home: URL) -> URL { home.appendingPathComponent(".claude/settings.json") }
 

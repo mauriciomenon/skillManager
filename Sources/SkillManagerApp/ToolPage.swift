@@ -45,11 +45,28 @@ struct ToolHeader: View {
                     }
                 }
             }
+            budgetRow
             configRow
         }
         .frame(maxWidth: .infinity, alignment: .leading)   // sem isto o texto longo pedia a largura de uma linha so e empurrava a tela para fora
         .padding(.horizontal, 14).padding(.vertical, 10).background(skin.panel).overlay(alignment: .bottom) { Divider() }
         .task(id: tool) { await model.loadToolPlan(tool) }
+    }
+
+    /// Orcamento de contexto: nome + descricao de TODA skill que a ferramenta ve entram em toda sessao. Mostra o total e as mais pesadas.
+    @ViewBuilder private var budgetRow: some View {
+        let mine = model.items.filter { $0.harnesses.contains(tool) && !$0.broken }
+        let total = mine.reduce(0) { $0 + $1.contextTokens }
+        if total > 0 {
+            let heavy = mine.sorted { $0.contextTokens > $1.contextTokens }.prefix(3)
+            HStack(spacing: 10) {
+                Image(systemName: "gauge.with.dots.needle.33percent").foregroundStyle(skin.muted)
+                Text("Peso no contexto: ~\(total) tokens em toda sessão (\(mine.count) skills)").font(.callout)
+                Text("mais pesadas: " + heavy.map { "\($0.name) ~\($0.contextTokens)" }.joined(separator: ", "))
+                    .font(.caption).foregroundStyle(skin.muted).lineLimit(1).truncationMode(.tail)
+                Spacer()
+            }.help("Estimativa: ~4 caracteres por token, só nome + descrição (o corpo só entra quando a skill é usada)")
+        }
     }
 
     /// Entradas por skill na config desta ferramenta (so Codex e Claude Code tem formato conhecido).

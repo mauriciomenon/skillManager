@@ -13,10 +13,10 @@ Testes automatizados: 80 (core). A UI é verificada à mão no app empacotado (`
 | Filtros combináveis (ferramenta, tipo, estado, origem) + seleção (tudo/nenhuma/inverter) | **feito** | Falta salvar um filtro como "visão" |
 | Avisos explicados (o que é, efeito, o que fazer) | **feito** | 11 códigos. Falta **corrigir** o aviso por você (ex.: encurtar a descrição) |
 | Origem real (npx skills / plugin / cópia de plugin / embutida / desconhecida) | **parcial** | Cópia de plugin descoberta por hash igual. Falta: reconhecer outros instaladores (marketplaces de cada ferramenta, `git clone`) |
-| Escolher colunas visíveis, agrupar, exportar | **falta** | |
-| Ler o corpo do SKILL.md dentro do app | **falta** | Hoje só a descrição |
-| Orçamento de contexto (tokens por ferramenta) | **falta** | Só existe o aviso "descrição longa" |
-| Gráficos de evolução | **falta** | Os dados (`stat_snapshot`) já são gravados |
+| Escolher colunas visíveis, agrupar, visões salvas | **feito** | Exportar a lista: falta |
+| Ler o SKILL.md dentro do app, buscar no conteúdo | **feito** | Edição pelo app: description e name; o resto abre no editor padrão |
+| Orçamento de contexto (tokens por ferramenta) | **feito** | Página da ferramenta: total e as 3 mais pesadas; coluna Tokens; gráfico de evolução |
+| Gráficos de evolução | **feito** | Histórico → Evolução (menu Skills → Gráficos, ⌘⇧G): um ponto por dia |
 
 ## Ferramentas
 | Item | Estado | Observação |
@@ -24,7 +24,7 @@ Testes automatizados: 80 (core). A UI é verificada à mão no app empacotado (`
 | Página da ferramenta (clique na lateral): quem a gerencia (brew, npm, bun, pnpm, instalador próprio, app, Mac App Store), caminho, contagem por tipo de instalação | **feito** | Detecção por caminho do executável; algumas ferramentas só aparecem como "não encontrada" |
 | Tirar skills de UMA ferramenta: atalho → remove o atalho; cópia idêntica → Lixeira; pasta própria → Lixeira (desmarcada); atalho quebrado → remove; com desfazer | **feito** | `skills remove -a` NÃO serve (apaga a pasta global e o lock; ver `research.md`) |
 | Ferramenta universal (lê `~/.agents/skills` direto) | **feito (só informa)** | Não existe atalho por skill: a única saída é desinstalar ou restringir |
-| Consertar a configuração da ferramenta ao remover skill "local" | **falta** | O app não edita configs (invariante); exigiria conhecer o formato de cada uma |
+| Arrumar a config da ferramenta (entradas por skill) | **feito** | Codex `config.toml` e Claude `settings.json`: lista, marca órfãs, remove as escolhidas com backup. Outras ferramentas: sem formato por skill conhecido |
 | Instalar/atualizar a própria ferramenta (brew/npm...) | **falta** | |
 | **Ligar** uma skill a uma ferramenta (criar o atalho) na tela | **falta** | O núcleo existe (`LinkOps.planExpose`), sem tela |
 | Regra "só estas ferramentas" por skill | **feito** | Editor + alerta "Fora da regra" |
@@ -67,7 +67,7 @@ Pendências conhecidas: cache de hash por (caminho, tamanho, data); uma janela e
 ## O que você pediu e ainda não está pronto
 1. ~~Corrigir avisos pelo app e ler o SKILL.md~~ FEITO (`SkillDoc` + `SkillDocSheet`): painel → "Ler e corrigir o SKILL.md…" ou "Corrigir aqui…" no aviso. Edita description e "usar o nome da pasta"; grava em todas as cópias idênticas com backup. Visto com a janela ativa (folha aberta numa skill real); o SALVAR só foi provado por teste (o seletor de pastas do sistema não aceita clique automático para aprovar uma pasta de teste).
 2. ~~Ligar/desligar uma skill por ferramenta~~ FEITO (`planToolLinks` + `ToolLinksSheet`): painel → "Ferramentas…" (só skills da pasta global). Marcar = criar atalho; desmarcar = remover só o atalho; ferramentas que leem a pasta global direto ficam fixas. Plano revisado na folha de aprovação (com desfazer). Visto com a janela ativa até o plano (humanizer: +codex-home, −bob) e cancelado; aplicar provado por teste.
-3. Tirar skill "local" e arrumar a configuração da ferramenta.
+3. ~~Tirar skill "local" e arrumar a configuração da ferramenta~~ FEITO: página da ferramenta → "Config da ferramenta: N entradas, M sem skill no disco" → Revisar. Codex: 6 órfãs reais achadas; Claude: 55 entradas, 2 sem skill (podem ser embutidas, nunca pré-marcadas). Visto com a janela ativa; remover foi provado por teste.
 4. ~~Visão por projeto~~ FEITO (base): seção "Projetos" na barra lateral, um item por projeto aprovado, filtra as skills dele (`CatalogItem.projects`, `CatalogFilter.project`). Hoje há 0 projetos aprovados, então só a dica aparece (vista com a janela ativa). A lista com projetos foi provada por teste, não na tela.
 5. ~~Escolher colunas, agrupar, salvar visões~~ FEITO (`SkillTable.swift`, `SavedViews.swift`): "Agrupar por" (estado, origem, tipo, tema, ferramenta) com seções; "Salvar visão…" guarda filtro da lateral + filtros + busca + agrupamento no banco e aparece em "Visões salvas" (clique direito apaga); colunas novas Tipo, Tema, Cópias, Projetos, Tokens (clique direito no cabeçalho), escolha salva. Visto com a janela ativa: agrupar, salvar, reaplicar e o menu de colunas; ligar uma coluna pelo menu não foi confirmado (o clique automático não acerta o menu do sistema).
 6. ~~Busca no corpo do SKILL.md~~ FEITO: caixa "Buscar no conteúdo do SKILL.md" ao lado de "Agrupar por"; lê os arquivos fora da main thread, com espera enquanto digita, e conta os ilegíveis. Visto com a janela ativa: "worktree" passa de 6 para 50 resultados.

@@ -2,7 +2,7 @@ import SwiftUI
 import SkillCore
 
 struct ContentView: View {
-    @State var model = Model()
+    @Bindable var model: Model
     @State private var columns = NavigationSplitViewVisibility.all
 
     var body: some View {
@@ -64,5 +64,17 @@ struct ContentView: View {
 }
 
 @main struct SkillManagerApp: App {
-    var body: some Scene { WindowGroup("Skill Manager") { ContentView() }.defaultSize(width: 1480, height: 860) }
+    @State private var model = Model()
+    var body: some Scene {
+        WindowGroup("Skill Manager") { ContentView(model: model) }.defaultSize(width: 1480, height: 860)
+            .commands {
+                CommandMenu("Skills") {
+                    Button("Ver log") { model.showLog() }.keyboardShortcut("l", modifiers: [.command, .shift])
+                    Button("Gráficos de evolução") { model.sidebar = .history; model.historyTab = 3 }.keyboardShortcut("g", modifiers: [.command, .shift])
+                    Button("Backups") { model.sidebar = .history; model.historyTab = 2 }
+                    Divider()
+                    Button("Reescanear") { Task { await model.rescan() } }.keyboardShortcut("r", modifiers: .command)
+                }
+            }
+    }
 }

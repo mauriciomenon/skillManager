@@ -39,17 +39,23 @@ import SkillCore
         let q = query.trimmingCharacters(in: .whitespaces)
         guard searchBody, q.count >= 2 else { bodyHits = []; bodySearching = false; bodyUnreadable = 0; return }
         let targets = items.filter { !$0.broken }.flatMap { i in i.keys.map { (id: i.id, dir: $0) } }
+        let regex = useRegex
+        if regex && !Search.validate(regex: q) { bodyHits = []; bodySearching = false; return }
         bodySearching = true
         bodyTask = Task {
             try? await Task.sleep(for: .milliseconds(250))     // espera parar de digitar; cancelado = nova busca ja comecou
             if Task.isCancelled { return }
-            let worker = Task.detached(priority: .userInitiated) { SkillDoc.bodyMatches(targets, query: q) }
+            let worker = Task.detached(priority: .userInitiated) { SkillDoc.bodyMatches(targets, query: q, regex: regex) }
             let r = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
             guard !Task.isCancelled, q == query.trimmingCharacters(in: .whitespaces) else { return }
             bodyHits = r.hits; bodyUnreadable = r.unreadable; bodySearching = false
         }
     }
     var grouping: Grouping = .none
+    /// Modo da busca do topo: aproximada (com tolerancia 0 = exata ... 1 = frouxa) ou regex.
+    var useRegex = false { didSet { refreshBodySearch() } }
+    var fuzziness = 0.5
+    var regexError: Bool { useRegex && !query.isEmpty && !Search.validate(regex: query) }
     var savedViews: [SavedView] = []
     var sidebar: SidebarItem = .filter(.all)
     var filter: CatalogFilter { if case .filter(let f) = sidebar { f } else { .all } }
@@ -110,11 +116,18 @@ import SkillCore
     var visible: [CatalogItem] {
         var out = items.filter { filter.matches($0) && criteria.matches($0) }
         if !query.isEmpty {
-            // Busca no nome (aproximada) E no texto da descricao, na origem e no aviso: antes so achava pelo nome.
-            let hit = Set(Search.run(out.map(\.name), query: query, mode: .fuzzy(tolerance: 0.5)))
-            out = out.filter { i in
-                hit.contains(i.name) || bodyHits.contains(i.id) || i.description.localizedCaseInsensitiveContains(query)
-                    || i.provenanceLabel.localizedCaseInsensitiveContains(query) || i.healthTitle.localizedCaseInsensitiveContains(query)
+            if useRegex {
+                // Regex (sem diferenciar maiusculas) em nome, descricao, origem e aviso. Invalida = nada (a barra mostra o erro).
+                guard let re = try? NSRegularExpression(pattern: query, options: [.caseInsensitive]) else { return [] }
+                func m(_ s: String) -> Bool { re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil }
+                out = out.filter { i in m(i.name) || bodyHits.contains(i.id) || m(i.description) || m(i.provenanceLabel) || m(i.healthTitle) }
+            } else {
+                // Nome aproximado (tolerancia ajustavel) E texto literal na descricao, origem e aviso.
+                let hit = Set(Search.run(out.map(\.name), query: query, mode: .fuzzy(tolerance: fuzziness)))
+                out = out.filter { i in
+                    hit.contains(i.name) || bodyHits.contains(i.id) || i.description.localizedCaseInsensitiveContains(query)
+                        || i.provenanceLabel.localizedCaseInsensitiveContains(query) || i.healthTitle.localizedCaseInsensitiveContains(query)
+                }
             }
         }
         return out.sorted(using: sortOrder)
@@ -253,7 +266,7 @@ import SkillCore
     }
     func cleanConfigRefs(_ refs: [ConfigRef]) {
         guard !refs.isEmpty else { return }
-        let backup = Backup(root: StateBackup.appSupport.appendingPathComponent("backups"))
+        let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
         Task {
             do {
                 let n = try await Task.detached { try ToolConfig.clean(refs, backup: backup) }.value
@@ -357,7 +370,7 @@ import SkillCore
         guard !p.add.isEmpty else { return }
         Task {
             do {
-                let backup = Backup(root: StateBackup.appSupport.appendingPathComponent("backups"))
+                let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
                 let added = try await db.applyLockRebuild(p, backup: backup)
                 status = "lock reconstruído: \(added.count) entrada(s) acrescentada(s)"
                 await rescan(); await refreshActions(); await refreshBackups()
@@ -373,7 +386,8 @@ import SkillCore
             func rows(_ b: Backup, _ kind: String) -> [BackupRow] {
                 ((try? b.list()) ?? []).map { BackupRow(url: $0.url, date: $0.date, kind: kind, verification: b.verify($0.url), rehearsal: nil) }
             }
-            return (rows(lockB, "lock") + rows(stateB, "estado")).sorted { $0.date > $1.date }
+            let cfgB = Backup(root: StateBackup.appSupport.appendingPathComponent("tool-configs"))
+            return (rows(lockB, "lock") + rows(stateB, "estado") + rows(cfgB, "configs")).sorted { $0.date > $1.date }
         }.value
         backupRows = rows
     }
@@ -385,9 +399,9 @@ import SkillCore
             do {
                 let lock = LockFile.standard()
                 guard case .ok = lock.inspect().integrity else { status = "lock fora de .ok: backup do lock não feito (não guardo lock suspeito)"; return }
-                let lockB = Backup(root: StateBackup.appSupport.appendingPathComponent("backups"))
+                let lockB = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
                 try await Task.detached { _ = try lockB.snapshot([lock.url], reason: "manual", validate: LockFile.isValidLock) }.value
-                try await db.backupState(to: Backup(root: StateBackup.backupRoot, keep: 30), file: StateBackup.stateFile)
+                try await db.backupState(to: backupAt(StateBackup.backupRoot), file: StateBackup.stateFile)
                 status = "backup feito (lock e estado)"
                 await refreshBackups()
             } catch { status = "backup falhou: \(error)" }
@@ -411,7 +425,7 @@ import SkillCore
         confirmingLockRestore = nil
         Task {
             do {
-                let backup = Backup(root: StateBackup.appSupport.appendingPathComponent("backups"))
+                let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
                 // Backup antigo SEM manifesto so restaura porque o usuario confirmou o aviso do dialogo; manifesto que nao confere nunca.
                 let legacy = !row.verification.hasManifest && !row.verification.manifestCorrupt
                 try await Task.detached { try LockFile.standard().restore(from: row.url, backup: backup, allowUnverified: legacy) }.value
@@ -457,6 +471,28 @@ import SkillCore
         }
     }
 
+    // MARK: Politica de backup (pedido: no minimo diario; intervalo e quantidade configuraveis). Guardada no banco.
+    var backupIntervalHours = 24       // 1...24: "no minimo diario"
+    var backupKeep = 30                // 1...365 copias por pasta de backup
+    var historyTab = 0                 // Acoes / Log / Backups / Evolucao (no modelo: o menu "Ver log" abre direto na aba)
+    var stats: [StatPoint] = []
+    func loadStats() async {
+        guard let db else { return }
+        do { stats = try await db.statSeries() } catch { status = "gráficos indisponíveis: \(error)" }
+    }
+    /// Menu "Ver log": barra lateral em Historico, aba Log.
+    func showLog() { sidebar = .history; historyTab = 1 }
+    func backupAt(_ root: URL) -> Backup { Backup(root: root, keep: backupKeep, interval: TimeInterval(backupIntervalHours) * 3600) }
+    func setBackupPolicy(hours: Int, keep: Int) {
+        backupIntervalHours = min(24, max(1, hours)); backupKeep = min(365, max(1, keep))
+        guard let db else { return }
+        let (h, k) = (backupIntervalHours, backupKeep)
+        Task {
+            do { try await db.set("backup_interval_hours", "\(h)"); try await db.set("backup_keep", "\(k)") }
+            catch { status = "política de backup não salva: \(error)" }
+        }
+    }
+
     func setPalette(_ name: String?) {
         paletteName = name
         guard let db else { return }
@@ -467,7 +503,7 @@ import SkillCore
     /// Devolve o erro em texto (nil = ok) para a folha mostrar sem fechar.
     func saveDocField(_ item: CatalogItem, key: String, value: String) async -> String? {
         let dirs = item.keys
-        let backup = Backup(root: StateBackup.appSupport.appendingPathComponent("backups"))
+        let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
         let result: String?
         do {
             let n = try await Task.detached { try SkillDoc.save(dirs: dirs, key: key, value: value, backup: backup) }.value
@@ -493,6 +529,8 @@ import SkillCore
             let db = try Database(path: StateBackup.databaseURL.path)
             self.db = db
             if let p = try await db.setting("palette"), !p.isEmpty { paletteName = p }
+            if let h = try await db.setting("backup_interval_hours").flatMap(Int.init) { backupIntervalHours = min(24, max(1, h)) }
+            if let k = try await db.setting("backup_keep").flatMap(Int.init) { backupKeep = min(365, max(1, k)) }
             do { savedViews = try await db.savedViews() } catch { status = "visões salvas ilegíveis (não foram apagadas): \(error)" }
             items = try await db.catalog()  // ultimo estado conhecido aparece ANTES do scan e sobrevive a scan abortado
             await refreshActions()
@@ -509,7 +547,8 @@ import SkillCore
         status = "escaneando…"; scanning = true
         defer { if gen == generation { scanning = false } }
         let lock = LockFile.standard()
-        let backup = Backup(root: StateBackup.appSupport.appendingPathComponent("backups"))
+        let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
+        let configBackup = backupAt(StateBackup.appSupport.appendingPathComponent("tool-configs"))
         struct Scan: Sendable { var scan: SkillScanner.Result; var lock: LockFile.Inspection; var backupError: String? }
         do {
             // Baseline do guard e roots aprovados: erro de banco PROPAGA (nao desliga o guard em silencio).
@@ -523,6 +562,11 @@ import SkillCore
                 if case .ok = insp.integrity {  // so faz backup de lock VALIDO
                     do { _ = try backup.dailyIfDue([lock.url], validate: LockFile.isValidLock) } catch { backupError = "\(error)" }
                 }
+                // Configs principais das ferramentas: copia periodica propria (independe do lock).
+                let configs = ToolConfig.mainConfigs(home: FileManager.default.homeDirectoryForCurrentUser)
+                if !configs.isEmpty {
+                    do { _ = try configBackup.dailyIfDue(configs) } catch { backupError = (backupError.map { $0 + "; " } ?? "") + "configs: \(error)" }
+                }
                 return Scan(scan: SkillScanner.inspect(StandardRoots.all(lock: lock, approved: approved)), lock: insp, backupError: backupError)
             }.value
             guard gen == generation else { return }  // um rescan mais novo ja foi disparado: este resultado e velho
@@ -531,12 +575,15 @@ import SkillCore
             // vive em `Database.applyScan` (core, testada). Aqui so se traduz o resultado em texto.
             let outcome = try await db.applyScan(s.scan, lock: s.lock, shrinkApprovedTo: shrinkApprovedTo)
             // Decisoes do usuario (compat, temas, aprovacoes, evidencia) em JSON, 1x por dia, depois de aplicar o scan. Falha fica no log.
-            do { try await db.backupStateIfDue(to: Backup(root: StateBackup.backupRoot, keep: 30), file: StateBackup.stateFile) }
+            do { try await db.backupStateIfDue(to: backupAt(StateBackup.backupRoot), file: StateBackup.stateFile) }
             catch { try? await db.log("error", "backup do estado falhou: \(error)") }
             let fresh = try await db.catalog()
             guard gen == generation else { return }  // revalida depois dos awaits: nao publicar estado/pendencia de um scan velho
             switch outcome {
             case .applied(let n):
+                // Uma linha por scan no log ciclico (antes so erros entravam e o log parecia quebrado de tao vazio).
+                do { try await db.log("info", "scan: \(fresh.count) skills (\(n) caminhos), \(fresh.filter { $0.health != .ok }.count) com problema, \(fresh.filter(\.broken).count) atalhos quebrados" + (s.backupError.map { " — backup falhou: \($0)" } ?? "")) }
+                catch { status = "log falhou: \(error)" }
                 status = "\(n) skills" + (s.backupError.map { " — BACKUP DO LOCK FALHOU: \($0)" } ?? "")  // sem tela de log ainda: nao esconder
                 pending = nil
             case .suspectLock(let why, _):
