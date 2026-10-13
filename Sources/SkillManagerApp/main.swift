@@ -39,6 +39,7 @@ struct ContentView: View {
         .sheet(item: $model.proposal) { ProposalSheet(model: model, proposal: $0) }
         .sheet(item: $model.editingRestriction) { RestrictionSheet(model: model, group: $0.items) }
         .sheet(item: $model.editingTheme) { ThemeSheet(model: model, group: $0.items) }
+        .sheet(item: $model.editingTools) { g in if let i = g.items.first { ToolLinksSheet(model: model, item: i) } }
         .sheet(item: $model.openDoc) { g in if let i = g.items.first { SkillDocSheet(model: model, item: i) } }
         .sheet(item: $model.rebuilding) { RebuildSheet(model: model, plan: $0.plan) }
         .sheet(item: $model.removingFromTool) { ToolRemovalSheet(model: model, plan: $0.plan, scoped: $0.scoped) }

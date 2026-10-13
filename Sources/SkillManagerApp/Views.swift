@@ -210,7 +210,11 @@ struct DetailView: View {
             }
             if !item.description.isEmpty { Text(item.description).font(.callout).foregroundStyle(skin.muted).textSelection(.enabled) }
             if !item.broken {
-                Button { model.openDoc = Model.ItemGroup(items: [item]) } label: { Label("Ler e corrigir o SKILL.md…", systemImage: "doc.text") }
+                HStack {
+                    Button { model.openDoc = Model.ItemGroup(items: [item]) } label: { Label("Ler e corrigir o SKILL.md…", systemImage: "doc.text") }
+                    if item.inDepot { Button { model.editingTools = Model.ItemGroup(items: [item]) } label: { Label("Ferramentas…", systemImage: "link") } }
+                }
+                if !item.inDepot { Text("Ligar a outras ferramentas só vale para skills da pasta global (~/.agents/skills).").font(.caption).foregroundStyle(skin.muted) }
             }
 
             group("De onde vem") {

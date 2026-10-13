@@ -36,7 +36,8 @@ import SkillCore
     struct ItemGroup: Identifiable { let id = UUID(); let items: [CatalogItem] }
     var editingRestriction: ItemGroup?
     var editingTheme: ItemGroup?
-    var openDoc: ItemGroup?                          // folha do SKILL.md: ler o arquivo e corrigir description/name
+    var editingTools: ItemGroup?                     // folha "Ferramentas desta skill" (ligar/desligar por atalho)
+    var openDoc: ItemGroup?                        // folha do SKILL.md: ler o arquivo e corrigir description/name
     var confirmingRestore: ItemGroup?                // restaurar em lote (so copias VERIFICADAS) aguardando confirmacao
     var restoring: RestoreCandidate?                 // candidata NAO verificada aguardando confirmacao explicita
     /// Ordem da tabela (clique no cabecalho da coluna); varios criterios se empilham.
@@ -118,7 +119,9 @@ import SkillCore
     // MARK: Acoes sobre links (plano -> aprovacao -> aplicacao -> desfazer). Nada muda no disco antes de "Aplicar".
     struct Proposal: Identifiable {
         let id = UUID(); let kind: Suggestion.Kind; let items: [CatalogItem]; let plan: LinkPlan
+        var customTitle: String? = nil   // planos que nao sao sugestao (ex.: ligar/desligar ferramentas)
         var title: String {
+            if let customTitle { return customTitle }
             if items.count == 1, let i = items.first {
                 switch kind {
                 case .removeMisplaced: return "Remover links de “\(i.name)” fora da regra"
@@ -138,6 +141,18 @@ import SkillCore
         Task {
             do { proposal = Proposal(kind: kind, items: items, plan: try await db.bulkPlan(kind, items: items)) }
             catch { status = "não foi possível planejar: \(error)" }
+        }
+    }
+
+    /// Ligar/desligar a skill em ferramentas: vira um plano de atalhos que o usuario revisa e aplica (com desfazer) na folha de sempre.
+    func proposeToolLinks(_ item: CatalogItem, add: Set<String>, remove: Set<String>) {
+        guard let db, !(add.isEmpty && remove.isEmpty) else { return }
+        editingTools = nil
+        Task {
+            do {
+                let plan = try await db.planToolLinks(item, add: add, remove: remove)
+                proposal = Proposal(kind: .removeMisplaced, items: [item], plan: plan, customTitle: "Ferramentas de “\(item.name)”: ligar \(add.count), desligar \(remove.count)")
+            } catch { status = "não foi possível planejar: \(error)" }
         }
     }
 

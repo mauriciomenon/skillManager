@@ -79,3 +79,28 @@ import Testing
     #expect(undo.applied.count == 1 && (try? fm.destinationOfSymbolicLink(atPath: home.appendingPathComponent(".bob/skills/sec").path)) != nil)
     #expect(try await db.lastLinkBatch().isEmpty)                                              // nada mais para desfazer
 }
+
+/// Tela "Ferramentas desta skill": ligar em uma ferramenta cria atalho da pasta global; desligar remove so o atalho.
+@Test func toolLinksAddAndRemoveOnlyTouchLinks() async throws {
+    let fm = FileManager.default
+    let home = fm.temporaryDirectory.appendingPathComponent("sm-tl-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: home) }
+    let depot = home.appendingPathComponent(".agents/skills"), lock = LockFile(url: home.appendingPathComponent(".agents/.skill-lock.json"), skillsDir: depot)
+    let sec = depot.appendingPathComponent("sec"); try fm.createDirectory(at: sec, withIntermediateDirectories: true)
+    try Data("---\nname: sec\ndescription: d\n---\n".utf8).write(to: sec.appendingPathComponent("SKILL.md"))
+    let aug = home.appendingPathComponent(".augment/skills"), bob = home.appendingPathComponent(".bob/skills")
+    for r in [aug, bob] { try fm.createDirectory(at: r, withIntermediateDirectories: true) }
+    try fm.createSymbolicLink(at: aug.appendingPathComponent("sec"), withDestinationURL: sec)
+    let r = SkillScanner.inspect(StandardRoots.all(home: home, lock: lock))
+    let db = try Database(path: ":memory:")
+    try await db.ingest(r.infos, origins: [:], lock: LockFile.Snapshot(version: 3, entries: [:]), exposures: r.exposures)
+    let item = try #require(try await db.catalog().first { $0.name == "sec" })
+
+    let plan = try await db.planToolLinks(item, add: ["bob"], remove: ["augment"], lock: lock, home: home)
+    #expect(plan.steps.map(\.kind) == [.create, .remove])
+    let res = try await db.applyLinks(plan, lock: lock, home: home)
+    #expect(res.applied.count == 2)
+    #expect(fm.fileExists(atPath: bob.appendingPathComponent("sec/SKILL.md").path))           // atalho novo leva ao conteudo
+    #expect((try? fm.destinationOfSymbolicLink(atPath: aug.appendingPathComponent("sec").path)) == nil)
+    #expect(fm.fileExists(atPath: sec.appendingPathComponent("SKILL.md").path))               // pasta global intacta
+}

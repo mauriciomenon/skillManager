@@ -66,7 +66,7 @@ Pendências conhecidas: cache de hash por (caminho, tamanho, data); uma janela e
 
 ## O que você pediu e ainda não está pronto
 1. ~~Corrigir avisos pelo app e ler o SKILL.md~~ FEITO (`SkillDoc` + `SkillDocSheet`): painel → "Ler e corrigir o SKILL.md…" ou "Corrigir aqui…" no aviso. Edita description e "usar o nome da pasta"; grava em todas as cópias idênticas com backup. Visto com a janela ativa (folha aberta numa skill real); o SALVAR só foi provado por teste (o seletor de pastas do sistema não aceita clique automático para aprovar uma pasta de teste).
-2. Ligar/desligar uma skill por ferramenta (expor).
+2. ~~Ligar/desligar uma skill por ferramenta~~ FEITO (`planToolLinks` + `ToolLinksSheet`): painel → "Ferramentas…" (só skills da pasta global). Marcar = criar atalho; desmarcar = remover só o atalho; ferramentas que leem a pasta global direto ficam fixas. Plano revisado na folha de aprovação (com desfazer). Visto com a janela ativa até o plano (humanizer: +codex-home, −bob) e cancelado; aplicar provado por teste.
 3. Tirar skill "local" e arrumar a configuração da ferramenta.
 4. Visão por projeto.
 5. Escolher colunas, agrupar, salvar visões.

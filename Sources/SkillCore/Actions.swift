@@ -43,7 +43,24 @@ public extension Database {
     /// Remover os links das ferramentas que a enxergam fora da regra "so estas ferramentas". Ferramenta que le o deposito direto
     /// volta como `readsDepotDirectly` (nao existe link dela: a unica saida e tirar a skill do deposito).
     func planRemoveMisplaced(_ item: CatalogItem, lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> LinkPlan {
-        let bad = Set(item.misplacedTools)
+        try planRemoveFromTools(item, tools: Set(item.misplacedTools), lock: lock, home: home)
+    }
+
+    /// Ligar/desligar a skill por ferramenta (tela "Ferramentas desta skill"): `add` cria atalho da pasta global na raiz GLOBAL de cada
+    /// ferramenta; `remove` tira so atalhos (pasta real e recusada). Ferramenta que le a pasta global direto e recusada nos dois sentidos.
+    func planToolLinks(_ item: CatalogItem, add: Set<String>, remove: Set<String>, lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> LinkPlan {
+        let roots = try allowedRoots(lock: lock, home: home).filter { $0.scope == "global" && $0.kind != .plugin && add.contains($0.tool) }
+        var plan = LinkOps.planExpose(skillDir: item.dir, depot: lock.skillsDir, roots: roots)
+        var seen = Set<String>()   // ferramentas que compartilham a mesma pasta geram o MESMO atalho: um passo so
+        plan.steps = plan.steps.filter { seen.insert(Self.canonicalLinkKey($0.path)).inserted }
+        let r = try planRemoveFromTools(item, tools: remove, lock: lock, home: home)
+        plan.steps += r.steps; plan.refused += r.refused
+        return plan
+    }
+
+    /// Atalhos deste item nas ferramentas `tools`. Atalho compartilhado com uma ferramenta que FICA nao e removivel por aqui.
+    func planRemoveFromTools(_ item: CatalogItem, tools bad: Set<String>, lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> LinkPlan {
+        guard !bad.isEmpty else { return LinkPlan() }
         let all = try rawExposures(of: item)
         // Um link e UM caminho (canonico), mesmo que varias ferramentas o leiam: se uma ferramenta PERMITIDA usa o mesmo link, remover
         // tiraria a skill dela tambem. Esse caso nao e removivel por aqui (`sharedWithAllowedTool`).
