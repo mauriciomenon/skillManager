@@ -231,7 +231,7 @@ struct SectionsLayout<Content: View>: View {
     var body: some View {
         if wide {
             // Uma linha, caixas de MESMA largura (maxWidth infinito divide igual) e MESMA altura (a da mais alta: fixedSize vertical).
-            HStack(alignment: .top, spacing: 16) { content() }.fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .top, spacing: 16) { content() }
         } else {
             VStack(alignment: .leading, spacing: 18) { content() }
         }
@@ -418,11 +418,20 @@ struct DetailView: View {
     private func group<C: View>(_ title: String, @ViewBuilder _ body: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title.uppercased()).font(.caption.weight(.semibold)).foregroundStyle(skin.muted).tracking(0.6)
-            VStack(alignment: .leading, spacing: 8, content: body)
-                .padding(12).frame(maxWidth: .infinity, maxHeight: wide ? .infinity : nil, alignment: .topLeading)   // embaixo: estica ate a mais alta
+            if wide {
+                // Embaixo: TODAS as caixas com a mesma altura fixa; o que nao cabe rola dentro da caixa (uma lista longa nao estica as outras).
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8, content: body).padding(12).frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+                .frame(height: 220)
                 .background(skin.panel, in: RoundedRectangle(cornerRadius: 10))
+            } else {
+                VStack(alignment: .leading, spacing: 8, content: body)
+                    .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(skin.panel, in: RoundedRectangle(cornerRadius: 10))
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: wide ? .infinity : nil, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
     }
     private func fact(_ k: String, _ v: String, mono: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 1) {
