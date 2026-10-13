@@ -239,6 +239,17 @@ public extension Database {
 
     func revokeRoot(path: String) throws { try exec("DELETE FROM approved_root WHERE path=?", [.text(path)]) }
 
+    /// Aprovacoes que ainda PASSAM no portao unico AGORA (`canonicalApprovedRoot`): um link reapontado depois da aprovacao para o HOME ou
+    /// para o deposito deixa de ser lido. E o que o scan e as acoes usam; `approvedRoots()` mostra o que esta gravado (para revogar).
+    func usableApprovedRoots(lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> StandardRoots.Approved {
+        var a = StandardRoots.Approved()
+        for r in try query("SELECT path, kind, tool FROM approved_root ORDER BY path") {
+            guard let p = r["path"]?.string, let k = r["kind"]?.string, let ok = Self.canonicalApprovedRoot(kind: k, path: p, lock: lock, home: home) else { continue }
+            if k == "project" { a.projects.append(ok) } else { a.candidates.append((r["tool"]?.string ?? URL(fileURLWithPath: ok).deletingLastPathComponent().lastPathComponent, ok)) }
+        }
+        return a
+    }
+
     func approvedRoots() throws -> StandardRoots.Approved {
         var a = StandardRoots.Approved()
         for r in try query("SELECT path, kind, tool FROM approved_root ORDER BY path") {

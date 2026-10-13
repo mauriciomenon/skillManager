@@ -372,7 +372,7 @@ import SkillCore
         do {
             // Baseline do guard e roots aprovados: erro de banco PROPAGA (nao desliga o guard em silencio).
             let prev = try await db.lastKnownLockCount()
-            let approved = try await db.approvedRoots()
+            let approved = try await db.usableApprovedRoots()
             let s = await Task.detached(priority: .userInitiated) { () -> Scan in
                 // Disco (catalogo, plugins, scan, hash, lock, backup) fora da main thread. Lock lido UMA vez: origem, hash,
                 // evidencia e contagem saem dos mesmos bytes.

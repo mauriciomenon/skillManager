@@ -2,6 +2,44 @@ import Foundation
 import Testing
 @testable import SkillCore
 
+/// Revisao de seguranca: UM portao para aprovar, importar e usar. Importar grava o caminho RESOLVIDO (projeto), aplica as mesmas regras de
+/// deposito/formato de candidata, e uma aprovacao cujo link foi reapontado para o HOME/deposito deixa de valer na hora de usar.
+@Test func importUsesTheSameGateAsApprovalStoresTheCanonicalPathAndUseTimeRevalidates() async throws {
+    let fm = FileManager.default
+    let home = fm.temporaryDirectory.appendingPathComponent("sm-gate-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: home) }
+    let lock = LockFile(url: home.appendingPathComponent(".agents/.skill-lock.json"), skillsDir: home.appendingPathComponent(".agents/skills"))
+    for d in [".agents/skills", ".fx/skills", "real-proj", "forma-errada"] { try fm.createDirectory(at: home.appendingPathComponent(d), withIntermediateDirectories: true) }
+    let link = home.appendingPathComponent("link-proj")
+    try fm.createSymbolicLink(at: link, withDestinationURL: home.appendingPathComponent("real-proj"))
+
+    func row(_ p: String, _ k: String) -> String { #"{"path":"\#(p)","kind":"\#(k)","added_at":"x"}"# }
+    let rows = [
+        row(link.path, "project"),                                           // symlink valido: grava o RESOLVIDO
+        row(home.appendingPathComponent(".agents").path, "project"),         // CONTEM o deposito: recusa
+        row(home.appendingPathComponent(".fx/skills").path, "candidate"),    // formato de candidata: entra
+        row(home.appendingPathComponent("forma-errada").path, "candidate"),  // pasta valida mas fora do formato: recusa
+    ].joined(separator: ",")
+    let json = Data("{\"version\":1,\"tables\":{\"approved_root\":[\(rows)]}}".utf8)
+    let db = try Database(path: ":memory:")
+    _ = try await db.importState(json, lock: lock, home: home)
+    let stored = try await db.query("SELECT path, kind FROM approved_root ORDER BY path").compactMap { ($0["path"]?.string ?? "", $0["kind"]?.string ?? "") }
+    let realProj = home.appendingPathComponent("real-proj").resolvingSymlinksInPath().path
+    #expect(stored.count == 2 && stored.contains { $0.0 == realProj && $0.1 == "project" } && stored.contains { $0.0.hasSuffix(".fx/skills") && $0.1 == "candidate" })
+    #expect(!stored.contains { $0.0.hasSuffix("link-proj") })                // o texto cru do arquivo nao e o que fica gravado
+
+    // uso: o projeto gravado e uma pasta comum; se a aprovacao for trocada por um link que HOJE aponta para o HOME, deixa de valer
+    let usable = try await db.usableApprovedRoots(lock: lock, home: home)
+    #expect(usable.projects == [realProj] && usable.candidates.count == 1)
+    try await db.exec("DELETE FROM approved_root")
+    try await db.exec("INSERT INTO approved_root(path,kind,tool,added_at) VALUES(?, 'project', NULL, 'x')", [.text(link.path)])
+    #expect(try await db.usableApprovedRoots(lock: lock, home: home).projects == [realProj])   // link ainda aponta para a pasta valida
+    try fm.removeItem(at: link); try fm.createSymbolicLink(at: link, withDestinationURL: home)  // reapontado para o HOME
+    #expect(try await db.usableApprovedRoots(lock: lock, home: home).projects.isEmpty)
+    let shown = try await db.approvedRoots()
+    #expect(shown.projects == [link.path])                                   // a UI ainda MOSTRA (para revogar)
+}
+
 /// Pastas fora do catalogo: o app PROPOE, o usuario aprova (so o que foi proposto), e so entao viram raiz escaneada.
 @Test func candidatesAreProposedApprovedOnlyIfProposedAndProjectsAreValidated() async throws {
     let fm = FileManager.default

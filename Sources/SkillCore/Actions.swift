@@ -12,7 +12,7 @@ public extension Database {
     }
 
     /// Raizes onde o app tem permissao de mexer em links: catalogo + plugins + o que o usuario aprovou. Nunca varre o HOME.
-    func allowedRoots(lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> [Root] { StandardRoots.all(home: home, lock: lock, approved: try approvedRoots()) }
+    func allowedRoots(lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> [Root] { StandardRoots.all(home: home, lock: lock, approved: try usableApprovedRoots(lock: lock, home: home)) }
 
     /// Exposicoes de UM item (mesma pasta e mesmo tipo), UMA por caminho: ferramentas que compartilham a mesma pasta geram varias
     /// exposicoes para o MESMO link, e planejar o mesmo `unlink` duas vezes faria o segundo passo ser recusado por "mudou".

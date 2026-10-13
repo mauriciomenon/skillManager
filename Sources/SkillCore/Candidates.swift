@@ -35,8 +35,8 @@ public extension Database {
     /// (propostas ainda nao aprovadas, ja aprovadas). Somente leitura.
     func rootProposals(lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser,
                        env: [String: String] = ProcessInfo.processInfo.environment) throws -> (proposed: [RootProposal], approved: [RootProposal]) {
-        let approved = try approvedRoots()
-        let known = StandardRoots.all(home: home, lock: lock, env: env, approved: approved)
+        let approved = try approvedRoots()      // o que esta GRAVADO (a UI precisa poder revogar ate o que deixou de valer)
+        let known = StandardRoots.all(home: home, lock: lock, env: env, approved: try usableApprovedRoots(lock: lock, home: home))
         let proposed = Harnesses.candidates(home: home, known: known, env: env).map {
             RootProposal(path: $0.path, kind: .candidate, tool: Self.toolGuess(for: $0.path, home: home), skillCount: Self.countSkills(in: $0), approved: false)
         }
@@ -58,13 +58,29 @@ public extension Database {
 
     /// Aprova um PROJETO (pasta que o usuario escolheu): so o que existe dentro dele (`.claude/skills`, ...) passa a ser lido.
     func approveProject(_ path: String, lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser) throws {
+        guard let canonical = Self.canonicalApprovedRoot(kind: "project", path: path, lock: lock, home: home) else { throw RootApproval.badProject(path) }
+        try approveRoot(path: canonical, kind: "project")
+    }
+
+    /// PORTAO UNICO de pasta aprovada: usado ao aprovar, ao IMPORTAR estado e na hora de USAR (`approvedRoots`). Devolve o caminho que deve
+    /// ser gravado/lido (projeto = o RESOLVIDO, para que reapontar um symlink depois nao mude o alvo; candidata = o caminho cru com o
+    /// formato `~/.<x>/skills`, `~/.<x>/agent/skills` ou `~/.config/<x>/skills`), ou nil se qualquer regra falha:
+    /// absoluto, pasta existente, nem `/` nem o HOME, nem DENTRO do deposito nem CONTENDO o deposito.
+    static func canonicalApprovedRoot(kind: String, path: String, lock: LockFile, home: URL) -> String? {
+        guard path.hasPrefix("/"), kind == "project" || kind == "candidate" else { return nil }
         let u = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+        let h = home.resolvingSymlinksInPath().path, depot = lock.skillsDir.resolvingSymlinksInPath().path
         var isDir: ObjCBool = false
-        guard path.hasPrefix("/"), FileManager.default.fileExists(atPath: u.path, isDirectory: &isDir), isDir.boolValue,
-              u.path != "/", u.path != home.resolvingSymlinksInPath().path,
-              !(u.path + "/").hasPrefix(lock.skillsDir.resolvingSymlinksInPath().path + "/"),          // nao pode estar DENTRO do deposito
-              !(lock.skillsDir.resolvingSymlinksInPath().path + "/").hasPrefix(u.path + "/")             // nem CONTER o deposito (`~/.agents`): o deposito seria lido como "projeto"
-        else { throw RootApproval.badProject(path) }
-        try approveRoot(path: u.path, kind: "project")
+        guard FileManager.default.fileExists(atPath: u.path, isDirectory: &isDir), isDir.boolValue,
+              u.path != "/", u.path != h,
+              !(u.path + "/").hasPrefix(depot + "/"),            // nao pode estar DENTRO do deposito
+              !(depot + "/").hasPrefix(u.path + "/")             // nem CONTER o deposito (`~/.agents`): o deposito seria lido como "projeto"
+        else { return nil }
+        if kind == "project" { return u.path }
+        // Candidata: o caminho CRU tem de ter o formato que o proprio app propoe (a heuristica de `Harnesses.candidates`).
+        guard let prefix = [home.path, h].first(where: { path.hasPrefix($0 + "/") }) else { return nil }
+        let rel = String(path.dropFirst(prefix.count + 1))
+        guard !path.contains(".."), rel.range(of: #"^(\.[^/]+/(agent/)?skills|\.config/[^/]+/skills)$"#, options: .regularExpression) != nil else { return nil }
+        return path
     }
 }
