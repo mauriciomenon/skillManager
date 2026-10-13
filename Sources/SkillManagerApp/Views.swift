@@ -259,6 +259,17 @@ struct DetailView: View {
 
     @ViewBuilder private func content(_ item: CatalogItem) -> some View {
         VStack(alignment: .leading, spacing: 18) {
+            // A direita: cabecalho em cima, secoes embaixo. Embaixo: o cabecalho e a PRIMEIRA caixa da linha (nada empurra as caixas para baixo).
+            if !wide { header(item) }
+            SectionsLayout(wide: wide) {
+            if wide { group("Skill") { header(item) } }
+            sections(item)
+            }
+        }
+    }
+
+    @ViewBuilder private func header(_ item: CatalogItem) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(item.name).font(.title2.weight(.semibold)).textSelection(.enabled)
                 HStack(spacing: 6) {
@@ -270,13 +281,10 @@ struct DetailView: View {
             }
             if !item.description.isEmpty { Text(item.description).font(.callout).foregroundStyle(skin.muted).textSelection(.enabled) }
             if !item.broken {
-                HStack {
-                    Button { model.toggleFavorite([item]) } label: { Label(item.favorite ? "Favorita" : "Favoritar", systemImage: item.favorite ? "star.fill" : "star") }
-                    Button { model.setProtected([item], !item.isProtected) } label: {
-                        Label(item.isProtected ? "Protegida (liberar)" : "Proteger", systemImage: item.isProtected ? "lock.shield.fill" : "lock.shield")
-                    }.help("Protegida: nenhuma ação a tira de ferramenta nem a desinstala")
-                    Button { model.openDoc = Model.ItemGroup(items: [item]) } label: { Label("Ler e corrigir o SKILL.md…", systemImage: "doc.text") }
-                    if item.inDepot { Button { model.editingTools = Model.ItemGroup(items: [item]) } label: { Label("Ferramentas…", systemImage: "link") } }
+                // Botoes numa linha se couber; senao um embaixo do outro (caixa estreita no painel de baixo).
+                ViewThatFits(in: .horizontal) {
+                    HStack { skillButtons(item) }
+                    VStack(alignment: .leading, spacing: 6) { skillButtons(item) }
                 }
                 if !item.inDepot { Text("Ligar a outras ferramentas só vale para skills da pasta global (~/.agents/skills).").font(.caption).foregroundStyle(skin.muted) }
                 if item.harnesses.contains("claude-code") {
@@ -286,12 +294,23 @@ struct DetailView: View {
                             Label(off ? "Religar no Claude" : "Desligar só no Claude", systemImage: off ? "power" : "poweroff")
                         }
                         Text(off ? "Desligada no Claude (settings.json)." : "Só o Claude deixa de usar; arquivos, outras ferramentas e o lock ficam iguais.")
-                            .font(.caption).foregroundStyle(off ? skin.warn : skin.muted)
+                            .font(.caption).foregroundStyle(off ? skin.warn : skin.muted).fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
+        }
+    }
 
-            SectionsLayout(wide: wide) {
+    @ViewBuilder private func skillButtons(_ item: CatalogItem) -> some View {
+        Button { model.toggleFavorite([item]) } label: { Label(item.favorite ? "Favorita" : "Favoritar", systemImage: item.favorite ? "star.fill" : "star") }
+        Button { model.setProtected([item], !item.isProtected) } label: {
+            Label(item.isProtected ? "Protegida (liberar)" : "Proteger", systemImage: item.isProtected ? "lock.shield.fill" : "lock.shield")
+        }.help("Protegida: nenhuma ação a tira de ferramenta nem a desinstala")
+        Button { model.openDoc = Model.ItemGroup(items: [item]) } label: { Label("Ler e corrigir o SKILL.md…", systemImage: "doc.text") }
+        if item.inDepot { Button { model.editingTools = Model.ItemGroup(items: [item]) } label: { Label("Ferramentas…", systemImage: "link") } }
+    }
+
+    @ViewBuilder private func sections(_ item: CatalogItem) -> some View {
             group("De onde vem") {
                 fact("Origem", item.broken ? "—" : item.provenanceLabel)
                 switch item.provenance {
@@ -393,8 +412,6 @@ struct DetailView: View {
                     }
                 }
             }
-            }
-        }
     }
 
     @ViewBuilder private func exposureMenu(_ item: CatalogItem, tool: String, path: String) -> some View {
