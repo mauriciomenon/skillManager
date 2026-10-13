@@ -4,17 +4,35 @@ import SkillCore
 struct ContentView: View {
     @Bindable var model: Model
     @State private var columns = NavigationSplitViewVisibility.all
+    /// Barra lateral EMBAIXO da lista (como o terminal numa IDE). Preferencia de tela: UserDefaults.
+    @AppStorage("sidebarAtBottom") private var sidebarAtBottom = false
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columns) {
-            SidebarView(model: model)
-        } content: {
-            SkillList(model: model)
-        } detail: {
-            DetailView(model: model)
+        Group {
+            if sidebarAtBottom {
+                HSplitView {
+                    VSplitView {
+                        SkillList(model: model).frame(minHeight: 260, maxHeight: .infinity)
+                        SidebarView(model: model).frame(minHeight: 120, idealHeight: 240, maxHeight: .infinity)
+                    }.frame(minWidth: 560, maxWidth: .infinity, maxHeight: .infinity).layoutPriority(1)
+                    DetailView(model: model).frame(minWidth: 300, idealWidth: 380, maxHeight: .infinity)
+                }
+            } else {
+                NavigationSplitView(columnVisibility: $columns) {
+                    SidebarView(model: model)
+                } content: {
+                    SkillList(model: model)
+                } detail: {
+                    DetailView(model: model)
+                }
+            }
         }
-        .searchable(text: $model.query, placement: .toolbar, prompt: "Buscar skill")
         .toolbar {
+            ToolbarItem {
+                Button { sidebarAtBottom.toggle() } label: {
+                    Label(sidebarAtBottom ? "Barra lateral à esquerda" : "Barra lateral embaixo", systemImage: sidebarAtBottom ? "sidebar.left" : "rectangle.bottomthird.inset.filled")
+                }.help(sidebarAtBottom ? "Voltar a barra lateral para a esquerda" : "Mover a barra lateral para baixo da lista (como o terminal de uma IDE)")
+            }
             ToolbarItem {
                 Menu {
                     Button("Instalar skill…") { model.installing = true }

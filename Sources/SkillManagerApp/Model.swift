@@ -52,6 +52,11 @@ import SkillCore
         }
     }
     var grouping: Grouping = .none
+    /// Filtros por valor de coluna ("filtrar por selecao" do Access), somados.
+    var columnFilters: [ColumnFilter] = []
+    func addColumnFilter(_ f: ColumnFilter) { if !columnFilters.contains(f) { columnFilters.append(f) } }
+    /// Ferramentas ja marcadas quando a folha "Tirar de ferramentas" abre (ex.: clique direito em "Onde aparece").
+    var multiRemovalPreset: Set<String> = []
     /// Modo da busca do topo: aproximada (com tolerancia 0 = exata ... 1 = frouxa) ou regex.
     var useRegex = false { didSet { refreshBodySearch() } }
     var fuzziness = 0.5
@@ -114,7 +119,7 @@ import SkillCore
 
     // MARK: Derivados (puros, baratos: a lista e de poucos milhares)
     var visible: [CatalogItem] {
-        var out = items.filter { filter.matches($0) && criteria.matches($0) }
+        var out = items.filter { i in filter.matches(i) && criteria.matches(i) && columnFilters.allSatisfy { $0.matches(i) } }
         if !query.isEmpty {
             if useRegex {
                 // Regex (sem diferenciar maiusculas) em nome, descricao, origem e aviso. Invalida = nada (a barra mostra o erro).

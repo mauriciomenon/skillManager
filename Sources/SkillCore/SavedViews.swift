@@ -56,6 +56,33 @@ public enum Grouping: String, Codable, CaseIterable, Sendable {
     }
 }
 
+/// Filtro por valor de coluna, como o "filtrar por selecao" do Access: `Estado = Descricao longa`, `Origem != plugin · vercel`...
+/// Varios se somam (E). Ferramenta: "contem" (a skill e vista por ela) ou "nao contem".
+public struct ColumnFilter: Codable, Hashable, Identifiable, Sendable {
+    public enum Column: String, Codable, CaseIterable, Sendable {
+        case health, origin, kind, theme, tool
+        public var label: String { switch self { case .health: "Estado"; case .origin: "Origem"; case .kind: "Tipo"; case .theme: "Tema"; case .tool: "Ferramenta" } }
+    }
+    public var id: String { "\(column.rawValue)|\(exclude)|\(value)" }
+    public let column: Column
+    public let value: String
+    public let exclude: Bool
+    public init(column: Column, value: String, exclude: Bool) { self.column = column; self.value = value; self.exclude = exclude }
+
+    /// Os valores de uma coluna para um item (ferramenta: todas; o resto: um so).
+    public static func values(_ c: Column, _ i: CatalogItem) -> [String] {
+        switch c {
+        case .health: [i.healthTitle]
+        case .origin: [Grouping.origin.key(i)]
+        case .kind: [Grouping.kind.key(i)]
+        case .theme: [Grouping.theme.key(i)]
+        case .tool: i.harnesses
+        }
+    }
+    public func matches(_ i: CatalogItem) -> Bool { Self.values(column, i).contains(value) != exclude }
+    public var label: String { "\(column.label) \(exclude ? "≠" : "=") \(value)" }
+}
+
 public struct SavedView: Codable, Identifiable, Equatable, Sendable {
     public var id: String { name }
     public var name: String

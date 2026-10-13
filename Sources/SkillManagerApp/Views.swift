@@ -338,10 +338,31 @@ struct DetailView: View {
                                 Text(e["tool"]?.string ?? "?").font(.callout.weight(.medium))
                                 Text(e["path"]?.string ?? "").font(.caption.monospaced()).foregroundStyle(skin.muted).textSelection(.enabled)
                             }
+                            Spacer(minLength: 0)
                         }
+                        .contentShape(Rectangle())
+                        // Clique direito: o que fazer com ESTE lugar (antes nao havia acao nenhuma).
+                        .contextMenu { exposureMenu(item, tool: e["tool"]?.string ?? "", path: e["path"]?.string ?? "") }
                     }
                 }
             }
+        }
+    }
+
+    @ViewBuilder private func exposureMenu(_ item: CatalogItem, tool: String, path: String) -> some View {
+        Button("Mostrar no Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+        Button("Copiar caminho") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(path, forType: .string) }
+        Divider()
+        if tool != "agents" {
+            Button("Tirar só de \(tool)…") { model.multiRemovalPreset = [tool]; model.multiRemoval = Model.ItemGroup(items: [item]) }
+            if tool == "claude-code" {
+                let off = model.claudeOff.contains(item.name)
+                Button(off ? "Religar no Claude" : "Desligar só no Claude") { model.setClaudeOff([item], off: !off) }
+            }
+            Button("Abrir a página de \(tool)") { model.sidebar = .filter(.tool(tool)) }
+            Button("Filtrar a lista: só as vistas por \(tool)") { model.addColumnFilter(.init(column: .tool, value: tool, exclude: false)) }
+        } else {
+            Text("Pasta global: é a instalação em si (desinstalar fica em “Gerenciar”).")
         }
     }
 

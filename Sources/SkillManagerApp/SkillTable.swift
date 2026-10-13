@@ -20,35 +20,35 @@ struct SkillTable: View {
         let groups = model.grouping == .none ? [] : model.grouping.groups(model.visible)
         Table(of: CatalogItem.self, selection: $model.selection, sortOrder: $model.sortOrder, columnCustomization: $columns) {
             TableColumn("Nome", value: \.name) { item in NameCell(item: item) { model.toggleFavorite([item]) } }
-                .width(min: 170, ideal: 240).customizationID("name").disabledCustomizationBehavior(.visibility)
+                .width(min: 60, ideal: 240).customizationID("name").disabledCustomizationBehavior(.visibility)
             TableColumn("Estado", value: \.health) { item in
                 Text(item.healthTitle).font(.callout).tinted(health: item.health).lineLimit(1)
                     .help(item.topIssue.map { IssueGuide.guide($0).impact } ?? "Sem avisos")
-            }.width(min: 130, ideal: 170).customizationID("health")
+            }.width(min: 30, ideal: 170).customizationID("health")
             TableColumn("Origem", value: \.provenanceLabel) { item in
                 Text(item.broken ? "—" : item.provenanceLabel).font(.callout).lineLimit(1).truncationMode(.tail).tinted(.fg).help(item.broken ? "" : item.provenanceLabel)
-            }.width(min: 200, ideal: 270).customizationID("origin")
+            }.width(min: 30, ideal: 270).customizationID("origin")
             TableColumn("Ferramentas", value: \.harnessCount) { item in
                 HStack(spacing: 6) { Text("\(item.harnessCount)").font(.callout.monospacedDigit()).tinted(.fg).frame(minWidth: 24, alignment: .trailing); ToolChips(tools: item.harnesses) }
-            }.width(min: 130, ideal: 180).customizationID("tools")
+            }.width(min: 30, ideal: 180).customizationID("tools")
             TableColumn("Tipo", value: \.kindLabel) { item in Text(item.kindLabel).font(.callout).tinted(.fg) }
-                .width(min: 70, ideal: 90).customizationID("kind").defaultVisibility(.hidden)
+                .width(min: 30, ideal: 90).customizationID("kind").defaultVisibility(.hidden)
             TableColumn("Tema", value: \.themeLabel) { item in Text(item.theme ?? "—").font(.callout).tinted(.fg).lineLimit(1) }
-                .width(min: 70, ideal: 110).customizationID("theme").defaultVisibility(.hidden)
+                .width(min: 30, ideal: 110).customizationID("theme").defaultVisibility(.hidden)
             TableColumn("Cópias", value: \.realCopies) { item in Text("\(item.realCopies)").font(.callout.monospacedDigit()).tinted(.fg) }
-                .width(min: 50, ideal: 60).customizationID("copies").defaultVisibility(.hidden)
+                .width(min: 24, ideal: 60).customizationID("copies").defaultVisibility(.hidden)
             TableColumn("Projetos", value: \.projectCount) { item in
                 Text(item.projects.isEmpty ? "—" : item.projects.map { URL(fileURLWithPath: $0).lastPathComponent }.joined(separator: ", "))
                     .font(.callout).tinted(.fg).lineLimit(1).help(item.projects.joined(separator: "\n"))
-            }.width(min: 80, ideal: 140).customizationID("projects").defaultVisibility(.hidden)
+            }.width(min: 30, ideal: 140).customizationID("projects").defaultVisibility(.hidden)
             TableColumn("Tokens", value: \.contextTokens) { item in
                 Text("~\(item.contextTokens)").font(.callout.monospacedDigit()).tinted(item.contextTokens > 100 ? .warn : .fg)
                     .help("Estimativa do que nome + descrição custam em TODA sessão da ferramenta")
-            }.width(min: 60, ideal: 70).customizationID("tokens").defaultVisibility(.hidden)
+            }.width(min: 24, ideal: 70).customizationID("tokens").defaultVisibility(.hidden)
             // Descricao por ULTIMO e flexivel: ocupa o que sobra, sem empurrar as colunas importantes para fora da tela.
             TableColumn("Descrição", value: \.description) { item in
                 Text(item.description.isEmpty ? "—" : item.description).font(.callout).tinted(.muted).lineLimit(2).help(item.description)
-            }.width(min: 160, ideal: 360).customizationID("description")
+            }.width(min: 30, ideal: 360).customizationID("description")
         } rows: {
             if model.grouping == .none {
                 ForEach(model.visible) { TableRow($0) }      // sem Section: senao sobra uma linha de cabecalho vazia
@@ -56,6 +56,33 @@ struct SkillTable: View {
                 ForEach(groups, id: \.title) { g in
                     Section { ForEach(g.items) { TableRow($0) } } header: { Text("\(g.title) (\(g.items.count))").font(.callout.weight(.semibold)) }
                 }
+            }
+        }
+        // Clique direito numa linha: filtrar/excluir pelo valor de cada coluna (Access), favoritar, tirar de ferramentas, desligar no Claude.
+        .contextMenu(forSelectionType: CatalogItem.ID.self) { ids in
+            let picked = model.items.filter { ids.contains($0.id) }
+            if let i = picked.first {
+                ForEach(ColumnFilter.Column.allCases, id: \.self) { c in
+                    let vals = ColumnFilter.values(c, i)
+                    if c == .tool {
+                        Menu("Ferramenta…") {
+                            ForEach(vals, id: \.self) { v in
+                                Button("Só as vistas por \(v)") { model.addColumnFilter(.init(column: c, value: v, exclude: false)) }
+                                Button("Sem as vistas por \(v)") { model.addColumnFilter(.init(column: c, value: v, exclude: true)) }
+                            }
+                        }
+                    } else if let v = vals.first {
+                        Button("Filtrar: \(c.label) = \(v)") { model.addColumnFilter(.init(column: c, value: v, exclude: false)) }
+                        Button("Excluir: \(c.label) = \(v)") { model.addColumnFilter(.init(column: c, value: v, exclude: true)) }
+                    }
+                }
+                Divider()
+                Button(picked.allSatisfy(\.favorite) ? "Tirar das favoritas" : "Favoritar") { model.toggleFavorite(picked) }
+                Button("Tirar de ferramentas…") { model.multiRemoval = Model.ItemGroup(items: picked) }
+                if picked.contains(where: { $0.harnesses.contains("claude-code") }) {
+                    Button("Desligar só no Claude") { model.setClaudeOff(picked.filter { $0.harnesses.contains("claude-code") }, off: true) }
+                }
+                if picked.count == 1 { Button("Ler e corrigir o SKILL.md…") { model.openDoc = Model.ItemGroup(items: picked) } }
             }
         }
         .onAppear { if let c = try? JSONDecoder().decode(TableColumnCustomization<CatalogItem>.self, from: columnsData) { columns = c } }   // preferencia de tela: invalida = padrao
@@ -88,30 +115,50 @@ struct ViewBar: View {
     @State private var naming = false
     @State private var name = ""
     var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+        // Linha 1: busca. Linha 2: visao. Cada controle com tamanho fixo: em janela estreita nada quebra palavra por palavra.
+        HStack(spacing: 10) {
+            // Busca DESTA lista (antes so havia o campo no canto da barra de titulo).
+            TextField(model.useRegex ? "Regex (nome, descrição, origem…)" : "Buscar nesta lista", text: $model.query)
+                .textFieldStyle(.roundedBorder).frame(minWidth: 140, idealWidth: 260, maxWidth: 360)
+            Picker("Busca", selection: $model.useRegex) {
+                Text("Aproximada").tag(false); Text("Regex").tag(true)
+            }.pickerStyle(.segmented).labelsHidden().fixedSize().help("Aproximada tolera erros de digitação no nome; Regex aceita expressão regular")
+            if model.useRegex {
+                if model.regexError { Text("regex inválida").font(.caption).foregroundStyle(.red) }
+            } else {
+                Text("Tolerância").font(.caption).foregroundStyle(.secondary).fixedSize()
+                Slider(value: $model.fuzziness, in: 0...1).frame(width: 90)
+                    .help("0 = só nomes quase exatos; 1 = aceita letras faltando e fora de ordem")
+            }
+            Toggle("No conteúdo", isOn: $model.searchBody)
+                .toggleStyle(.checkbox).fixedSize().help("Procura também no texto inteiro de cada SKILL.md, não só no nome e na descrição")
+            if model.searchBody {
+                if model.bodySearching { ProgressView().controlSize(.mini) }
+                else if model.bodyUnreadable > 0 { Text("\(model.bodyUnreadable) SKILL.md ilegíveis").font(.caption).foregroundStyle(.orange).fixedSize() }
+            }
+            Spacer(minLength: 0)
+        }
         HStack(spacing: 10) {
             Picker("Agrupar por", selection: $model.grouping) {
                 ForEach(Grouping.allCases, id: \.self) { Text($0.label).tag($0) }
             }.pickerStyle(.menu).fixedSize()
             Button { name = ""; naming = true } label: { Label("Salvar visão…", systemImage: "square.and.arrow.down") }
-                .help("Guarda o filtro da lateral, os filtros, a busca e o agrupamento com um nome")
-            Picker("Busca", selection: $model.useRegex) {
-                Text("Aproximada").tag(false); Text("Regex").tag(true)
-            }.pickerStyle(.segmented).fixedSize().help("Aproximada tolera erros de digitação no nome; Regex aceita expressão regular")
-            if model.useRegex {
-                if model.regexError { Text("regex inválida").font(.caption).foregroundStyle(.red) }
-            } else {
-                Text("Tolerância").font(.caption).foregroundStyle(.secondary)
-                Slider(value: $model.fuzziness, in: 0...1).frame(width: 90)
-                    .help("0 = só nomes quase exatos; 1 = aceita letras faltando e fora de ordem")
+                .fixedSize().help("Guarda o filtro da lateral, os filtros, a busca e o agrupamento com um nome")
+            Spacer(minLength: 0)
+            Text("Clique direito: no cabeçalho escolhe colunas; na linha filtra pelo valor").font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+        }
+        if !model.columnFilters.isEmpty {
+            HStack(spacing: 6) {
+                ForEach(model.columnFilters) { f in
+                    Button { model.columnFilters.removeAll { $0 == f } } label: {
+                        Label(f.label, systemImage: "xmark.circle.fill").font(.caption).lineLimit(1)
+                    }.buttonStyle(.bordered).help("Clique para tirar este filtro")
+                }
+                Button("Limpar filtros de coluna") { model.columnFilters = [] }.font(.caption)
+                Spacer()
             }
-            Toggle("Buscar no conteúdo do SKILL.md", isOn: $model.searchBody)
-                .toggleStyle(.checkbox).help("A busca do topo também procura no texto inteiro de cada SKILL.md, não só no nome e na descrição")
-            if model.searchBody {
-                if model.bodySearching { ProgressView().controlSize(.mini) }
-                else if model.bodyUnreadable > 0 { Text("\(model.bodyUnreadable) SKILL.md ilegíveis").font(.caption).foregroundStyle(.orange) }
-            }
-            Spacer()
-            Text("Colunas: clique direito no cabeçalho").font(.caption).foregroundStyle(.secondary)
+        }
         }
         .controlSize(.small).padding(.horizontal, 12).padding(.vertical, 4)
         .alert("Salvar visão", isPresented: $naming) {

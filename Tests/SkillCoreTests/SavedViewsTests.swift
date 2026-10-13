@@ -18,6 +18,16 @@ private func item(_ n: String, health: CatalogItem.Health = .ok, origin: String?
     #expect(Grouping.theme.groups([item("a"), item("b", theme: "web")]).map(\.title) == ["web", "Sem tema"])
 }
 
+@Test func columnFiltersIncludeExcludeAndToolContains() {
+    var a = item("a", origin: "o/r"); a.tools = ["claude-code", "codex"]
+    let b = item("b", health: .warn)
+    #expect(ColumnFilter(column: .origin, value: "npx skills · o/r", exclude: false).matches(a))
+    #expect(!ColumnFilter(column: .origin, value: "npx skills · o/r", exclude: false).matches(b))
+    #expect(ColumnFilter(column: .tool, value: "codex", exclude: false).matches(a))
+    #expect(!ColumnFilter(column: .tool, value: "codex", exclude: true).matches(a))
+    #expect(ColumnFilter(column: .health, value: "Saudável", exclude: true).matches(b))
+}
+
 @Test func savedViewsRoundTripReplaceAndRefuseCorruptJSON() async throws {
     let db = try Database(path: ":memory:")
     var c = CatalogCriteria(); c.healths = [.bad]; c.origin = .npx; c.kinds = [.pure]; c.tools = ["codex"]

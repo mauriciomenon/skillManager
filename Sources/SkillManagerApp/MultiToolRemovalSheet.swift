@@ -70,7 +70,7 @@ struct MultiToolRemovalSheet: View {
             }
         }
         .padding(20).frame(width: 760)
-        .onAppear { chosen = model.criteria.tools.intersection(tools) }
+        .onAppear { chosen = (model.multiRemovalPreset.isEmpty ? model.criteria.tools : model.multiRemovalPreset).intersection(tools); model.multiRemovalPreset = [] }
         .task(id: chosen) {
             loading = true
             plans = await model.multiToolPlans(items, tools: chosen.sorted())
