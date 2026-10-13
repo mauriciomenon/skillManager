@@ -44,6 +44,7 @@ public struct CatalogItem: Identifiable, Hashable, Sendable {
         let wasDepot = inDepot
         memberKeys = keys + o.keys
         tools = Set(tools).union(o.tools).sorted()
+        projects = Set(projects).union(o.projects).sorted()
         copies += o.copies
         if o.health > health { health = o.health; topIssue = o.topIssue }
         issueCount += o.issueCount
@@ -95,6 +96,8 @@ public struct CatalogItem: Identifiable, Hashable, Sendable {
     }
     /// Nome da pasta da skill (identidade estavel; chave de `skill_compat` e de `exposure`).
     public var dir: String = ""
+    /// Projetos (pasta raiz aprovada) onde a skill aparece em `<proj>/.<tool>/skills`. Vazio = so global.
+    public internal(set) var projects: [String] = []
     /// Ferramentas que a enxergam FORA da lista permitida (`<tool>:system` conta como `<tool>`). Vazio = sem regra ou tudo certo.
     public var misplacedTools: [String] {
         guard let only = restrictedTo else { return [] }
@@ -108,7 +111,7 @@ public struct CatalogItem: Identifiable, Hashable, Sendable {
 /// Filtros da barra lateral. Predicado puro (testavel), sem UI.
 public enum CatalogFilter: Hashable, Sendable {
     case all, problems, broken, plugins, noOrigin, verified, restricted, misplaced
-    case tool(String), theme(String)
+    case tool(String), theme(String), project(String)
 
     public func matches(_ i: CatalogItem) -> Bool {
         switch self {
@@ -122,6 +125,7 @@ public enum CatalogFilter: Hashable, Sendable {
         case .misplaced: !i.misplacedTools.isEmpty
         case .tool(let t): i.tools.contains(t)
         case .theme(let t): i.theme == t
+        case .project(let p): i.projects.contains(p)
         }
     }
 }
@@ -143,6 +147,11 @@ public extension Database {
             guard let rp = e["real_path"]?.string, let t = e["tool"]?.string, let p = e["path"]?.string else { continue }
             let k = "\(e["kind"]?.string ?? "pure")|\(rp)"
             expTools[k, default: []].insert(t); expPaths[k, default: []].insert(p)
+        }
+        var expProjects: [String: Set<String>] = [:]
+        for e in try query("SELECT kind, real_path, project_root FROM exposure WHERE real_path IS NOT NULL AND project_root IS NOT NULL") {
+            guard let rp = e["real_path"]?.string, let pr = e["project_root"]?.string else { continue }
+            expProjects["\(e["kind"]?.string ?? "pure")|\(rp)", default: []].insert(pr)
         }
         let rows = try query("""
             SELECT COALESCE(real_path, path) AS key, MIN(name) AS name, kind, MAX(origin) AS origin, MAX(origin_inherited) AS inh, MAX(verified) AS ver,
@@ -170,6 +179,7 @@ public extension Database {
                                copies: max(Int(r["copies"]?.int ?? 1), expPaths["\(kind.rawValue)|\(key)"]?.count ?? 0), broken: r["broken"]?.int == 1,
                                restrictedTo: compat["\(kind.rawValue)/\(dir)"])
             item.dir = dir
+            item.projects = (expProjects["\(kind.rawValue)|\(key)"] ?? []).sorted()
             item.theme = themes["\(kind.rawValue)/\(dir)"]
             item.contentHash = r["lh"]?.string
             return item

@@ -101,6 +101,7 @@ import SkillCore
     func count(_ f: CatalogFilter) -> Int { items.lazy.filter { f.matches($0) }.count }
     var tools: [String] { Array(Set(items.flatMap(\.harnesses))).sorted() }
     var themes: [String] { Array(Set(items.compactMap(\.theme))).sorted() }
+    var projects: [String] { Array(Set(items.flatMap(\.projects))).sorted() }
 
     // MARK: Acoes
     /// Confirmado pelo usuario, para a decisao EXATA que o dialogo mostrou (`p`); se `pending` mudou desde entao, nada acontece.

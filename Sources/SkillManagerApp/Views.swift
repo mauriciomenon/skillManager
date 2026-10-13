@@ -26,6 +26,15 @@ struct SidebarView: View {
             Section("Outras pastas") {
                 row(Entry(id: .folders, title: "Pastas e projetos", icon: "folder.badge.plus", tint: skin.accent))
             }
+            Section("Projetos") {
+                // Visao por projeto: so projetos aprovados (o app nunca varre o HOME). Nome = ultima pasta; caminho no tooltip.
+                ForEach(model.projects, id: \.self) { p in
+                    row(Entry(id: .filter(.project(p)), title: URL(fileURLWithPath: p).lastPathComponent, icon: "folder")).help(p)
+                }
+                if model.projects.isEmpty {
+                    Text("Nenhum ainda: adicione em “Pastas e projetos”.").font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
+                }
+            }
             Section("Registro") {
                 row(Entry(id: .history, title: "Histórico e log", icon: "clock.arrow.circlepath"))
             }
