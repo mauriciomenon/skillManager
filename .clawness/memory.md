@@ -18,3 +18,5 @@
 - Codex/revisores criam AGENTS.md no repo mesmo em read-only: conferir `git status` e apagar (external-models.md).
 - Em #expect nao usar `await`/`try` dentro de `&&`: separar em `let` antes (erro de compilacao confuso).
 - Usuario nao quer jargao ("deposito", "candidatas", "slop"): texto de UI em portugues claro (pasta global, atalho, desinstalar).
+- ~/.claude/plugins tem .trash, marketplaces e geracoes ~gN: so installed_plugins.json + .meta.json contam (ClaudePlugins.swift).
+- ~/.claude/skills e symlink p/ ~/.agents/skills: tirar so do Claude = skillOverrides off (ToolConfig.setClaudeOff), nunca apagar.
