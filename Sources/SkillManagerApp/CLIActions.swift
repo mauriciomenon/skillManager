@@ -49,8 +49,8 @@ extension Model {
 
     func removeSkills(_ items: [CatalogItem]) {
         let names = Self.cliTargets(items).map(\.dir)
-        guard !names.isEmpty else { status = "nada a remover pelo CLI: só skills globais da pasta global"; return }
-        proposeCLI("Remover \(names.count) skill(s) da pasta global", consequence: "O CLI apaga a pasta da pasta global e a entrada do lock. Os links nas ferramentas ficam quebrados (o app propõe removê-los depois).") { try SkillsCommands.remove(names: names) }
+        guard !names.isEmpty else { status = "nada a desinstalar pelo npx skills: só skills instaladas na pasta global (~/.agents/skills)"; return }
+        proposeCLI("Desinstalar \(names.count) skill(s) de TODAS as ferramentas", consequence: "O npx skills apaga a skill de ~/.agents/skills e do registro (lock): ela some de todas as ferramentas ao mesmo tempo. Os atalhos que sobrarem nas ferramentas ficam quebrados (o app propõe removê-los depois). Para tirar de UMA ferramenta só, use a página dela na barra lateral.") { try SkillsCommands.remove(names: names) }
     }
 
     func installSkill(source: String) {

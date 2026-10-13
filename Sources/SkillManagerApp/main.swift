@@ -55,11 +55,11 @@ struct ContentView: View {
             Button("Cancelar", role: .cancel) { model.restoring = nil }
         } message: { c in Text("Copia \(c.source) para a pasta global como “\(c.name)”. O conteúdo pode ser de outra versão.") }
         .modifier(Themed(skin: model.skin))
-        .frame(minWidth: 1000, minHeight: 640)
+        .frame(minWidth: 1120, minHeight: 640)
         .task { await model.start() }
     }
 }
 
 @main struct SkillManagerApp: App {
-    var body: some Scene { WindowGroup("Skill Manager") { ContentView() }.defaultSize(width: 1360, height: 820) }
+    var body: some Scene { WindowGroup("Skill Manager") { ContentView() }.defaultSize(width: 1480, height: 860) }
 }

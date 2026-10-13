@@ -183,7 +183,7 @@ struct BulkDetail: View {
                     Divider()
                     let targets = Model.cliTargets(sel), managed = targets.filter { $0.origin != nil }
                     action("Atualizar pelo CLI (\(managed.count))", icon: "arrow.triangle.2.circlepath", enabled: !managed.isEmpty && !model.running) { model.updateSkills(managed) }
-                    action("Remover da pasta global pelo CLI (\(targets.count))", icon: "trash", enabled: !targets.isEmpty && !model.running, destructive: true) { model.removeSkills(targets) }
+                    action("Desinstalar de TODAS as ferramentas (\(targets.count))", icon: "trash", enabled: !targets.isEmpty && !model.running, destructive: true) { model.removeSkills(targets) }
                     Divider()
                     action("Limpar seleção", icon: "xmark.circle", enabled: true) { model.clearSelection() }
                 }

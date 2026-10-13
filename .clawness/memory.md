@@ -14,3 +14,7 @@
 - FileHandle.read(upToCount:) devolve nil no EOF (nao e erro).
 - Revisor externo erra: verificar cada achado no codigo; consenso de 3+ revisores quase sempre e bug real (alias de root virando copy).
 - Variavel local `kind` sombreia SkillScanner.kind(of:): nomear skillKind.
+- `skills remove -a <tool>` APAGA pasta global + lock (sandbox, ToolRemoval.swift): nunca usar para "tirar de uma ferramenta".
+- Codex/revisores criam AGENTS.md no repo mesmo em read-only: conferir `git status` e apagar (external-models.md).
+- Em #expect nao usar `await`/`try` dentro de `&&`: separar em `let` antes (erro de compilacao confuso).
+- Usuario nao quer jargao ("deposito", "candidatas", "slop"): texto de UI em portugues claro (pasta global, atalho, desinstalar).

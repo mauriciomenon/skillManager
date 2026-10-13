@@ -39,7 +39,7 @@ struct SidebarView: View {
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
         .background(skin.panel)
-        .navigationSplitViewColumnWidth(min: 230, ideal: 260, max: 340)
+        .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 320)
     }
 
     private func row(_ e: Entry) -> some View {
@@ -77,7 +77,7 @@ struct SkillList: View {
             FilterBar(model: model)
             rows
         }
-        .navigationSplitViewColumnWidth(min: 640, ideal: 900)
+        .navigationSplitViewColumnWidth(min: 560, ideal: 820)
     }
 
     /// Tabela com colunas (clique no cabecalho para ordenar; arraste a divisoria para alargar). A descricao tem coluna propria.
@@ -91,20 +91,21 @@ struct SkillList: View {
                     if item.restrictedTo != nil { Image(systemName: "lock.fill").font(.caption2).foregroundStyle(skin.muted) }
                     if item.verified { Image(systemName: "checkmark.seal.fill").font(.caption2).foregroundStyle(skin.ok).help("Conteúdo confere com o registro do npx skills") }
                 }
-            }.width(min: 150, ideal: 220)
-            TableColumn("Descrição", value: \.description) { item in
-                Text(item.description.isEmpty ? "—" : item.description).font(.callout).foregroundStyle(skin.muted).lineLimit(2).help(item.description)
-            }.width(min: 200, ideal: 420)
-            TableColumn("Origem", value: \.provenanceLabel) { item in
-                Text(item.broken ? "—" : item.provenanceLabel).font(.callout).lineLimit(1).help("De onde esta skill vem")
-            }.width(min: 120, ideal: 190)
-            TableColumn("Ferramentas", value: \.harnessCount) { item in
-                HStack(spacing: 6) { Text("\(item.harnessCount)").font(.callout.monospacedDigit()).frame(minWidth: 22, alignment: .trailing); ToolChips(tools: item.harnesses, max: 2) }
-            }.width(min: 120, ideal: 200)
+            }.width(min: 130, ideal: 190)
             TableColumn("Estado", value: \.health) { item in
                 Text(item.healthTitle).font(.callout).foregroundStyle(item.health == .ok ? skin.muted : skin.color(item.health)).lineLimit(1)
                     .help(item.topIssue.map { IssueGuide.guide($0).impact } ?? "Sem avisos")
-            }.width(min: 110, ideal: 160)
+            }.width(min: 90, ideal: 130)
+            TableColumn("Origem", value: \.provenanceLabel) { item in
+                Text(item.broken ? "—" : item.provenanceLabel).font(.callout).lineLimit(1).help("De onde esta skill vem")
+            }.width(min: 100, ideal: 170)
+            TableColumn("Ferramentas", value: \.harnessCount) { item in
+                HStack(spacing: 6) { Text("\(item.harnessCount)").font(.callout.monospacedDigit()).frame(minWidth: 22, alignment: .trailing); ToolChips(tools: item.harnesses, max: 1) }
+            }.width(min: 90, ideal: 150)
+            // Descricao por ULTIMO e flexivel: ocupa o que sobra, sem empurrar as colunas importantes para fora da tela.
+            TableColumn("Descrição", value: \.description) { item in
+                Text(item.description.isEmpty ? "—" : item.description).font(.callout).foregroundStyle(skin.muted).lineLimit(2).help(item.description)
+            }.width(min: 140, ideal: 340)
         }
         .scrollContentBackground(.hidden)
         .overlay {
@@ -176,7 +177,7 @@ struct DetailView: View {
                 ContentUnavailableView("Selecione uma skill", systemImage: "sidebar.right", description: Text("Origem, onde aparece e problemas ficam aqui."))
             }
         }
-        .navigationSplitViewColumnWidth(min: 300, ideal: 380)
+        .navigationSplitViewColumnWidth(min: 300, ideal: 360)
     }
 
     @ViewBuilder private func content(_ item: CatalogItem) -> some View {
@@ -226,11 +227,11 @@ struct DetailView: View {
                         note("Instalada pelo npx skills: o CLI atualiza e remove.")
                         HStack {
                             Button("Atualizar…") { model.updateSkills([item]) }
-                            Button("Remover da pasta global…", role: .destructive) { model.removeSkills([item]) }
+                            Button("Desinstalar de todas as ferramentas…", role: .destructive) { model.removeSkills([item]) }
                         }
                     } else {
-                        note("Sem entrada no lock: o CLI não a atualiza. Remover apaga a pasta da pasta global.")
-                        Button("Remover da pasta global…", role: .destructive) { model.removeSkills([item]) }
+                        note("Sem registro do npx skills: ele não a atualiza. Desinstalar apaga a pasta de ~/.agents/skills e a skill some de todas as ferramentas.")
+                        Button("Desinstalar de todas as ferramentas…", role: .destructive) { model.removeSkills([item]) }
                     }
                 }
             }
