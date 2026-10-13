@@ -1,17 +1,13 @@
-# Handoff — SkillManager (2026-10-12 22:05)
+# Handoff — SkillManager (2026-10-12 22:35)
 
-Estado completo: `docs/STATUS.md` (feito / parcial / falta), `ROADMAP.md`, `docs/research.md`. Código em `main`, tudo commitado (82 testes). App: `scripts/package_app.sh` → `build/SkillManager.app`.
+Feito nesta sessão (em `main`, 88 testes): chips legíveis na linha selecionada, ler e corrigir o SKILL.md (`SkillDocSheet`), ligar/desligar por ferramenta (`ToolLinksSheet`) e visão por projeto (seção Projetos). Detalhes, e o que só foi provado por teste: `docs/STATUS.md`.
 
-**O usuário está insatisfeito com**: texto cortado em linha selecionada, contraste na seleção, e features pedidas que faltam. Mudanças recentes (`Tinted`, `SidebarRowView`, colunas mais largas, agrupamento de cópias) NÃO foram vistas com a janela ativa — conferir abrindo o app e clicando de verdade.
+**Próxima ação**: item 5 do STATUS.md (escolher colunas, agrupar, salvar visões). No `Table` de `SkillList` em `Sources/SkillManagerApp/Views.swift`: usar `TableColumnCustomization` + `@SceneStorage` para colunas visíveis e ordem. Depois o item 6 (busca no corpo do SKILL.md).
 
-**Próxima ação (uma)**: abrir o app, selecionar uma skill e uma ferramenta na lateral com a janela em foco e corrigir qualquer texto cortado/ilegível em `Sources/SkillManagerApp/Views.swift` (tabela, `SidebarRowView`), `Filters.swift`, `ToolPage.swift`.
+**Pergunta em aberto (bloqueia o item 3)**: o que é "tirar skill local e arrumar a configuração da ferramenta"? Qual ferramenta, qual arquivo de config e o que está errado nele hoje? Sem essa resposta, não escrever em config de terceiros.
 
-**Pedidos do usuário ainda sem entrega** (prioridade dele): (1) ler o SKILL.md e corrigir avisos pelo app (editar description); (2) ligar uma skill a uma ferramenta pela tela (`LinkOps.planExpose` já existe, sem UI); (3) tirar skill "local" e arrumar a configuração da ferramenta (hoje o app não edita configs); (4) visão por projeto; (5) escolher colunas, agrupar, salvar visões; (6) busca no corpo do SKILL.md.
+**Armadilhas**: o seletor de pastas do sistema (NSOpenPanel) não aceita clique nem tecla automáticos; o Cancelar funciona por `index` AX. A tabela só fica azul depois de `press_key tab`, porque o clique em segundo plano não dá foco a ela. O guard bloqueia escrita fora do repo: skill de teste vai em `.claude/skills/` (ignorado pelo git). Sem heredoc.
 
-**Fatos que custaram caro**: `skills remove -a <tool>` apaga a pasta global e o lock (nunca usar); universal = ferramenta que lê `~/.agents/skills` direto, sem atalho por skill; texto de UI sem jargão ("pasta global", "atalho", "desinstalar"; nada de "depósito"/"candidatas"); sem heredoc nem `sed` com `\`; em `#expect` não usar `await`/`try` dentro de `&&`; revisores externos (Codex/Cursor) criam `AGENTS.md` — conferir `git status`.
-
-**Aviso ao próximo modelo**: o modelo anterior abandonou o plano por volta das 20:57 (depois do ciclo E) e andou em círculos de revisão/hardening e "pronto" sem ver a janela ativa; leia "Retrospectiva honesta" em `docs/STATUS.md` e NÃO termine turnos com "qual vem agora?": execute a lista do usuário na ordem.
-
-Uncommitted: nada. Open questions: nenhuma bloqueante.
+Não commitado: nada.
 
 **Autostart:** no
