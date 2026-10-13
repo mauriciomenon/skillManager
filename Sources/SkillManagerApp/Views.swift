@@ -224,8 +224,23 @@ struct StatusBar: View {
 }
 
 // MARK: Detalhe
+/// Secoes do painel: lado a lado quando ele esta embaixo (largo e baixo), uma embaixo da outra quando esta a direita (estreito e alto).
+struct SectionsLayout<Content: View>: View {
+    let wide: Bool
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        if wide {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 360, maximum: 640), spacing: 16, alignment: .top)], alignment: .leading, spacing: 16) { content() }
+        } else {
+            VStack(alignment: .leading, spacing: 18) { content() }
+        }
+    }
+}
+
 struct DetailView: View {
     @Bindable var model: Model
+    /// Painel EMBAIXO da lista: as secoes ficam lado a lado (usa a largura). A direita: uma embaixo da outra, como antes.
+    var wide = false
     @Environment(\.skin) private var skin
 
     var body: some View {
@@ -275,6 +290,7 @@ struct DetailView: View {
                 }
             }
 
+            SectionsLayout(wide: wide) {
             group("De onde vem") {
                 fact("Origem", item.broken ? "—" : item.provenanceLabel)
                 switch item.provenance {
@@ -375,6 +391,7 @@ struct DetailView: View {
                         .contextMenu { exposureMenu(item, tool: e["tool"]?.string ?? "", path: e["path"]?.string ?? "") }
                     }
                 }
+            }
             }
         }
     }
