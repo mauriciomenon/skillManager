@@ -7,9 +7,9 @@ Testes automatizados: 80 (core). A UI é verificada à mão no app empacotado (`
 | Item | Estado | Observação |
 |---|---|---|
 | Cópias idênticas da mesma skill (mesma pasta, tipo e conteúdo) = UM item (`×N`) | **feito** | 1.913 → 1.092 linhas na máquina real. Variante com conteúdo diferente continua separada |
-| Texto legível na linha selecionada (branco sobre o realce) | **parcial** | Implementado (`Tinted`, `SidebarRowView`); **não confirmado visualmente com a janela ativa** (os cliques automáticos não a ativam: a seleção aparece cinza). Confira no app |
+| Texto legível na linha selecionada (branco sobre o realce) | **feito** | Visto com a janela ativa na tabela e na barra lateral; chips de ferramenta corrigidos |
 | Tabela com colunas (Nome, Estado, Origem, Ferramentas, Descrição), ordenar por coluna, larguras ajustáveis | **feito** | Descrição tem coluna própria |
-| Busca | **parcial** | Acha por nome (aproximado), descrição, origem e aviso. Falta busca por regex e por texto do corpo do SKILL.md |
+| Busca | **feito** | Aproximada (tolerância ajustável) ou Regex; nome, descrição, origem, aviso e, opcionalmente, o conteúdo do SKILL.md |
 | Filtros combináveis (ferramenta, tipo, estado, origem) + seleção (tudo/nenhuma/inverter) | **feito** | Falta salvar um filtro como "visão" |
 | Avisos explicados (o que é, efeito, o que fazer) | **feito** | 11 códigos. Falta **corrigir** o aviso por você (ex.: encurtar a descrição) |
 | Origem real (npx skills / plugin / cópia de plugin / embutida / desconhecida) | **parcial** | Cópia de plugin descoberta por hash igual. Falta: reconhecer outros instaladores (marketplaces de cada ferramenta, `git clone`) |
@@ -26,7 +26,7 @@ Testes automatizados: 80 (core). A UI é verificada à mão no app empacotado (`
 | Ferramenta universal (lê `~/.agents/skills` direto) | **feito (só informa)** | Não existe atalho por skill: a única saída é desinstalar ou restringir |
 | Arrumar a config da ferramenta (entradas por skill) | **feito** | Codex `config.toml` e Claude `settings.json`: lista, marca órfãs, remove as escolhidas com backup. Outras ferramentas: sem formato por skill conhecido |
 | Instalar/atualizar a própria ferramenta (brew/npm...) | **falta** | |
-| **Ligar** uma skill a uma ferramenta (criar o atalho) na tela | **falta** | O núcleo existe (`LinkOps.planExpose`), sem tela |
+| **Ligar** uma skill a uma ferramenta (criar o atalho) na tela | **feito** | Painel → "Ferramentas…" (plano + aprovação + desfazer) |
 | Regra "só estas ferramentas" por skill | **feito** | Editor + alerta "Fora da regra" |
 
 ## Agir
@@ -39,8 +39,8 @@ Testes automatizados: 80 (core). A UI é verificada à mão no app empacotado (`
 | Reconstruir o lock a partir da evidência (diff aprovado) | **feito** | Não aparece: seu lock está íntegro |
 | Backups com manifesto, ensaio de restauração, restaurar lock | **feito** | |
 | Converter cópia ↔ atalho (ciclo D) | **falta** | |
-| Editar SKILL.md (descrição, nome) | **falta** | |
-| Projetos: ver e gerir as skills de um projeto aprovado | **parcial** | Aprovar/revogar existe; a tabela mistura escopos e não há visão por projeto |
+| Editar SKILL.md (descrição, nome) | **feito** | Painel → "Ler e corrigir o SKILL.md…"; todas as cópias idênticas, com backup |
+| Projetos: ver e gerir as skills de um projeto aprovado | **feito (ver)** | Seção Projetos na lateral filtra por projeto; gerir = as mesmas ações da tabela |
 
 ## Segurança e robustez
 Lock tratado como entrada não confiável, backup antes de qualquer escrita, aprovação de pastas por um portão único, importação de estado validada, três rodadas de revisão externa aplicadas (`research.md`): **feito**.
