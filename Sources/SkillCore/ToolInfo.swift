@@ -32,10 +32,10 @@ public enum ToolDetect {
     }
 
     public static func info(_ s: HarnessSpec, env: [String: String] = ProcessInfo.processInfo.environment,
-                            home: URL = FileManager.default.homeDirectoryForCurrentUser) -> ToolInfo {
+                            home: URL = FileManager.default.homeDirectoryForCurrentUser, includeSystemDirs: Bool = true) -> ToolInfo {
         let fm = FileManager.default
         let names = (binaryAliases[s.id] ?? []) + [s.id]
-        for d in SkillsCLI.searchDirs(env: env, home: home) {
+        for d in SkillsCLI.searchDirs(env: env, home: home, includeSystem: includeSystemDirs) {
             for n in names {
                 let bin = d.appendingPathComponent(n)
                 if fm.isExecutableFile(atPath: bin.path) {

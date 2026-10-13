@@ -20,9 +20,9 @@ import Testing
     let exe = bin.appendingPathComponent("claude")
     try Data("#!/bin/sh\n".utf8).write(to: exe); try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: exe.path)
     let claude = try #require(Harnesses.everything.first { $0.id == "claude-code" })
-    let found = ToolDetect.info(claude, env: ["PATH": bin.path], home: home)
+    let found = ToolDetect.info(claude, env: ["PATH": bin.path], home: home, includeSystemDirs: false)
     #expect(found.found?.lastPathComponent == "claude" && found.manager.hasPrefix("caminho solto"))
-    let missing = ToolDetect.info(claude, env: ["PATH": "/nao/existe"], home: home)
+    let missing = ToolDetect.info(claude, env: ["PATH": "/nao/existe"], home: home, includeSystemDirs: false)
     #expect(missing.found == nil && missing.manager.hasPrefix("não encontrada"))
 }
 
