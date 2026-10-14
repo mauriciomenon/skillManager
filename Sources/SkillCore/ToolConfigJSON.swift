@@ -4,7 +4,8 @@ import Foundation
 /// Uma tabela so: arquivo (relativo ao HOME), caminho da chave e o formato do valor.
 /// - `.nameArray`: lista de nomes desligados (`["a", "b"]`).
 /// - `.permissionDeny`: objeto nome -> permissao; desligada = `"deny"`. Religar tira SO essa chave (as outras entradas ficam).
-/// JSON com comentario/virgula sobrando (JSONC) e RECUSADO: o app nunca regrava um arquivo que nao entende por inteiro.
+/// Edicao TEXTUAL minima (`JSONText`): so o trecho do campo-alvo muda; ordem, recuo, comentarios e virgula sobrando (JSONC) ficam.
+/// Estrutura que o leitor nao entende e RECUSADA: o app nunca grava um arquivo que nao entende por inteiro.
 public struct JSONSkillConfig: Sendable, Equatable {
     public enum Kind: Sendable, Equatable { case nameArray, permissionDeny }
     public let family: String     // id do catalogo (HarnessCatalogData) = familia de config
@@ -27,12 +28,12 @@ extension ToolConfig {
 
     static func label(_ f: JSONSkillConfig) -> String { "\(f.file) do \(f.name)" }
 
-    /// Objeto JSON estrito ou erro claro (nunca "vazio" por engano).
+    /// Texto JSON/JSONC lido ou erro claro (nunca "vazio" por engano).
+    static func jsonText(_ b: [UInt8], _ f: JSONSkillConfig) throws -> JSONText {
+        do { return try JSONText(b) } catch { throw EditError.unexpectedFormat("\(label(f)) (JSON que o app não entende)") }
+    }
     static func jsonObject(_ data: Data, _ f: JSONSkillConfig) throws -> [String: Any] {
-        guard let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw EditError.unexpectedFormat("\(label(f)) (não é JSON estrito: comentários ou vírgula sobrando?)")
-        }
-        return o
+        JSONText.any(try jsonText([UInt8](data), f).root) as? [String: Any] ?? [:]   // raiz e sempre objeto (o leitor recusa outra)
     }
 
     /// Valor no fim de `path` (nil = ausente). Pai que existe e nao e objeto: recusa.
@@ -71,29 +72,89 @@ extension ToolConfig {
     /// Conteudo novo do arquivo (`old == nil`: arquivo ainda nao existe). Nada muda = devolve `old` intacto.
     /// Conferido relendo: tudo menos o campo-alvo continua semanticamente igual ao antigo.
     public static func editJSONOff(_ old: Data?, names: Set<String>, off: Bool, family f: JSONSkillConfig) throws -> Data {
-        let root = try old.map { try jsonObject($0, f) } ?? [:]
+        let start = old.map { [UInt8]($0) } ?? Array("{}\n".utf8)
+        let root = try jsonObject(Data(start), f)
         let p = f.path[...]
         let cur = try leaf(root, p, f)
         _ = try offNames(cur, f)   // formato do campo conferido antes de mexer
         let new: Any
         switch f.kind {
         case .nameArray:
-            let a = Set(cur as? [String] ?? [])
-            new = (off ? a.union(names) : a.subtracting(names)).sorted()
+            let a = cur as? [String] ?? []
+            new = off ? a + names.subtracting(a).sorted() : a.filter { !names.contains($0) }   // novos no fim; a ordem do usuario fica
         case .permissionDeny:
             var d = cur as? [String: Any] ?? [:]
             for n in names { if off { d[n] = "deny" } else if (d[n] as? String) == "deny" { d[n] = nil } }
             new = d
         }
-        let out = try setting(root, p, new, f)
-        if let old, (out as NSDictionary).isEqual(to: root) { return old }
-        var data = try JSONSerialization.data(withJSONObject: out, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-        data.append(0x0A)
-        // conferencia: relido, e sem o campo-alvo, e igual ao antigo sem o campo-alvo
-        let back = try jsonObject(data, f)
+        if let old, cur == nil ? !off : (cur as? NSObject)?.isEqual(new) == true { return old }
+        // um passo por vez (cria o que falta no caminho, mexe em UM item), relendo o texto a cada passo
+        var b = start
+        for _ in 0..<1000 {
+            guard let next = try jsonStep(try jsonText(b, f), names: names, off: off, f) else { break }
+            b = next
+        }
+        // conferencia: relido, e sem o campo-alvo, e igual ao antigo sem o campo-alvo; o alvo tem exatamente a mudanca esperada
+        let back = try jsonObject(Data(b), f)
         guard (try setting(back, p, cur, f) as NSDictionary).isEqual(to: try setting(root, p, cur, f)),
               let got = try leaf(back, p, f) as? NSObject, got.isEqual(new) else { throw EditError.verifyFailed(label(f)) }
-        return data
+        // JSON estrito continua estrito, e o leitor do sistema ve o mesmo que o nosso
+        if let old, let strict = try? JSONSerialization.jsonObject(with: old) as? NSDictionary {
+            guard strict.isEqual(to: root), (try? JSONSerialization.jsonObject(with: Data(b)) as? NSDictionary)?.isEqual(to: back) == true
+            else { throw EditError.verifyFailed(label(f)) }
+        }
+        return Data(b)
+    }
+
+    /// Literal JSON de uma string (com escapes).
+    static func jsonLiteral(_ s: String) -> [UInt8] {
+        // ponytail: [s] nunca falha ao serializar; o colchete e tirado
+        Array(((try? JSONSerialization.data(withJSONObject: [s], options: .withoutEscapingSlashes)) ?? Data("[\"\"]".utf8)).dropFirst().dropLast())
+    }
+
+    /// Proximo passo de edicao textual (nil = pronto): cria o objeto/lista que falta no caminho, ou poe/tira UM item do alvo.
+    /// Valor no caminho de outro tipo, ou chave repetida (ambigua), RECUSA.
+    static func jsonStep(_ t: JSONText, names: Set<String>, off: Bool, _ f: JSONSkillConfig) throws -> [UInt8]? {
+        let bad = { (why: String) in EditError.unexpectedFormat("\(label(f)) (\(why))") }
+        let lit = jsonLiteral, colon = Array(": ".utf8)
+        var c = t.root, multi = true   // multi = estilo do pai de `c` (usado se `c` estiver vazio)
+        for (n, k) in f.path.enumerated() {
+            let hits = c.items.filter { $0.key == k }
+            guard hits.count <= 1 else { throw bad("\(k) repetida") }
+            let last = n == f.path.count - 1
+            guard let v = hits.first?.value else {
+                if !off { return nil }   // religar: nada a tirar
+                return t.inserting(lit(k) + colon + Array((last && f.kind == .nameArray ? "[]" : "{}").utf8), into: c, multiIfEmpty: multi)
+            }
+            multi = t.isMulti(c) ?? multi
+            guard last else {
+                guard v.open == JSONText.objectOpen else { throw bad("\(k) não é objeto") }
+                c = v
+                continue
+            }
+            switch f.kind {
+            case .nameArray:
+                guard v.open == JSONText.arrayOpen else { throw bad("\(f.path.joined(separator: ".")) não é lista") }
+                let have = v.items.map { $0.value.scalar as? String }
+                if off {
+                    guard let add = names.subtracting(have.compactMap { $0 }).sorted().first else { return nil }
+                    return t.inserting(lit(add), into: v, multiIfEmpty: false)
+                }
+                return have.firstIndex { $0.map(names.contains) ?? false }.map { t.removing($0, from: v) }
+            case .permissionDeny:
+                guard v.open == JSONText.objectOpen else { throw bad("\(f.path.joined(separator: ".")) não é objeto") }
+                for name in names.sorted() {
+                    let idx = v.items.indices.filter { v.items[$0].key == name }
+                    guard idx.count <= 1 else { throw bad("\(name) repetida") }
+                    let h = idx.first.map { v.items[$0] }, deny = (h?.value.scalar as? String) == "deny"
+                    if off, let h, !deny { return t.replacing(h.value.start..<h.value.end, lit("deny")) }
+                    if off, idx.isEmpty { return t.inserting(lit(name) + colon + lit("deny"), into: v, multiIfEmpty: multi) }
+                    if !off, deny, let i = idx.first { return t.removing(i, from: v) }
+                }
+                return nil
+            }
+        }
+        return nil
     }
 
     /// Desliga/religa skills SO nesta ferramenta, pelo nome, com backup. Arquivo ausente: desligar cria (atomico, sem sobrescrever);

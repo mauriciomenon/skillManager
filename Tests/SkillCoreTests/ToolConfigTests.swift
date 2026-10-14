@@ -220,9 +220,30 @@ import Testing
     try ToolConfig.setJSONOff(["a"], off: true, family: crush, home: home, backup: backup)   // arquivo ausente: nasce so com o necessario
     #expect(try obj(crush.file).isEqual(to: ["options": ["disabled_skills": ["a"]]]))
 
-    let jsonc = "{\n  // comentario\n  \"skills\": {\"disabled\": []},\n}\n"
-    try write(gemini.file, jsonc)
-    #expect(throws: (any Error).self) { try ToolConfig.setJSONOff(["pdf"], off: true, family: gemini, home: home, backup: backup) }
-    #expect(try String(contentsOf: home.appendingPathComponent(gemini.file), encoding: .utf8) == jsonc)
-    #expect(ToolConfig.jsonRefs(home: home, seen: [:]).failed.keys.sorted() == ["gemini-cli"])
+    for broken in ["{\n  \"skills\": {\"disabled\": [}\n}\n", #"{"skills": {"disabled": "pdf"}}"#] {   // ilegivel / tipo errado
+        try write(gemini.file, broken)
+        #expect(throws: (any Error).self) { try ToolConfig.setJSONOff(["pdf"], off: true, family: gemini, home: home, backup: backup) }
+        #expect(try String(contentsOf: home.appendingPathComponent(gemini.file), encoding: .utf8) == broken)
+        #expect(ToolConfig.jsonRefs(home: home, seen: [:]).failed.keys.sorted() == ["gemini-cli"])
+    }
+}
+
+/// Edicao textual: comentarios, ordem, recuo e virgula sobrando ficam byte a byte; desligar e religar volta ao texto original.
+@Test func jsonEditKeepsUserText() throws {
+    let gemini = ToolConfig.jsonFamily("gemini-cli")!, droid = ToolConfig.jsonFamily("droid")!, oc = ToolConfig.jsonFamily("opencode")!
+    func edit(_ s: String, _ off: Bool, _ f: JSONSkillConfig) throws -> String {
+        String(decoding: try ToolConfig.editJSONOff(Data(s.utf8), names: ["pdf"], off: off, family: f), as: UTF8.self)
+    }
+    let src = "{\n  // tema\n  \"theme\": \"x\",\n  \"skills\": {\n    \"enabled\": true, /* fica */\n    \"disabled\": [\n      \"old\" // antiga\n    ],\n  },\n}\n"
+    let off = try edit(src, true, gemini)
+    #expect(off == "{\n  // tema\n  \"theme\": \"x\",\n  \"skills\": {\n    \"enabled\": true, /* fica */\n    \"disabled\": [\n      \"old\", // antiga\n      \"pdf\"\n    ],\n  },\n}\n")
+    #expect(try edit(off, false, gemini) == src)
+    // chave ausente: entra no fim do objeto, no recuo dos irmaos; pai ausente nasce do mesmo jeito
+    #expect(try edit("{\n    \"a\": 1\n}\n", true, droid) == "{\n    \"a\": 1,\n    \"disabledSkills\": [\"pdf\"]\n}\n")
+    #expect(try edit("{\n  \"theme\": \"x\"\n}\n", true, gemini) == "{\n  \"theme\": \"x\",\n  \"skills\": {\n    \"disabled\": [\"pdf\"]\n  }\n}\n")
+    // OpenCode: religar tira so o "deny" e acerta as virgulas
+    let oc1 = "{\n  \"permission\": {\n    \"skill\": {\n      \"*\": \"allow\",\n      \"pdf\": \"deny\"\n    }\n  }\n}\n"
+    #expect(try edit(oc1, false, oc) == "{\n  \"permission\": {\n    \"skill\": {\n      \"*\": \"allow\"\n    }\n  }\n}\n")
+    #expect(try edit(#"{"permission": {"skill": {"pdf": "deny", "a": "ask"}}}"#, false, oc) == #"{"permission": {"skill": {"a": "ask"}}}"#)
+    #expect(try edit(#"{"permission": {"skill": {"a": "ask"}}}"#, true, oc) == #"{"permission": {"skill": {"a": "ask", "pdf": "deny"}}}"#)
 }
