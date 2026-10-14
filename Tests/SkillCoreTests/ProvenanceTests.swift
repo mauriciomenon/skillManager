@@ -13,6 +13,13 @@ private func item(_ key: String, kind: SkillKind = .pure, origin: String? = nil,
     #expect(item("/h/.agents/skills/a", origin: "o/a", inherited: true).provenanceLabel.contains("herdada"))
     #expect(item("/h/.codex/skills/.system/imagegen").provenance == .bundled("codex"))
     #expect(item("/h/.agents/skills/solta").provenance == .unknown && item("/h/.agents/skills/solta").provenanceLabel == "origem desconhecida")
+    // so na raiz de UMA ferramenta, fora da pasta global: rotulo diz onde mora; continua "sem origem" para o filtro
+    let own = CatalogItem(key: "/h/.hermes/skills/h", name: "h", kind: .pure, origin: nil, originInherited: false, verified: false, theme: nil,
+                          description: "", health: .ok, tools: ["hermes-agent"], copies: 1, broken: false, restrictedTo: nil)
+    #expect(own.provenance == .unknown && own.provenanceLabel == "pasta própria de hermes-agent (fora do npx skills)" && CatalogFilter.noOrigin.matches(own))
+    let shared = CatalogItem(key: "/h/.agents/skills/s", name: "s", kind: .pure, origin: nil, originInherited: false, verified: false, theme: nil,
+                             description: "", health: .ok, tools: ["agents", "codex"], copies: 1, broken: false, restrictedTo: nil)
+    #expect(shared.provenanceLabel == "origem desconhecida")                       // na pasta global: sem palpite
     var copy = item("/h/.agents/skills/c"); copy.copyOfPlugin = "superpowers"
     #expect(copy.provenance == .copyOfPlugin("superpowers") && copy.provenanceLabel == "cópia do plugin superpowers")
     #expect(item("/h/.claude/plugins/cache/m/hawkscan/1.0.0/skills/s", kind: .plugin).provenance == .plugin("hawkscan"))

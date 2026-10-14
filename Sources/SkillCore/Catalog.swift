@@ -103,8 +103,14 @@ public struct CatalogItem: Identifiable, Hashable, Sendable {
         case .plugin(let p): "plugin · \(p)"
         case .copyOfPlugin(let p): "cópia do plugin \(p)"
         case .bundled(let t): "embutida em \(t)"
-        case .unknown: "origem desconhecida"
+        case .unknown: ownFolderOf.map { "pasta própria de \($0) (fora do npx skills)" } ?? "origem desconhecida"
         }
+    }
+    /// Sem evidencia de instalador, mas a pasta real mora SO na raiz de UMA ferramenta (fora da pasta global): instalada a mao ou pelo
+    /// marketplace dela. So rotulo: o filtro "origem desconhecida" continua contando (nao ha prova de quem instalou).
+    public var ownFolderOf: String? {
+        guard !broken, !inDepot, kind == .pure, harnesses.count == 1 else { return nil }
+        return harnesses[0]
     }
     /// Nome da pasta da skill (identidade estavel; chave de `skill_compat` e de `exposure`).
     public var dir: String = ""
