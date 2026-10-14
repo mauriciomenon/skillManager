@@ -117,6 +117,12 @@ import SkillCore
     func selectAllVisible() { selection = Set(visible.map(\.id)) }
     func clearSelection() { selection = [] }
     func invertSelection() { selection = Set(visible.map(\.id)).subtracting(selection) }
+    /// "Abrir a ferramenta"/"Selecionar as N" vindos de tela compartilhada vao para a interface que pediu: a classica seleciona/abre a
+    /// pagina; a nova (sem selecao multipla nem pagina por ferramenta) abre a GRADE com essas skills (lote com aprovacao la).
+    func show(_ items: [CatalogItem], ui: UIKind) { ui == .classic ? (selection = Set(items.map(\.id))) : (gridItems = ItemGroup(items: items)) }
+    func showTool(_ tool: String, ui: UIKind) {
+        ui == .classic ? (sidebar = .filter(.tool(tool))) : (gridItems = ItemGroup(items: items.filter { $0.harnesses.contains(tool) }))
+    }
     func clearFilters() { criteria = CatalogCriteria(); query = ""; sidebar = .filter(.all) }
 
     /// Decisao que so o usuario pode tomar (nunca automatica): o app mostra o motivo e pede confirmacao.

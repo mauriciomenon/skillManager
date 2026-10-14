@@ -16,7 +16,7 @@ struct CentralWindow: View {
             TabView(selection: $tab) {
                 NewSkillsTab(model: model, picked: $picked, openEditor: { tab = "editor" }).tabItem { Text("Skills") }.tag("skills")
                 // Saude: sugestoes (proposta de atalhos com aprovacao) + problemas por tipo, num lugar so
-                VStack(spacing: 0) { SuggestionsBanner(model: model); ProblemsPanel(model: model, source: model.items) }.tabItem { Text("Saúde") }.tag("saude")
+                VStack(spacing: 0) { SuggestionsBanner(model: model); ProblemsPanel(model: model, source: model.items, ui: .new) }.tabItem { Text("Saúde") }.tag("saude")
                 tools.tabItem { Text("Ferramentas") }.tag("ferramentas")
                 PluginsSheet(model: model).tabItem { Text("Plugins") }.tag("plugins")
                 RecoveryView(model: model).tabItem { Text("Recuperação") }.tag("recuperacao")
@@ -70,7 +70,7 @@ struct NewToolsTab: View {
                 TableColumn("Tokens por sessão") { r in
                     Text("~\(r.tokens)" + (r.limit > 0 ? " / \(r.limit)" : "")).monospacedDigit().foregroundStyle(r.limit > 0 && r.tokens > r.limit ? skin.bad : skin.fg)
                 }.width(150)
-                TableColumn("") { r in Button("Abrir página") { model.sidebar = .filter(.tool(r.tool)) }.controlSize(.small) }.width(110)
+                TableColumn("") { r in Button("Na grade…") { model.showTool(r.tool, ui: .new) }.controlSize(.small) }.width(110)
             })
         }.padding(8)
     }

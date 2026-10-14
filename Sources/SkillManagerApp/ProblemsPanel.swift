@@ -8,7 +8,10 @@ struct ProblemsPanel: View {
     let model: Model
     /// De onde vem a lista: nil = a lista atual da interface classica (filtros dela); a interface nova passa TODAS as skills.
     var source: [CatalogItem]? = nil
+    /// Interface que mostra o painel: os botoes de selecionar/abrir agem NELA (a nova nao pode mexer na selecao da classica).
+    var ui: UIKind = .classic
     @Environment(\.skin) private var skin
+    private func pickLabel(_ n: Int, _ noun: String) -> String { ui == .classic ? "Selecionar as \(n)\(noun)" : "As \(n)\(noun) na grade…" }
     @State private var confirmingNames: [CatalogItem]?
 
     var body: some View {
@@ -49,7 +52,7 @@ struct ProblemsPanel: View {
                 ForEach(over, id: \.tool) { o in
                     HStack {
                         Text("\(o.tool): ~\(o.total) de \(o.limit) tokens").font(.caption.monospacedDigit())
-                        Button("Abrir \(o.tool)") { model.sidebar = .filter(.tool(o.tool)) }.controlSize(.small)
+                        Button(ui == .classic ? "Abrir \(o.tool)" : "\(o.tool) na grade…") { model.showTool(o.tool, ui: ui) }.controlSize(.small)
                     }
                 }
             }
@@ -67,7 +70,7 @@ struct ProblemsPanel: View {
                 Text("A “mesma” skill existe em versões diferentes em pastas diferentes: cada ferramenta pode estar usando uma. O app não escolhe qual vale: selecione, compare no painel (Onde aparece) e tire a cópia velha da ferramenta.")
                     .font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
                 Text(c.prefix(8).map { "\($0.name) (\($0.items.count))" }.joined(separator: ", ") + (c.count > 8 ? "…" : "")).font(.caption.monospaced())
-                Button("Selecionar as \(c.reduce(0) { $0 + $1.items.count }) cópias") { model.selection = Set(c.flatMap(\.items).map(\.id)) }.controlSize(.small)
+                Button(pickLabel(c.reduce(0) { $0 + $1.items.count }, " cópias")) { model.show(c.flatMap(\.items), ui: ui) }.controlSize(.small)
             }
             .padding(10).frame(maxWidth: .infinity, alignment: .leading)
             .background(skin.panel, in: RoundedRectangle(cornerRadius: 8))
@@ -84,7 +87,7 @@ struct ProblemsPanel: View {
             Text(g.impact).font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
             Text("O que o app faz: \(IssueGuide.appDoes(code))").font(.caption).fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button("Selecionar as \(items.count)") { model.selection = Set(items.map(\.id)) }
+                Button(pickLabel(items.count, "")) { model.show(items, ui: ui) }
                 action(code, items)
             }.controlSize(.small)
         }
