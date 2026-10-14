@@ -28,9 +28,17 @@ struct NewSkillsTab: View {
         }
     }
 
+    /// Cache por (versao dos itens, busca, filtro): sem ele cada clique na lista refiltrava e reordenava as ~670 skills duas vezes.
+    /// Classe guardada em @State: atualizar o cache nao provoca outro redesenho.
+    private final class RowsCache { var key: String?; var rows: [CatalogItem] = [] }
+    @State private var cache = RowsCache()
     private var rows: [CatalogItem] {
-        model.items.filter { show.matches($0) && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || $0.description.localizedCaseInsensitiveContains(search)) }
+        let key = "\(model.itemsVersion)|\(model.items.count)|\(show.rawValue)|\(search)"   // ler `items` mantem o rastreio do SwiftUI
+        if cache.key == key { return cache.rows }
+        cache.rows = model.items.filter { show.matches($0) && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || $0.description.localizedCaseInsensitiveContains(search)) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        cache.key = key
+        return cache.rows
     }
     private var item: CatalogItem? { picked.flatMap { id in model.items.first { $0.id == id } } }
 
