@@ -398,7 +398,7 @@ struct DetailView: View {
                                     Text("Use os botões de atalho acima (reapontar ou remover).").font(.caption2).foregroundStyle(skin.muted)
                                 case .manual:
                                     if i.code == "YAML_INVALID" || i.code == "SKILL_MD_UNREADABLE" {
-                                        Button("Abrir o SKILL.md") { NSWorkspace.shared.open(URL(fileURLWithPath: item.key).appendingPathComponent("SKILL.md")) }.controlSize(.small)
+                                        Button("Abrir o SKILL.md") { SafeOpen.skillMarkdown(URL(fileURLWithPath: item.key).appendingPathComponent("SKILL.md")) }.controlSize(.small)
                                     } else if i.code == "NO_SKILL_MD" {
                                         Button("Mostrar no Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.key)]) }.controlSize(.small)
                                     }

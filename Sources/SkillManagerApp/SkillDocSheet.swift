@@ -37,7 +37,7 @@ struct SkillDocSheet: View {
                 HStack {
                     Text("Arquivo").font(.headline)
                     Spacer()
-                    Button("Abrir no editor padrão") { NSWorkspace.shared.open(URL(fileURLWithPath: item.key).appendingPathComponent("SKILL.md")) }
+                    Button("Abrir no editor padrão") { SafeOpen.skillMarkdown(URL(fileURLWithPath: item.key).appendingPathComponent("SKILL.md")) }
                     Button("Mostrar no Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.key).appendingPathComponent("SKILL.md")]) }
                 }.controlSize(.small)
                 if let readError { Text("Não foi possível ler: \(readError)").font(.caption).foregroundStyle(skin.bad) }

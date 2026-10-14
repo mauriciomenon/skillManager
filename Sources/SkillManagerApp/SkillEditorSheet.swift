@@ -49,7 +49,7 @@ struct SkillEditorSheet: View {
 
             if let m = message { Text(m.text).font(.callout).foregroundStyle(m.ok ? skin.ok : skin.bad).textSelection(.enabled) }
             HStack {
-                Button("Abrir no editor padrão") { NSWorkspace.shared.open(URL(fileURLWithPath: item.key).appendingPathComponent("SKILL.md")) }
+                Button("Abrir no editor padrão") { SafeOpen.skillMarkdown(URL(fileURLWithPath: item.key).appendingPathComponent("SKILL.md")) }
                 Button("Mostrar no Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.key).appendingPathComponent("SKILL.md")]) }
                 Spacer()
                 Button("Desfazer alterações") { text = original; descDraft = Frontmatter.parse(original).fields["description"] ?? "" }.disabled(text == original)

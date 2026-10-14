@@ -101,7 +101,7 @@ struct ProblemsPanel: View {
             ForEach(fixable, id: \.id) { s in Button(s.kind == .repairLinks ? "Reapontar (\(s.items.count))…" : "Remover órfãos (\(s.items.count))…") { model.propose(s.kind, items: s.items) } }
         case .manual:
             if code == "YAML_INVALID" || code == "SKILL_MD_UNREADABLE", let f = items.first {
-                Button("Abrir o primeiro SKILL.md") { NSWorkspace.shared.open(URL(fileURLWithPath: f.key).appendingPathComponent("SKILL.md")) }
+                Button("Abrir o primeiro SKILL.md") { SafeOpen.skillMarkdown(URL(fileURLWithPath: f.key).appendingPathComponent("SKILL.md")) }
             } else if code != "CONTAINER", let f = items.first {
                 Button("Mostrar a primeira no Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: f.key)]) }
             }
