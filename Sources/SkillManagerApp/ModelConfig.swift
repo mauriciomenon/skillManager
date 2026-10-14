@@ -38,15 +38,21 @@ extension Model {
         // so TRANSICOES reais (desligar o que esta ligado / religar o que esta desligado): o desfazer nao pode religar o que ja estava
         // desligado antes; religar respeita a restricao (skill so do Claude nao volta no Codex)
         let allowed: (CatalogItem) -> Bool = { i in i.restrictedTo.map { $0.contains(family) } ?? true }
-        let pick = targets.filter { (!codex || !$0.broken) && (!off || !$0.isProtected) && isConfigOff($0, family) != off && (off || allowed($0)) }
-        let skipped = targets.count - pick.count
+        var pick = targets.filter { (!codex || !$0.broken) && (!off || !$0.isProtected) && isConfigOff($0, family) != off && (off || allowed($0)) }
+        // Religar no Claude pela CAUSA: tira o override pelo nome E pela pasta; desligada pelo PLUGIN nao volta editando skillOverrides
+        let offKeys = ToolConfig.claudeOffKeys(configRefs)
+        let cause = { (i: CatalogItem) in ToolConfig.claudeOffCause(i, offKeys: offKeys, disabledPluginRoots: self.disabledPluginRoots) }
+        let byPlugin = codex || off ? [] : pick.filter { cause($0).plugin }
+        pick.removeAll { i in byPlugin.contains { $0.id == i.id } }
+        let skipped = targets.count - pick.count - byPlugin.count
         var msg: [String] = skipped > 0 ? ["\(skipped) skill(s) ficaram como estavam no \(name) (já estavam assim, protegidas, restritas ou sem pasta)"] : []
+        if !byPlugin.isEmpty { msg.append("\(byPlugin.count) skill(s) seguem desligadas: o plugin delas está desligado (religue o plugin na aba Plugins)") }
         defer { if !msg.isEmpty { note(msg.joined(separator: "; ")) } }
         guard !pick.isEmpty else { return [] }
         let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
         let home = FileManager.default.homeDirectoryForCurrentUser
         // Codex: um bloco por COPIA real (item agrupa global + projeto); gravar so `key` deixaria a outra carregando
-        let names = Set(pick.map(\.name)), files = Set(pick.flatMap(\.keys).map { $0 + "/SKILL.md" })
+        let names = off ? Set(pick.map(\.name)) : Set(pick.flatMap { [$0.name] + cause($0).keys }), files = Set(pick.flatMap(\.keys).map { $0 + "/SKILL.md" })
         do {
             try await configWriter.run {
                 if codex { try ToolConfig.setCodexOff(files, off: off, home: home, backup: backup) }

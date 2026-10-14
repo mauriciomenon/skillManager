@@ -229,18 +229,29 @@ public enum ToolConfig {
         }
     }
 
+    /// Chaves de `skillOverrides` em "off" (nome ou pasta da skill).
+    public static func claudeOffKeys(_ refs: [ConfigRef]) -> Set<String> {
+        Set(refs.filter { $0.kind == .claudeOverride && $0.value == "off" }.map(\.key))
+    }
+    /// POR QUE o Claude nao carrega a skill: as chaves de override que a pegam (nome e/ou pasta) e se o plugin dela esta desligado.
+    /// Fonte unica para marcar "desligada" e para religar (tirar so o nome deixava desligada pela pasta ou pelo plugin).
+    public static func claudeOffCause(_ i: CatalogItem, offKeys: Set<String>, disabledPluginRoots: [String]) -> (keys: Set<String>, plugin: Bool) {
+        let plugin = i.kind == .plugin && i.keys.contains { k in disabledPluginRoots.contains { k == $0 || k.hasPrefix($0 + "/") } }
+        return (offKeys.intersection([i.name, i.dir]), plugin)
+    }
+
     /// Marca em cada item as ferramentas cuja CONFIG o desliga (Claude: `skillOverrides` "off" pelo nome ou pasta; Codex:
     /// `enabled = false` pelo caminho do SKILL.md). Caminhos comparados com atalhos resolvidos, como o proprio Codex faz
     /// (codex-rs `config/src/skills_config.rs` e `ext/skills/src/loader/host.rs` canonizam os dois lados). Idempotente.
     public static func applyingConfigOff(_ items: [CatalogItem], refs: [ConfigRef], disabledPluginRoots: [String] = []) -> [CatalogItem] {
-        let claude = Set(refs.filter { $0.kind == .claudeOverride && $0.value == "off" }.map(\.key))
+        let claude = claudeOffKeys(refs)
         let codex = Set(refs.filter { $0.kind == .codexSkillPath && $0.value.filter { !$0.isWhitespace } == "enabled=false" }
             .map { URL(fileURLWithPath: $0.key).deletingLastPathComponent().resolvingSymlinksInPath().path })
         return items.map { item in
             var i = item
             var off = Set<String>()
-            let inOffPlugin = i.kind == .plugin && i.keys.contains { k in disabledPluginRoots.contains { k == $0 || k.hasPrefix($0 + "/") } }
-            if claude.contains(i.name) || claude.contains(i.dir) || inOffPlugin { off.formUnion(i.harnesses.filter { $0.hasPrefix("claude-code") }) }
+            let why = claudeOffCause(i, offKeys: claude, disabledPluginRoots: disabledPluginRoots)
+            if !why.keys.isEmpty || why.plugin { off.formUnion(i.harnesses.filter { $0.hasPrefix("claude-code") }) }
             // TODAS as copias reais: com uma so desligada o Codex ainda carrega a outra (global + projeto), entao a skill segue ligada
             if !codex.isEmpty, i.keys.allSatisfy({ codex.contains(URL(fileURLWithPath: $0).resolvingSymlinksInPath().path) }) {
                 off.formUnion(i.harnesses.filter { $0.hasPrefix("codex") })

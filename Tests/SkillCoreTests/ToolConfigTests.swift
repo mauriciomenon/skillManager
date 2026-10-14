@@ -131,6 +131,10 @@ import Testing
                            description: "", health: .ok, tools: ["claude-code"], copies: 1, broken: false, restrictedTo: nil)
     #expect(ToolConfig.applyingConfigOff([plug], refs: [], disabledPluginRoots: ["/p/cache/x/1.0"])[0].configOff == ["claude-code"])
     #expect(ToolConfig.applyingConfigOff([plug], refs: [], disabledPluginRoots: ["/p/cache/x/1"])[0].configOff.isEmpty)   // prefixo de pasta, nao de texto
+    // P-2: a causa diz TODAS as chaves (nome e pasta) e o plugin; religar tira as chaves, plugin desligado nao volta por override
+    var nd = item("n"); nd.dir = "pasta-n"
+    #expect(ToolConfig.claudeOffCause(nd, offKeys: ["n", "pasta-n", "outra"], disabledPluginRoots: []).keys == ["n", "pasta-n"])
+    #expect(ToolConfig.claudeOffCause(plug, offKeys: [], disabledPluginRoots: ["/p/cache/x/1.0"]) == ([], true))
 }
 
 @Test func claudePluginsToggleKeepsTheRest() throws {
