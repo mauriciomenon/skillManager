@@ -15,6 +15,8 @@ extension Model {
         var keepsConfigBatch = false
         /// Quantas skills a grade JA mudou na config antes desta proposta: cancelar nao volta isso (o Desfazer religa). A folha avisa.
         var configAlreadyChanged = 0
+        /// Leva (id do diario) a usar ao aplicar: a da grade, que ja removeu atalhos nela; nil = leva nova.
+        var batch: String? = nil
         var title: String {
             if let customTitle { return customTitle }
             if items.count == 1, let i = items.first {
@@ -116,7 +118,7 @@ extension Model {
         proposal = nil
         Task {
             do {
-                let r = try await db.applyLinks(p.plan)
+                let r = try await db.applyLinks(p.plan, batch: p.batch)
                 // so vira "leva com atalhos" se ALGUM atalho mudou; tudo recusado = o desfazer continua so na config (nao volta a
                 // leva de atalhos ANTERIOR)
                 if p.keepsConfigBatch && !r.applied.isEmpty { lastBatchConfigOnly = false }

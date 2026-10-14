@@ -43,16 +43,17 @@ extension Model {
             // leva e o desfazer volta os atalhos E religa esta config. Se a proposta for CANCELADA, o desfazer so religa a config.
             lastBatchConfigOnly = true   // ate a proposta ser APLICADA (applyProposal tira); cancelada = desfazer so religa a config
             // REMOVIDAS (segundo clique): o mesmo caminho de "Tirar de ferramentas" -- atalho sai; copia/pasta propria vai para o lixo do
-            // app (diario + desfazer). Um lote so para todas as ferramentas: o "Desfazer ultimo" devolve tudo e religa a config acima.
+            // app (diario + desfazer). Um lote so para todas as ferramentas E para os atalhos novos da proposta abaixo: o "Desfazer
+            // ultimo" devolve tudo (removidos e criados) e religa a config acima.
+            let linkBatch = UUID().uuidString
             if !p.removals.isEmpty, let db {
                 let include: Set<ToolRemovalPlan.Action> = [.removeLink, .removeBrokenLink, .trashCopy, .trashOwnFolder]
-                let batch = UUID().uuidString
                 var links = 0, trashed = 0, refused: [String] = []
                 for (tool, dirs) in p.removals.sorted(by: { $0.key < $1.key }) {
                     do {
                         let rp = try await db.toolRemovalPlan(tool: tool, dirs: dirs)
                         refused += rp.entries(.cannot).map { "\($0.dir) → \(tool): \($0.detail)" }
-                        let r = try await db.applyToolRemoval(rp, include: include, batch: batch)
+                        let r = try await db.applyToolRemoval(rp, include: include, batch: linkBatch)
                         links += r.linksRemoved; trashed += r.trashed; refused += r.refused
                         try await rememberRemoval(rp, include: include)
                     } catch { refused.append("\(tool): \(error)") }
@@ -65,7 +66,7 @@ extension Model {
             if !its.isEmpty {
                 proposal = Proposal(kind: .removeMisplaced, items: its, plan: merged,
                                     customTitle: "Grade: atalhos em \(its.count) skill(s) — \(merged.steps.count) passo(s)", toolChanges: changes,
-                                    keepsConfigBatch: true, configAlreadyChanged: configChanged)
+                                    keepsConfigBatch: true, configAlreadyChanged: configChanged, batch: linkBatch)
             }
         }
     }
