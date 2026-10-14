@@ -6,10 +6,10 @@ import Foundation
 /// - `.permissionDeny`: objeto nome -> permissao; desligada = `"deny"`. Religar tira SO essa chave (as outras entradas ficam).
 /// Edicao TEXTUAL minima (`JSONText`): so o trecho do campo-alvo muda; ordem, recuo, comentarios e virgula sobrando (JSONC) ficam.
 /// Estrutura que o leitor nao entende e RECUSADA: o app nunca grava um arquivo que nao entende por inteiro.
-/// `format` `.yaml`: `path` = [pai, chave] (`ListText`); edicao textual com o mesmo cuidado (so as linhas da lista mudam).
+/// `format` `.yaml`: `path` = [pai, chave]; `.toml`: [chave de raiz] (ambos via `ListText`); edicao textual com o mesmo cuidado (so as linhas da lista mudam).
 public struct JSONSkillConfig: Sendable, Equatable {
     public enum Kind: Sendable, Equatable { case nameArray, permissionDeny }
-    public enum Format: Sendable, Equatable { case json, yaml }
+    public enum Format: Sendable, Equatable { case json, yaml, toml }
     public let family: String     // id do catalogo (HarnessCatalogData) = familia de config
     public let name: String       // nome para a interface
     public let file: String       // relativo ao HOME
@@ -30,6 +30,8 @@ extension ToolConfig {
         // ponytail: HERMES_HOME e perfis (~/.hermes/profiles) nao contam; so o arquivo padrao
         .init(family: "hermes-agent", name: "Hermes", file: ".hermes/config.yaml", path: ["skills", "disabled"], kind: .nameArray, format: .yaml),
         .init(family: "omp", name: "oh-my-pi", file: ".omp/agent/config.yml", path: ["skills", "ignoredSkills"], kind: .nameArray, format: .yaml),
+        // ponytail: VIBE_HOME e ./.vibe/config.toml (projeto) nao contam; glob/`re:` do Vibe so pelo nome exato
+        .init(family: "mistral-vibe", name: "Mistral Vibe", file: ".vibe/config.toml", path: ["disabled_skills"], kind: .nameArray, format: .toml),
     ]
     public static func jsonFamily(_ family: String) -> JSONSkillConfig? { jsonFamilies.first { $0.family == family } }
 
@@ -116,7 +118,7 @@ extension ToolConfig {
 
     /// Leitor do YAML/TOML desta familia; nao entendeu = erro claro (nada e gravado).
     static func listText(_ b: [UInt8], _ f: JSONSkillConfig) throws -> ListText {
-        do { return try ListText.yaml(b, parent: f.path[0], key: f.path[1]) }
+        do { return f.format == .toml ? try ListText.toml(b, key: f.path[0]) : try ListText.yaml(b, parent: f.path[0], key: f.path[1]) }
         catch let e as ListText.Unreadable { throw EditError.unexpectedFormat("\(label(f)) (\(e.why))") }
     }
     /// Nomes desligados no arquivo desta familia (qualquer formato).

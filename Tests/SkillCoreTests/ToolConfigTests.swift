@@ -269,3 +269,20 @@ import Testing
         #expect(throws: (any Error).self) { try edit(bad, true, hermes) }
     }
 }
+
+/// TOML (Mistral Vibe): desligar e religar volta ao texto exato; ausente nasce antes da primeira tabela; ambiguo e recusado.
+@Test func tomlListEditKeepsUserText() throws {
+    let vibe = ToolConfig.jsonFamily("mistral-vibe")!
+    func edit(_ s: String, _ off: Bool) throws -> String {
+        String(decoding: try ToolConfig.editJSONOff(Data(s.utf8), names: ["pdf"], off: off, family: vibe), as: UTF8.self)
+    }
+    let src = "# vibe\nmodel = \"x\" # m\nprompt = \"\"\"\n[nada]\n\"\"\"\ndisabled_skills = [\n  \"old\", # antiga\n  'b'\n] # fim\n\n[tools]\nx = 1\n"
+    let off = try edit(src, true)
+    #expect(off == "# vibe\nmodel = \"x\" # m\nprompt = \"\"\"\n[nada]\n\"\"\"\ndisabled_skills = [\n  \"old\", # antiga\n  'b',\n  \"pdf\"\n] # fim\n\n[tools]\nx = 1\n")
+    #expect(try edit(off, false) == src)
+    #expect(try edit("a = 1\n\n[t]\nx = 2\n", true) == "a = 1\ndisabled_skills = [\"pdf\"]\n\n[t]\nx = 2\n")
+    #expect(try edit("[t]\nx = 2\n", true) == "disabled_skills = [\"pdf\"]\n[t]\nx = 2\n")
+    for bad in ["[t]\ndisabled_skills = []\n", "disabled_skills = []\ndisabled_skills = [\"a\"]\n", "disabled_skills = [1]\n", "disabled_skills = \"pdf\"\n"] {
+        #expect(throws: (any Error).self) { try edit(bad, true) }
+    }
+}

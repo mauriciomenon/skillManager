@@ -240,3 +240,79 @@ struct ListText {
         return n
     }
 }
+
+extension ListText {
+    // MARK: TOML (so a chave de RAIZ `key = [strings]`; o resto do arquivo e so pulado, respeitando strings e listas)
+    static func toml(_ b: [UInt8], key: String) throws -> ListText {
+        var t = ListText(b: b, yaml: false)
+        var i = b.starts(with: [0xEF, 0xBB, 0xBF]) ? 3 : 0, inTable = false, firstHeader: Int?, lastTop: Int?
+        while i < b.count {
+            let ls = i
+            while i < b.count && (b[i] == space || b[i] == tab) { i += 1 }
+            guard i < b.count else { break }
+            if b[i] == nl || b[i] == cr { i += 1; continue }
+            if b[i] == 0x23 || b[i] == UInt8(ascii: "[") {                // comentario ou [tabela]
+                if b[i] != 0x23 { inTable = true; firstHeader = firstHeader ?? ls; t.keys.append("[" + String(decoding: b[i..<lineEnd(b, i)], as: UTF8.self)) }
+                i = min(lineEnd(b, i) + 1, b.count)
+                continue
+            }
+            var eq = i, q: UInt8 = 0
+            while eq < b.count && b[eq] != nl && (q != 0 || b[eq] != UInt8(ascii: "=")) {
+                if q == 0, b[eq] == UInt8(ascii: "\"") || b[eq] == UInt8(ascii: "'") { q = b[eq] } else if b[eq] == q { q = 0 }
+                eq += 1
+            }
+            guard eq < b.count, b[eq] == UInt8(ascii: "=") else { throw bad("linha TOML que o app não entende") }
+            var k = String(decoding: b[i..<eq], as: UTF8.self).trimmingCharacters(in: .whitespaces)
+            if k.count >= 2, k.first == k.last, k.first == "\"" || k.first == "'" { k = String(k.dropFirst().dropLast()) }
+            var v = eq + 1
+            while v < b.count && (b[v] == space || b[v] == tab) { v += 1 }
+            guard k == key || k.hasPrefix(key + ".") else {
+                t.keys.append((inTable ? "." : "") + k)
+                i = try skipValue(b, v)
+                if !inTable { lastTop = i }
+                continue
+            }
+            guard !inTable else { throw bad("\(key) dentro de uma tabela") }
+            guard t.items == nil else { throw bad("\(key) repetida") }
+            guard v < b.count, b[v] == UInt8(ascii: "[") else { throw bad("\(key) não é lista de strings") }
+            let n = try flowList(b, at: v, limit: b.count, yaml: false)
+            var e = n.end
+            while e < b.count && (b[e] == space || b[e] == tab) { e += 1 }
+            if e < b.count && b[e] == 0x23 { e = lineEnd(b, e) }
+            guard e == b.count || b[e] == nl || b[e] == cr else { throw bad("\(key) seguida de outra coisa na linha") }
+            t.flow = n; t.items = n.items.map { $0.value.scalar as? String ?? "" }
+            i = min(lineEnd(b, e) + 1, b.count); lastTop = i
+        }
+        if t.items == nil { t.insertAt = lastTop ?? firstHeader ?? b.count; t.pre = Array("\(key) = [".utf8); t.post = Array("]\n".utf8) }
+        return t
+    }
+
+    /// Indice da quebra de linha (ou do fim) a partir de `i`.
+    static func lineEnd(_ b: [UInt8], _ i: Int) -> Int { var j = i; while j < b.count && b[j] != nl { j += 1 }; return j }
+
+    /// Pula um valor TOML (strings de uma ou varias linhas, listas e tabelas em linha, comentario) e devolve o inicio da linha seguinte.
+    static func skipValue(_ b: [UInt8], _ from: Int) throws -> Int {
+        var j = from, depth = 0
+        while j < b.count {
+            let c = b[j]
+            if c == UInt8(ascii: "\"") || c == UInt8(ascii: "'") {
+                let triple = j + 2 < b.count && b[j + 1] == c && b[j + 2] == c
+                j += triple ? 3 : 1
+                while true {
+                    guard j < b.count, triple || b[j] != nl else { throw bad("string sem fechar") }
+                    if c == UInt8(ascii: "\"") && b[j] == 0x5C { j += 2; continue }
+                    if b[j] == c && (!triple || (j + 2 < b.count && b[j + 1] == c && b[j + 2] == c)) { j += triple ? 3 : 1; break }
+                    j += 1
+                }
+                continue
+            }
+            if c == 0x23 { j = lineEnd(b, j); continue }
+            if c == UInt8(ascii: "[") || c == UInt8(ascii: "{") { depth += 1 }
+            if c == UInt8(ascii: "]") || c == UInt8(ascii: "}") { depth -= 1 }
+            if c == nl && depth <= 0 { return j + 1 }
+            j += 1
+        }
+        guard depth <= 0 else { throw bad("lista sem fechar") }
+        return b.count
+    }
+}
