@@ -33,7 +33,7 @@ struct MultiToolRemovalSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Tirar \(items.count) skill(s) de ferramentas").font(.title3.weight(.semibold))
-            Text("Escolha as ferramentas. Para cada skill o app usa o jeito certo: remove o atalho, manda a cópia idêntica para a Lixeira, ou (na ferramenta que lê a pasta global direto) desliga na config dela. A pasta global, o lock do skills e as outras ferramentas não mudam.")
+            Text("Escolha as ferramentas. Para cada skill o app usa o jeito certo: remove o atalho, manda a cópia idêntica para o lixo do app (com diário), ou (na ferramenta que lê a pasta global direto) desliga na config dela. A pasta global, o lock do skills e as outras ferramentas não mudam.")
                 .font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .top, spacing: 16) {
                 List(tools, id: \.self) { t in
@@ -69,7 +69,7 @@ struct MultiToolRemovalSheet: View {
                 }
             }.toggleStyle(.checkbox).controlSize(.small)
             HStack {
-                Text("Uma ação só: “Desfazer último” volta os atalhos, as pastas da Lixeira e religa o que esta ação desligou nas configs (enquanto o app não for fechado).")
+                Text("Uma ação só: “Desfazer último” volta os atalhos, as pastas do lixo do app e religa o que esta ação desligou nas configs .")
                     .font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Button("Cancelar", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)

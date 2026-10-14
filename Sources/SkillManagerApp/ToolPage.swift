@@ -134,7 +134,7 @@ struct ToolRemovalSheet: View {
                     }
                 }
             }.frame(height: 340)
-            Text("A pasta global (~/.agents/skills) e o registro do npx skills não mudam: a skill continua instalada para as outras ferramentas. Cópias e pastas vão para a Lixeira e dá para desfazer logo depois. O app não edita a configuração da ferramenta.")
+            Text("A pasta global (~/.agents/skills) e o registro do npx skills não mudam: a skill continua instalada para as outras ferramentas. Cópias e pastas vão para o lixo do app (Application Support/SkillManager/trash, com diário) e dá para desfazer.")
                 .font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
