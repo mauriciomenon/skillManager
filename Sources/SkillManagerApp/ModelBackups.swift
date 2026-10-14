@@ -7,15 +7,19 @@ extension Model {
     // MARK: Backups, pastas aprovadas e politica (movido de Model.swift; propriedades guardadas ficaram la)
     // MARK: Backups verificaveis (ciclo C): verificar, ensaiar a restauracao, restaurar o lock de um snapshot que PROVA estar completo
     func refreshBackups() async {
-        let rows = await Task.detached(priority: .utility) { () -> [BackupRow] in
+        let (rows, failed) = await Task.detached(priority: .utility) { () -> ([BackupRow], [String]) in
             let lockB = Backup(root: StateBackup.appSupport.appendingPathComponent("backups"))
             let stateB = Backup(root: StateBackup.backupRoot)
+            var failed: [String] = []
+            // pasta de backups ilegivel NAO vira "nenhum backup": diz qual falhou
             func rows(_ b: Backup, _ kind: String) -> [BackupRow] {
-                ((try? b.list()) ?? []).map { BackupRow(url: $0.url, date: $0.date, kind: kind, verification: b.verify($0.url), rehearsal: nil) }
+                do { return try b.list().map { BackupRow(url: $0.url, date: $0.date, kind: kind, verification: b.verify($0.url), rehearsal: nil) } }
+                catch { failed.append("\(kind): \(error.localizedDescription)"); return [] }
             }
             let cfgB = Backup(root: StateBackup.appSupport.appendingPathComponent("tool-configs"))
-            return (rows(lockB, "lock") + rows(stateB, "estado") + rows(cfgB, "configs")).sorted { $0.date > $1.date }
+            return ((rows(lockB, "lock") + rows(stateB, "estado") + rows(cfgB, "configs")).sorted { $0.date > $1.date }, failed)
         }.value
+        if !failed.isEmpty { note("backups ilegíveis (lista incompleta): " + failed.joined(separator: "; ")) }
         backupRows = rows
     }
 

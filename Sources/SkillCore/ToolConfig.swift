@@ -50,16 +50,34 @@ public enum ToolConfig {
         codexBlocks(text.components(separatedBy: "\n")).compactMap { b in b.path.map { ($0, b.enabled) } }
     }
 
+    /// Cabecalho de tabela TOML sem o comentario: `[skills] # x` -> `[skills]`; `[[skills.config]]  # y` -> `[[skills.config]]`. nil = nao e cabecalho.
+    static func tomlHeader(_ line: String) -> String? {
+        let t = stripTomlComment(line.trimmingCharacters(in: .whitespaces))
+        guard t.hasPrefix("["), t.hasSuffix("]") else { return nil }
+        return t
+    }
+    /// Tira `# comentario` fora de aspas e os espacos das pontas.
+    static func stripTomlComment(_ s: String) -> String {
+        var inQuote: Character?, out = ""
+        for c in s {
+            if let q = inQuote { if c == q { inQuote = nil } }
+            else if c == "\"" || c == "'" { inQuote = c }
+            else if c == "#" { break }
+            out.append(c)
+        }
+        return out.trimmingCharacters(in: .whitespaces)
+    }
+
     private struct Block { var range: Range<Int>; var path: String?; var enabled: String }
     private static func codexBlocks(_ lines: [String]) -> [Block] {
         var out: [Block] = [], i = 0
         while i < lines.count {
-            guard lines[i].trimmingCharacters(in: .whitespaces) == "[[skills.config]]" else { i += 1; continue }
+            guard tomlHeader(lines[i]) == "[[skills.config]]" else { i += 1; continue }
             var j = i + 1, path: String?, enabled = ""
             while j < lines.count, !lines[j].trimmingCharacters(in: .whitespaces).hasPrefix("[") {
                 let t = lines[j].trimmingCharacters(in: .whitespaces)
                 if t.hasPrefix("path"), let q1 = t.firstIndex(of: "\""), let q2 = t.lastIndex(of: "\""), q1 < q2 { path = String(t[t.index(after: q1)..<q2]) }
-                if t.hasPrefix("enabled") { enabled = t }
+                if t.hasPrefix("enabled") { enabled = stripTomlComment(t) }   // `enabled = false # nota` tambem e desligado
                 j += 1
             }
             out.append(Block(range: i..<j, path: path, enabled: enabled))
@@ -89,7 +107,7 @@ public enum ToolConfig {
         var table = ""
         for raw in text.components(separatedBy: "\n") {
             let l = raw.trimmingCharacters(in: .whitespaces)
-            if l.hasPrefix("[") { table = l; continue }
+            if let h = tomlHeader(raw) { table = h; continue }   // `[skills] # comentario` tambem e a tabela [skills]
             let key = l.split(separator: "=", maxSplits: 1).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
             if (table == "[skills]" && key == "config") || (table.isEmpty && (key == "skills" || key == "skills.config")) {
                 throw EditError.unexpectedFormat("config.toml do Codex (skills.config escrito em outra forma; edite à mão)")

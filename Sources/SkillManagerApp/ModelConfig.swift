@@ -35,9 +35,12 @@ extension Model {
     @discardableResult
     func applyConfigOff(_ targets: [CatalogItem], family: String, off: Bool) async -> [CatalogItem] {
         let codex = family == "codex", name = Self.configName(family), file = codex ? "config.toml" : "settings.json"
-        let pick = targets.filter { (!codex || !$0.broken) && (!off || !$0.isProtected) }
+        // so TRANSICOES reais (desligar o que esta ligado / religar o que esta desligado): o desfazer nao pode religar o que ja estava
+        // desligado antes; religar respeita a restricao (skill so do Claude nao volta no Codex)
+        let allowed: (CatalogItem) -> Bool = { i in i.restrictedTo.map { $0.contains(family) } ?? true }
+        let pick = targets.filter { (!codex || !$0.broken) && (!off || !$0.isProtected) && isConfigOff($0, family) != off && (off || allowed($0)) }
         let skipped = targets.count - pick.count
-        var msg: [String] = skipped > 0 ? ["\(skipped) skill(s) ficaram como estavam no \(name) (protegidas ou sem pasta)"] : []
+        var msg: [String] = skipped > 0 ? ["\(skipped) skill(s) ficaram como estavam no \(name) (já estavam assim, protegidas, restritas ou sem pasta)"] : []
         defer { if !msg.isEmpty { note(msg.joined(separator: "; ")) } }
         guard !pick.isEmpty else { return [] }
         let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))

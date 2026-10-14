@@ -14,7 +14,8 @@ struct ProblemsPanel: View {
     var body: some View {
         let list = source ?? model.visible
         let groups = IssueGuide.groups(list)
-        if groups.isEmpty {
+        // vazio so quando NAO ha avisos, orcamento estourado nem copias divergentes (antes os dois cartoes sumiam)
+        if groups.isEmpty && Budget.overLimit(model.items, limits: model.budgetLimits).isEmpty && IssueGuide.sameNameDifferentContent(model.items).isEmpty {
             ContentUnavailableView("Selecione uma skill", systemImage: "sidebar.right", description: Text("Nenhum problema nas skills da lista. Origem, onde aparece e avisos ficam aqui."))
         } else {
             ScrollView {

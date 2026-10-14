@@ -146,10 +146,21 @@ public enum SkillDoc {
     static func strictHeaderProblem(_ text: String) -> String? {
         let lines = text.components(separatedBy: "\n").map { $0.hasSuffix("\r") ? String($0.dropLast()) : $0 }
         guard lines.first?.trimmingCharacters(in: .whitespaces) == "---" else { return nil }
+        var inlineValue = false   // a ultima chave ja tem valor na mesma linha (texto simples, nao bloco | ou >)
         for l in lines.dropFirst() {
             if l.trimmingCharacters(in: .whitespaces) == "---" { return nil }
-            guard let c = l.first, c != " ", c != "\t", c != "#" else { continue }
-            if l.range(of: #"^[A-Za-z0-9_-]+:(\s|$)"#, options: .regularExpression) == nil { return "linha sem “chave:”: \(l.prefix(40))" }
+            guard let c = l.first else { continue }
+            if c == " " || c == "\t" {
+                // recuo depois de `chave: texto` com `outra: valor` = mapa aninhado dentro de texto: o leitor estrito recusa
+                if inlineValue, l.range(of: #"^\s+[A-Za-z0-9_-]+:(\s|$)"#, options: .regularExpression) != nil { return "chave recuada dentro de um texto: \(l.prefix(40))" }
+                continue
+            }
+            if c == "#" { continue }
+            guard let r = l.range(of: #"^[A-Za-z0-9_-]+:"#, options: .regularExpression), l[r.upperBound...].first.map({ $0 == " " || $0 == "\t" }) ?? true else {
+                return "linha sem “chave:”: \(l.prefix(40))"
+            }
+            let v = l[r.upperBound...].trimmingCharacters(in: .whitespaces)
+            inlineValue = !v.isEmpty && !v.hasPrefix("|") && !v.hasPrefix(">") && !v.hasPrefix("#")
         }
         return "cabeçalho sem o “---” de fechamento"
     }

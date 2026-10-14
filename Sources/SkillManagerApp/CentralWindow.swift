@@ -100,7 +100,7 @@ extension CentralWindow {
     private var backups: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Backups").font(.headline)
-            ForEach(["lock", "configs", "state"], id: \.self) { k in
+            ForEach(["lock", "configs", "estado"], id: \.self) { k in
                 let rows = model.backupRows.filter { $0.kind == k }
                 HStack {
                     Text(k == "lock" ? "Lock" : k == "configs" ? "Configs das ferramentas" : "Estado (decisões)").frame(width: 200, alignment: .leading)

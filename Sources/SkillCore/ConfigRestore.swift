@@ -11,6 +11,8 @@ public enum ConfigRestore {
         public let removed: Int, added: Int // linhas que saem / entram (diff do atual para o do backup)
         public let diff: [String]           // "- linha" / "+ linha" (no maximo `maxDiffLines`)
         public let currentMissing: Bool
+        /// Texto do arquivo ATUAL quando a previa foi feita: aplicar recusa se ele mudou desde entao (a previa estaria mentindo).
+        public var currentAtPreview: String = ""
     }
     public static let maxDiffLines = 400
 
@@ -26,7 +28,7 @@ public enum ConfigRestore {
             let old = missing ? "" : try String(contentsOf: cur, encoding: .utf8)
             guard old != new else { continue }
             let d = TextDiff.lines(from: old, to: new, max: maxDiffLines)
-            out.append(Entry(rel: rel, snapshotFile: snap, removed: d.removed, added: d.added, diff: d.lines, currentMissing: missing))
+            out.append(Entry(rel: rel, snapshotFile: snap, removed: d.removed, added: d.added, diff: d.lines, currentMissing: missing, currentAtPreview: old))
         }
         return out
     }
@@ -48,6 +50,10 @@ public enum ConfigRestore {
             if new.isEmpty { throw ToolConfig.EditError.verifyFailed("\(e.rel) (backup vazio)") }
             if e.rel.hasSuffix(".json") {   // nunca gravar JSON quebrado numa ferramenta
                 guard (try? JSONSerialization.jsonObject(with: new)) != nil else { throw ToolConfig.EditError.verifyFailed(e.rel) }
+            }
+            // a previa mostrou o diff contra o arquivo DAQUELE momento: se a ferramenta mexeu nele depois, refazer a previa
+            guard (try String(contentsOf: target, encoding: .utf8)) == e.currentAtPreview else {
+                throw ToolConfig.EditError.verifyFailed("\(e.rel) mudou desde a prévia (reabra a restauração)")
             }
             ready.append((target, new))
         }
