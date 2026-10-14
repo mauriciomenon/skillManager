@@ -1,13 +1,10 @@
-# Handoff — SkillManager (2026-10-13 00:55)
+# Handoff — SkillManager (2026-10-13 16:15)
 
-Em `main`, tudo commitado, 105 testes. Estado e pendências: `docs/STATUS.md`, seção "Auditoria" (itens 1–11; 3 e 4 feitos).
+Duas interfaces: clássica (intacta, só compatibilidade) e NOVA (⇧⌘C; trabalhar nela). STATUS itens 17–18.
+Prompt completo: docs/next-agent-prompt.md. Não commitado: ~50 arquivos; 117 testes passam.
 
-**Próxima ação**: item 1 da Auditoria, "desligar só no Codex". Em `Sources/SkillCore/ToolConfig.swift`, acrescentar `setCodexOff(paths:off:home:backup:)`, espelho de `setClaudeOff`: off acrescenta `[[skills.config]]\nenabled = false\npath = "<dir>/SKILL.md"`, on remove com `removeCodexRefs`. Teste em `ToolConfigTests`. Botão no painel (`Views.swift`, perto de "Desligar só no Claude"), na seleção (`Filters.swift` BulkDetail) e no menu da ferramenta codex (`toolMenu`). Depois os itens 2, 5 e 6.
+**Próxima ação**: na interface nova, testar com o usuário as folhas (Ferramentas…, Tirar…, Restringir) abrindo NA janela nova; depois commit (com aprovação).
 
-**Regras do usuário (custaram caro)**: layout FINAL = 3 colunas verticais (lateral · lista · painel); painel embaixo foi tentado e removido, não reabrir. NUNCA mexer na barra lateral esquerda. Mudança de layout só depois de mostrar um desenho (AskUserQuestion com preview) e ter aprovação. Ver a tela com a janela ativa antes de dizer "pronto". Não terminar o turno com "qual vem agora?".
-
-**Armadilhas**: o guard bloqueia `$VAR`, `$(...)`, barra invertida e `sed -i` com texto longo (use Edit); sem heredoc; menus do sistema não aceitam clique automático (use atalho com `press_key`); o `tab` manda o foco para a busca.
-
-Não commitado: nada. Perguntas em aberto: nenhuma.
+Perguntas em aberto: commitar? desatualizadas (prompt item 6)? semente v9?
 
 **Autostart:** no

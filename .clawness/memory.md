@@ -22,3 +22,10 @@
 - ~/.claude/skills e symlink p/ ~/.agents/skills: tirar so do Claude = skillOverrides off (ToolConfig.setClaudeOff), nunca apagar.
 - Usuario: NUNCA mexer na barra lateral esquerda; mudanca de layout so com desenho aprovado antes (AskUserQuestion+preview).
 - skills update -g = add -g -y sem -a: recria atalho em TODAS as ferramentas (tool_exclusion trata).
+- Grade grande (GridWindow): nada de botao com .help por celula nem pinnedViews em ScrollView 2D: travou a 100% CPU.
+- Clique automatico (kimi-cu) nao dispara onTapGesture de Canvas; Button simples dispara.
+- cursor_dispatch caiu (reconexao) e nao gravou nada: conferir git status antes de confiar no resultado.
+- Medir memoria do app com 'footprint <pid>' (RSS do ps engana); grade 2D: LazyVStack so e lazy em ScrollView de 1 eixo.
+- contextMenu da barra (toolMenu, ~70 ferramentas) e montado a cada selecao: nada de selectedItems/visible nele (lento).
+- Usuario: tela nova = ABA/JANELA NOVA de teste; nunca substituir a existente sem ele aprovar depois de testar.
+- Duas GUIs (decisao 13/10): trabalhar na NOVA (CentralWindow); classica so muda se algo a deixar incompativel.
