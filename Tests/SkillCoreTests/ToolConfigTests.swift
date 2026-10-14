@@ -346,3 +346,28 @@ import Testing
     #expect(throws: (any Error).self) { try ToolConfig.setJSONOff(["pdf"], off: false, family: oc, home: home, backup: Backup(root: home.appendingPathComponent("bk"))) }
     #expect(try String(contentsOf: file, encoding: .utf8) == broken)
 }
+
+/// Config de PROJETO: desligar num projeto aprovado edita so o arquivo do projeto (a global fica como estava) e volta ao texto exato;
+/// a entrada do projeto nao conta como desligada na global.
+@Test func projectConfigEditsOnlyTheProjectFile() throws {
+    let base = FileManager.default.temporaryDirectory.appendingPathComponent("pj-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: base) }
+    let home = base.appendingPathComponent("h"), proj = base.appendingPathComponent("p"), backup = Backup(root: base.appendingPathComponent("bk"))
+    let gemini = ToolConfig.jsonFamily("gemini-cli")!, global = home.appendingPathComponent(gemini.file), local = proj.appendingPathComponent(".gemini/settings.json")
+    for u in [global, local] { try FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true) }
+    let g = "{\n  \"theme\": \"x\"\n}\n", p = "{\n  // projeto\n  \"skills\": {\"disabled\": [\"a\"]}\n}\n"
+    try g.write(to: global, atomically: true, encoding: .utf8)
+    try p.write(to: local, atomically: true, encoding: .utf8)
+    try ToolConfig.setJSONOff(["pdf"], off: true, family: gemini, home: home, backup: backup, project: proj)
+    #expect(try String(contentsOf: global, encoding: .utf8) == g)
+    let refs = ToolConfig.jsonRefs(home: home, seen: ["gemini-cli": ["a", "pdf"]], projects: [proj.path])
+    #expect(refs.failed.isEmpty && refs.refs.map(\.key) == ["a", "pdf"] && refs.refs.allSatisfy { $0.project == proj.path })
+    var i = CatalogItem(key: "/real/pdf", name: "pdf", kind: .pure, origin: nil, originInherited: false, verified: false, theme: nil, description: "",
+                        health: .ok, tools: ["gemini-cli"], copies: 1, broken: false, restrictedTo: nil)
+    i.dir = "pdf"
+    #expect(ToolConfig.jsonOffCause(i, family: "gemini-cli", refs: refs.refs).isEmpty)
+    #expect(ToolConfig.jsonOffCause(i, family: "gemini-cli", refs: refs.refs, project: proj.path) == ["pdf"])
+    try ToolConfig.setJSONOff(["pdf"], off: false, family: gemini, home: home, backup: backup, project: proj)
+    #expect(try String(contentsOf: local, encoding: .utf8) == p)
+    #expect(throws: (any Error).self) { try ToolConfig.setJSONOff(["pdf"], off: true, family: ToolConfig.jsonFamily("hermes-agent")!, home: home, backup: backup, project: proj) }
+}

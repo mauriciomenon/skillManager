@@ -19,6 +19,8 @@ public struct JSONSkillConfig: Sendable, Equatable {
     public let path: [String]     // chaves ate o valor
     public let kind: Kind
     public var format: Format = .json
+    /// Config do PROJETO (relativa a raiz de um projeto aprovado), mesmo formato e chave; nil = a ferramenta nao documenta uma.
+    public var project: String? = nil
     var isList: Bool { format == .yaml || format == .toml }
     /// Valor no fim de `path` e lista (senao objeto).
     var isArray: Bool { kind == .nameArray || byPath }
@@ -28,19 +30,23 @@ public struct JSONSkillConfig: Sendable, Equatable {
 
 extension ToolConfig {
     public static let jsonFamilies: [JSONSkillConfig] = [
-        .init(family: "gemini-cli", name: "Gemini CLI", file: ".gemini/settings.json", path: ["skills", "disabled"], kind: .nameArray),
-        .init(family: "qwen-code", name: "Qwen Code", file: ".qwen/settings.json", path: ["skills", "disabled"], kind: .nameArray),
-        .init(family: "droid", name: "Droid", file: ".factory/settings.json", path: ["disabledSkills"], kind: .nameArray),
-        .init(family: "github-copilot", name: "Copilot CLI", file: ".copilot/settings.json", path: ["disabledSkills"], kind: .nameArray),
-        .init(family: "crush", name: "Crush", file: ".config/crush/crush.json", path: ["options", "disabled_skills"], kind: .nameArray),
-        .init(family: "opencode", name: "OpenCode", file: ".config/opencode/opencode.json", path: ["permission", "skill"], kind: .permissionDeny),
-        .init(family: "kilo", name: "Kilo Code", file: ".config/kilo/kilo.jsonc", path: ["permission", "skill"], kind: .permissionDeny),
+        // `project`: arquivo do projeto documentado (docs/tool-skill-configs.md, coluna "projeto")
+        .init(family: "gemini-cli", name: "Gemini CLI", file: ".gemini/settings.json", path: ["skills", "disabled"], kind: .nameArray, project: ".gemini/settings.json"),
+        .init(family: "qwen-code", name: "Qwen Code", file: ".qwen/settings.json", path: ["skills", "disabled"], kind: .nameArray, project: ".qwen/settings.json"),
+        .init(family: "droid", name: "Droid", file: ".factory/settings.json", path: ["disabledSkills"], kind: .nameArray, project: ".factory/settings.json"),
+        // ponytail: so settings.json do repo (settings.local.json nao conta)
+        .init(family: "github-copilot", name: "Copilot CLI", file: ".copilot/settings.json", path: ["disabledSkills"], kind: .nameArray, project: ".github/copilot/settings.json"),
+        // ponytail: projeto so `crush.json` (`.crush.json` nao conta)
+        .init(family: "crush", name: "Crush", file: ".config/crush/crush.json", path: ["options", "disabled_skills"], kind: .nameArray, project: "crush.json"),
+        .init(family: "opencode", name: "OpenCode", file: ".config/opencode/opencode.json", path: ["permission", "skill"], kind: .permissionDeny, project: "opencode.json"),
+        .init(family: "kilo", name: "Kilo Code", file: ".config/kilo/kilo.jsonc", path: ["permission", "skill"], kind: .permissionDeny, project: ".kilo/kilo.jsonc"),
         // ponytail: HERMES_HOME e perfis (~/.hermes/profiles) nao contam; so o arquivo padrao
         .init(family: "hermes-agent", name: "Hermes", file: ".hermes/config.yaml", path: ["skills", "disabled"], kind: .nameArray, format: .yaml),
-        .init(family: "omp", name: "oh-my-pi", file: ".omp/agent/config.yml", path: ["skills", "ignoredSkills"], kind: .nameArray, format: .yaml),
-        // ponytail: VIBE_HOME e ./.vibe/config.toml (projeto) nao contam; glob/`re:` do Vibe so pelo nome exato
-        .init(family: "mistral-vibe", name: "Mistral Vibe", file: ".vibe/config.toml", path: ["disabled_skills"], kind: .nameArray, format: .toml),
+        .init(family: "omp", name: "oh-my-pi", file: ".omp/agent/config.yml", path: ["skills", "ignoredSkills"], kind: .nameArray, format: .yaml, project: ".omp/config.yml"),
+        // ponytail: VIBE_HOME nao conta; glob/`re:` do Vibe so pelo nome exato
+        .init(family: "mistral-vibe", name: "Mistral Vibe", file: ".vibe/config.toml", path: ["disabled_skills"], kind: .nameArray, format: .toml, project: ".vibe/config.toml"),
         // pi desliga por CAMINHO (`-<caminho>`); a pasta global dele e ~/.agents/skills (catalogo)
+        // ponytail: `.pi/settings.json` (projeto, caminhos relativos a `.pi`) nao conta; `jsonOffCause` do pi supoe o arquivo global
         .init(family: "pi", name: "pi", file: ".pi/agent/settings.json", path: ["skills"], kind: .excludePaths(root: ".agents/skills")),
         // OpenClaw le SO ~/.openclaw/openclaw.json (src/config/state-dir.ts: ~/.clawdbot e "legado", so o doctor migra); por isso o
         // arquivo nao segue o "primeiro que existir" de GlobalDir.openclaw (que vale para a pasta de skills do upstream).
@@ -270,30 +276,40 @@ extension ToolConfig {
 
     /// Desliga/religa skills SO nesta ferramenta, pelo nome, com backup. Arquivo ausente: desligar cria (atomico, sem sobrescrever);
     /// religar nao tem o que fazer.
-    public static func setJSONOff(_ names: Set<String>, off: Bool, family f: JSONSkillConfig, home: URL, backup: Backup) throws {
+    /// `project`: raiz de um projeto aprovado = edita a config DO PROJETO (`f.project`) em vez da global.
+    public static func setJSONOff(_ names: Set<String>, off: Bool, family f: JSONSkillConfig, home: URL, backup: Backup, project: URL? = nil) throws {
         guard !names.isEmpty else { return }
-        let file = home.appendingPathComponent(f.file)
+        guard let file = configURL(f, home: home, project: project) else { throw EditError.unexpectedFormat("\(f.name) não tem config de projeto") }
         guard FileManager.default.fileExists(atPath: file.path) else {
             if off { try Backup.createNew(file, try editJSONOff(nil, names: names, off: true, family: f)) }
             return
         }
         try backup.safeEdit(file, reason: "\(f.family)-\(off ? "off" : "on")") { old in try editJSONOff(old, names: names, off: off, family: f) }
     }
+    /// Arquivo de config desta familia: global (HOME) ou do projeto (nil = a ferramenta nao tem config de projeto).
+    static func configURL(_ f: JSONSkillConfig, home: URL, project: URL?) -> URL? {
+        guard let project else { return home.appendingPathComponent(f.file) }
+        return f.project.map { project.appendingPathComponent($0) }
+    }
 
     /// Entradas de skill nos JSON destas ferramentas. Ilegivel/JSONC NAO derruba as outras: vai em `failed` (familia -> erro),
     /// e quem chama mantem o ultimo estado lido dessa familia. `seen` = nomes e pastas que cada familia enxerga (para "orfa").
-    public static func jsonRefs(home: URL, seen: [String: Set<String>]) -> (refs: [ConfigRef], failed: [String: String]) {
+    /// `projects`: raizes de projetos aprovados; a config de projeto de cada familia (se existir) entra com `ConfigRef.project`.
+    /// Projeto ilegivel tambem vai em `failed[familia]` (conservador: quem chama mantem o ultimo estado da familia inteira).
+    public static func jsonRefs(home: URL, seen: [String: Set<String>], projects: [String] = []) -> (refs: [ConfigRef], failed: [String: String]) {
         var refs: [ConfigRef] = [], failed: [String: String] = [:]
         for f in jsonFamilies {
-            let file = home.appendingPathComponent(f.file)
-            guard FileManager.default.fileExists(atPath: file.path) else { continue }
-            do {
-                for n in try offList(try Data(contentsOf: file), f) {
-                    refs.append(ConfigRef(kind: .jsonOff, file: file.path, key: n, value: f.kind == .permissionDeny ? "deny" : "disabled",
-                                          orphan: !f.byPath ? !(seen[f.family]?.contains(n) ?? false)
-                                              : !FileManager.default.fileExists(atPath: expand(n, home: home.path + "/")), family: f.family))
-                }
-            } catch { failed[f.family] = "\(error)" }
+            for p in [nil] + projects.map(Optional.some) {
+                guard let file = configURL(f, home: home, project: p.map { URL(fileURLWithPath: $0) }),
+                      FileManager.default.fileExists(atPath: file.path) else { continue }
+                do {
+                    for n in try offList(try Data(contentsOf: file), f) {
+                        refs.append(ConfigRef(kind: .jsonOff, file: file.path, key: n, value: f.kind == .permissionDeny ? "deny" : "disabled",
+                                              orphan: !f.byPath ? !(seen[f.family]?.contains(n) ?? false)
+                                                  : !FileManager.default.fileExists(atPath: expand(n, home: home.path + "/")), family: f.family, project: p))
+                    }
+                } catch { failed[f.family] = (failed[f.family].map { $0 + "; " } ?? "") + (p == nil ? "\(error)" : "\(file.path): \(error)") }
+            }
         }
         return (refs, failed)
     }
@@ -303,8 +319,9 @@ extension ToolConfig {
     /// pi: a entrada que pega a skill e o caminho COMO ELE O ACHA (sem resolver atalho, package-manager.ts): `<HOME>/<root>/<pasta>`
     /// ou o SKILL.md dela, absoluto ou com `~/`. Devolve as entradas literais (religar tira exatamente essas).
     /// ponytail: caminho relativo ao diretorio do agente e copias de projeto (`.pi/settings.json`) nao contam.
-    public static func jsonOffCause(_ i: CatalogItem, family: String, refs: [ConfigRef]) -> Set<String> {
-        let mine = refs.filter { $0.kind == .jsonOff && $0.family == family }
+    /// `project`: so as entradas da config desse projeto (nil = so a global).
+    public static func jsonOffCause(_ i: CatalogItem, family: String, refs: [ConfigRef], project: String? = nil) -> Set<String> {
+        let mine = refs.filter { $0.kind == .jsonOff && $0.family == family && $0.project == project }
         guard let f = jsonFamily(family), case .excludePaths(let root) = f.kind else { return Set(mine.map(\.key)).intersection([i.name, i.dir]) }
         return Set(mine.filter { r in
             let home = String(r.file.dropLast(f.file.count)), dir = home + root + "/" + i.dir, p = expand(r.key, home: home)

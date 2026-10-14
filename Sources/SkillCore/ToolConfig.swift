@@ -8,13 +8,15 @@ import Foundation
 public struct ConfigRef: Identifiable, Equatable, Sendable {
     /// `jsonOff`: nome desligado num settings JSON de outra ferramenta (`ToolConfig.jsonFamilies`; qual = `family`).
     public enum Kind: String, Sendable { case codexSkillPath, claudeOverride, jsonOff }
-    public var id: String { "\(kind.rawValue)|\(tool)|\(key)" }
+    public var id: String { "\(kind.rawValue)|\(tool)|\(key)" + (project.map { "|" + $0 } ?? "") }
     public let kind: Kind
     public let file: String
     public let key: String        // caminho do SKILL.md (Codex) ou nome da skill (Claude e JSON)
     public let value: String      // "enabled = false" / "off" / "disabled" / "deny"
     public let orphan: Bool       // a skill a que se refere nao existe mais para essa ferramenta
     public var family: String? = nil
+    /// Raiz do projeto aprovado cuja config (`JSONSkillConfig.project`) tem a entrada; nil = config global.
+    public var project: String? = nil
     /// Familia de config (= id da ferramenta) dona da entrada.
     public var tool: String { family ?? (kind == .codexSkillPath ? "codex" : "claude-code") }
 }

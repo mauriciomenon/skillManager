@@ -11,9 +11,11 @@ extension Model {
         var seen: [String: Set<String>] = [:]
         for f in ToolConfig.jsonFamilies { seen[f.family] = Set(seenBy(items, f.family).flatMap { [$0.dir, $0.name] }) }
         let home = FileManager.default.homeDirectoryForCurrentUser
+        let projects = approvedFolders.filter { $0.kind == .project }.map(\.path)   // config de projeto: so de projeto aprovado
         do {
             let (r, p, j) = try await Task.detached {
-                (try ToolConfig.refs(home: home, claudeSkills: claudeSees), try ToolConfig.disabledPluginRoots(home: home), ToolConfig.jsonRefs(home: home, seen: seen))
+                (try ToolConfig.refs(home: home, claudeSkills: claudeSees), try ToolConfig.disabledPluginRoots(home: home),
+                 ToolConfig.jsonRefs(home: home, seen: seen, projects: projects))
             }.value
             // JSON ilegivel (ex.: com comentarios) de UMA ferramenta: mantem o ultimo estado lido so dela; as outras seguem
             let kept = configRefs.filter { $0.family.map { j.failed[$0] != nil } ?? false }
