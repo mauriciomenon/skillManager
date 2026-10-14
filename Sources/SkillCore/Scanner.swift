@@ -140,12 +140,17 @@ public enum SkillScanner {
                 } else if !fm.isReadableFile(atPath: real.path) || !fm.isExecutableFile(atPath: real.path) {
                     // Pasta ilegivel (sem r/x): nao da para saber se ha SKILL.md. NAO e "sem SKILL.md" (invariante 3b: ilegivel != vazio).
                     info.issues.append(Issue(code: "SKILL_MD_UNREADABLE", severity: .warn, detail: "pasta da skill ilegivel (permissao)"))
-                } else if let inner = try? fm.contentsOfDirectory(atPath: real.path), inner.contains(where: { $0.hasPrefix(".bucket-") }) {
-                    // Balde de plugins sincronizados (ex.: ~/.agents/skills/synced): contem skills, nao e uma skill.
-                    // (try? aqui so decide "e balde?"; pasta ilegivel ja caiu no ramo acima)
-                    info.issues.append(Issue(code: "CONTAINER", severity: .warn, detail: "balde de plugins sincronizados, nao e uma skill"))
                 } else {
-                    info.issues.append(Issue(code: "NO_SKILL_MD", severity: .bad, detail: "sem SKILL.md"))
+                    do {
+                        // Balde de plugins sincronizados (ex.: ~/.agents/skills/synced): contem skills, nao e uma skill.
+                        if try fm.contentsOfDirectory(atPath: real.path).contains(where: { $0.hasPrefix(".bucket-") }) {
+                            info.issues.append(Issue(code: "CONTAINER", severity: .warn, detail: "balde de plugins sincronizados, nao e uma skill"))
+                        } else {
+                            info.issues.append(Issue(code: "NO_SKILL_MD", severity: .bad, detail: "sem SKILL.md"))
+                        }
+                    } catch {   // listagem falhou (IO): sem prova de que falta o SKILL.md
+                        info.issues.append(Issue(code: "SKILL_MD_UNREADABLE", severity: .warn, detail: "pasta da skill nao pode ser listada: \(error.localizedDescription)"))
+                    }
                 }
                 infos.append(info)
             }
