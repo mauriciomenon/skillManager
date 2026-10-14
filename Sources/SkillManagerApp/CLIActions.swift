@@ -72,6 +72,7 @@ extension Model {
                 let r = try await db.runSkills(plan.command, launcher: l, allowDownloading: allowDownloading, lock: .standard(), backup: backup)
                 cliReport = CLIReport(title: plan.title, report: r, error: nil)
                 status = r.restored ? "lock destruído e restaurado automaticamente" : r.suspect ? "lock suspeito depois do comando" : r.output.exit == 0 ? "comando concluído" : "comando saiu com \(r.output.exit)"
+                if let h = r.historyError { status += " — histórico não gravado: \(h)" }
                 await rescan(); await refreshActions()
             } catch {
                 cliReport = CLIReport(title: plan.title, report: nil, error: Self.explain(error))

@@ -72,20 +72,22 @@ struct SidebarView: View {
 
     /// Clique direito numa ferramenta da barra lateral: as acoes da pagina dela, sem precisar abrir a pagina.
     @ViewBuilder private func toolMenu(_ t: String) -> some View {
-        let all = model.items.filter { $0.harnesses.contains(t) }
-        Button("Tirar todas as skills de \(t)… (\(all.count))") { model.openToolRemoval(tool: t, onlySelected: false) }
+        Button("Tirar todas as skills de \(t)… (\(model.count(.tool(t))))") { model.openToolRemoval(tool: t, onlySelected: false) }
         if !model.selection.isEmpty {
-            Button("Tirar as \(model.selectedItems.count) selecionadas de \(t)…") { model.openToolRemoval(tool: t, onlySelected: true) }
+            Button("Tirar as \(model.selection.count) selecionadas de \(t)…") { model.openToolRemoval(tool: t, onlySelected: true) }
         }
-        if t == "claude-code" {
+        if let fam = Model.configFamily(t) {
+            // SEM contagens aqui: este menu e montado para cada ferramenta da barra a cada mudanca de selecao, e contar
+            // `selectedItems` refiltrava a lista inteira ~70 vezes (selecao ficou lenta). A conta acontece so no clique.
+            let name = Model.configName(fam)
             Divider()
             if !model.selection.isEmpty {
-                Button("Desligar as \(model.selectedItems.count) selecionadas só no Claude") { model.setClaudeOff(model.selectedItems, off: true) }
-                Button("Religar as selecionadas no Claude") { model.setClaudeOff(model.selectedItems, off: false) }
+                Button("Desligar as selecionadas só no \(name)") { model.setConfigOff(model.selectedItems, family: fam, off: true) }
+                Button("Religar as selecionadas no \(name)") { model.setConfigOff(model.selectedItems, family: fam, off: false) }
             }
-            Button("Revisar entradas do settings.json…") { model.reviewingConfig = "claude-code" }
+            Button("Revisar entradas do \(fam == "codex" ? "config.toml" : "settings.json")…") { model.reviewingConfig = fam }
+            if fam == "claude-code" { Button("Plugins do Claude (ligar/desligar)…") { model.editingPlugins = true } }
         }
-        if t == "codex" || t == "codex-home" { Divider(); Button("Revisar entradas do config.toml…") { model.reviewingConfig = "codex" } }
         Divider()
         Button("Abrir a página de \(t)") { model.sidebar = .filter(.tool(t)) }
         Button("Na lista: só as vistas por \(t)") { model.addColumnFilter(.init(column: .tool, value: t, exclude: false)) }
@@ -173,6 +175,8 @@ struct SkillList: View {
 /// tem de ficar translucido, senao era capsula branca com texto branco (visto com a janela ativa).
 struct ToolChips: View {
     let tools: [String]
+    /// Ferramentas que enxergam mas DESLIGAM na config: selo riscado e apagado.
+    var off: Set<String> = []
     @Environment(\.skin) private var skin
     @Environment(\.backgroundProminence) private var prominence
     var body: some View {
@@ -180,7 +184,7 @@ struct ToolChips: View {
         ViewThatFits(in: .horizontal) {
             ForEach([8, 5, 3, 2, 1], id: \.self) { n in row(n) }
         }
-        .help(tools.joined(separator: ", "))
+        .help(tools.map { off.contains($0) ? "\($0) (desligada na config)" : $0 }.joined(separator: ", "))
     }
     private func row(_ n: Int) -> some View {
         HStack(spacing: 4) {
@@ -190,8 +194,8 @@ struct ToolChips: View {
     }
     private func chip(_ s: String) -> some View {
         let sel = prominence == .increased
-        return Text(s).font(.caption2).lineLimit(1).padding(.horizontal, 6).padding(.vertical, 2)
-            .foregroundStyle(sel ? Color.white : skin.fg)
+        return Text(s).font(.caption2).lineLimit(1).strikethrough(off.contains(s)).padding(.horizontal, 6).padding(.vertical, 2)
+            .foregroundStyle(sel ? Color.white : skin.fg).opacity(off.contains(s) ? 0.5 : 1)
             .background(sel ? Color.white.opacity(0.2) : skin.panel, in: Capsule())
             .overlay(Capsule().strokeBorder(sel ? Color.white.opacity(0.5) : skin.muted.opacity(0.25)))
     }
@@ -209,7 +213,7 @@ struct StatusBar: View {
                 .font(.caption.weight(.medium))
             Text(model.status).font(.caption).foregroundStyle(skin.muted).lineLimit(1).truncationMode(.tail)
             Spacer()
-            if model.canUndo { Button("Desfazer último") { model.undoLast() }.controlSize(.small) }
+            if model.canUndoAny { Button("Desfazer último") { model.undoLast() }.controlSize(.small) }
             if let p = model.pending {
                 Button("Revisar…") { confirming = true }.controlSize(.small).buttonStyle(.borderedProminent)
                     .confirmationDialog(p.message, isPresented: $confirming, titleVisibility: .visible) {
@@ -251,7 +255,7 @@ struct DetailView: View {
             } else if model.selection.count > 1 {
                 BulkDetail(model: model)
             } else {
-                ContentUnavailableView("Selecione uma skill", systemImage: "sidebar.right", description: Text("Origem, onde aparece e problemas ficam aqui."))
+                ProblemsPanel(model: model)   // nada selecionado: problemas da lista por tipo, com o que o app faz em cada um
             }
         }
         .navigationSplitViewColumnWidth(min: 300, ideal: 360)
@@ -287,14 +291,16 @@ struct DetailView: View {
                     VStack(alignment: .leading, spacing: 6) { skillButtons(item) }
                 }
                 if !item.inDepot { Text("Ligar a outras ferramentas só vale para skills da pasta global (~/.agents/skills).").font(.caption).foregroundStyle(skin.muted) }
-                if item.harnesses.contains("claude-code") {
-                    let off = model.claudeOff.contains(item.name)
-                    HStack {
-                        Button { model.setClaudeOff([item], off: !off) } label: {
-                            Label(off ? "Religar no Claude" : "Desligar só no Claude", systemImage: off ? "power" : "poweroff")
+                ForEach(["claude-code", "codex"], id: \.self) { fam in
+                    if !model.seenBy([item], fam).isEmpty {
+                        let off = model.isConfigOff(item, fam), name = Model.configName(fam), file = fam == "codex" ? "config.toml" : "settings.json"
+                        HStack {
+                            Button { model.setConfigOff([item], family: fam, off: !off) } label: {
+                                Label(off ? "Religar no \(name)" : "Desligar só no \(name)", systemImage: off ? "power" : "poweroff")
+                            }.disabled(!off && item.isProtected)
+                            Text(off ? "Desligada no \(name) (\(file))." : item.isProtected ? "Protegida: libere a proteção para desligar." : "Só o \(name) deixa de usar; arquivos, outras ferramentas e o lock ficam iguais.")
+                                .font(.caption).foregroundStyle(off ? skin.warn : skin.muted).fixedSize(horizontal: false, vertical: true)
                         }
-                        Text(off ? "Desligada no Claude (settings.json)." : "Só o Claude deixa de usar; arquivos, outras ferramentas e o lock ficam iguais.")
-                            .font(.caption).foregroundStyle(off ? skin.warn : skin.muted).fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
@@ -384,8 +390,18 @@ struct DetailView: View {
                                 Text(g.impact).font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
                                 Text("O que fazer: \(g.fix)").font(.caption).fixedSize(horizontal: false, vertical: true)
                                 if !i.detail.isEmpty { Text("Detalhe: \(i.detail)").font(.caption.monospaced()).foregroundStyle(skin.muted).textSelection(.enabled) }
-                                if ["HEAVY_DESC", "LONG_DESC", "NO_DESCRIPTION", "NAME_MISMATCH"].contains(i.code) {
+                                Text("O que o app faz: \(IssueGuide.appDoes(i.code))").font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
+                                switch IssueGuide.appFix(i.code) {
+                                case .useFolderName, .editDescription:
                                     Button("Corrigir aqui…") { model.openDoc = Model.ItemGroup(items: [item]) }.controlSize(.small)
+                                case .links:
+                                    Text("Use os botões de atalho acima (reapontar ou remover).").font(.caption2).foregroundStyle(skin.muted)
+                                case .manual:
+                                    if i.code == "YAML_INVALID" || i.code == "SKILL_MD_UNREADABLE" {
+                                        Button("Abrir o SKILL.md") { NSWorkspace.shared.open(URL(fileURLWithPath: item.key).appendingPathComponent("SKILL.md")) }.controlSize(.small)
+                                    } else if i.code == "NO_SKILL_MD" {
+                                        Button("Mostrar no Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.key)]) }.controlSize(.small)
+                                    }
                                 }
                             }
                         }
@@ -420,9 +436,9 @@ struct DetailView: View {
         Divider()
         if tool != "agents" {
             Button("Tirar só de \(tool)…") { model.multiRemovalPreset = [tool]; model.multiRemoval = Model.ItemGroup(items: [item]) }
-            if tool == "claude-code" {
-                let off = model.claudeOff.contains(item.name)
-                Button(off ? "Religar no Claude" : "Desligar só no Claude") { model.setClaudeOff([item], off: !off) }
+            if let fam = Model.configFamily(tool) {
+                let off = model.isConfigOff(item, fam), name = Model.configName(fam)
+                Button(off ? "Religar no \(name)" : "Desligar só no \(name)") { model.setConfigOff([item], family: fam, off: !off) }
             }
             Button("Abrir a página de \(tool)") { model.sidebar = .filter(.tool(tool)) }
             Button("Filtrar a lista: só as vistas por \(tool)") { model.addColumnFilter(.init(column: .tool, value: tool, exclude: false)) }

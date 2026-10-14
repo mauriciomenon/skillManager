@@ -1,0 +1,128 @@
+import SwiftUI
+import AppKit
+import SkillCore
+
+/// Model: config por skill nas ferramentas (Claude settings.json, Codex config.toml) e plugins do Claude.
+extension Model {
+    // MARK: Config das ferramentas (movido de Model.swift; propriedades guardadas ficaram la)
+    // MARK: Entradas por skill na config da ferramenta (Codex config.toml, Claude settings.json)
+    func loadConfigRefs() async {
+        let claudeSees = Set(items.filter { $0.harnesses.contains("claude-code") }.flatMap { [$0.dir, $0.name] })
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        do {
+            let (r, p) = try await Task.detached { (try ToolConfig.refs(home: home, claudeSkills: claudeSees), try ToolConfig.disabledPluginRoots(home: home)) }.value
+            configRefs = r; disabledPluginRoots = p; configRefsError = nil
+        } catch { configRefsError = "\(error)" }   // config ilegivel: dizer, e MANTER o ultimo estado lido (vazio faria tudo parecer "ligado")
+        setItems(items)
+    }
+    /// Nomes desligados no Claude Code (`skillOverrides` = "off").
+    var claudeOff: Set<String> { Set(configRefs.filter { $0.kind == .claudeOverride && $0.value == "off" }.map(\.key)) }
+
+    /// Desliga/religa SO no Claude (settings.json, com backup). Nao mexe em pasta, link, lock nem outras ferramentas.
+    func setClaudeOff(_ targets: [CatalogItem], off: Bool) { Task { _ = await applyConfigOff(targets, family: "claude-code", off: off) } }
+    /// Desliga/religa SO no Codex (`~/.codex/config.toml`, com backup). Grava o caminho real do SKILL.md.
+    func setCodexOff(_ targets: [CatalogItem], off: Bool) { Task { _ = await applyConfigOff(targets, family: "codex", off: off) } }
+
+    /// Porta UNICA de edicao de config por skill. Serializada (`configWriter`): duas edicoes do mesmo arquivo nunca se atropelam.
+    /// Devolve as skills que DE FATO mudaram (vazio = nada mudou), para o desfazer e a grade so registrarem o que aconteceu.
+    /// Protegida nunca e desligada (religar continua livre). A mensagem e ACRESCENTADA a barra de estado (nao apaga a anterior).
+    @discardableResult
+    func applyConfigOff(_ targets: [CatalogItem], family: String, off: Bool) async -> [CatalogItem] {
+        let codex = family == "codex", name = Self.configName(family), file = codex ? "config.toml" : "settings.json"
+        let pick = targets.filter { (!codex || !$0.broken) && (!off || !$0.isProtected) }
+        let skipped = targets.count - pick.count
+        var msg: [String] = skipped > 0 ? ["\(skipped) skill(s) ficaram como estavam no \(name) (protegidas ou sem pasta)"] : []
+        defer { if !msg.isEmpty { note(msg.joined(separator: "; ")) } }
+        guard !pick.isEmpty else { return [] }
+        let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let names = Set(pick.map(\.name)), files = Set(pick.map { $0.key + "/SKILL.md" })
+        do {
+            try await configWriter.run {
+                if codex { try ToolConfig.setCodexOff(files, off: off, home: home, backup: backup) }
+                else { try ToolConfig.setClaudeOff(names, off: off, home: home, backup: backup) }
+            }
+        } catch {
+            msg.append("\(file) do \(name) não alterado: \(error)")
+            await loadConfigRefs()
+            return []
+        }
+        msg.append("\(pick.count) skill(s) \(off ? "desligada(s)" : "religada(s)") no \(name) (\(file); backup feito antes). Reinicie o \(name) para valer.")
+        await logSafely("info", "\(family) \(off ? "off" : "on"): \(names.sorted().joined(separator: ", "))")
+        await loadConfigRefs()
+        return pick
+    }
+    /// Acrescenta a barra de estado sem apagar o que outra acao acabou de dizer.
+    func note(_ s: String) { status = status.isEmpty || status == s ? s : status + " · " + s }
+    /// Skills que a config desliga numa ferramenta (Claude ou Codex).
+    func isConfigOff(_ i: CatalogItem, _ tool: String) -> Bool { i.configOff.contains { $0.hasPrefix(Self.configFamily(tool) ?? tool) } }
+    /// Ferramentas cuja config o app sabe editar: "claude-code" (settings.json) e "codex" (config.toml; vale para codex e codex-home).
+    static func configFamily(_ tool: String) -> String? { ToolGrid.configFamily(tool) }
+    static func configName(_ family: String) -> String { family == "codex" ? "Codex" : "Claude" }
+    /// So as que essa ferramenta enxerga (desligar o que ela nem ve viraria "entrada orfa" na config).
+    func seenBy(_ items: [CatalogItem], _ family: String) -> [CatalogItem] { items.filter { $0.harnesses.contains { $0.hasPrefix(family) } } }
+    func setConfigOff(_ targets: [CatalogItem], family: String, off: Bool) {
+        let t = seenBy(targets, family)
+        family == "codex" ? setCodexOff(t, off: off) : setClaudeOff(t, off: off)
+    }
+
+    // MARK: Plugins do Claude (`enabledPlugins`)
+    func loadClaudePlugins() async {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        do {
+            claudePlugins = try await Task.detached { () -> [(id: String, enabled: Bool)] in
+                let ids = try ToolConfig.installedClaudePlugins(home: home)
+                let f = ToolConfig.claudeFile(home: home)
+                let state = FileManager.default.fileExists(atPath: f.path) ? try ToolConfig.claudePlugins(String(contentsOf: f, encoding: .utf8)) : [:]
+                return Set(ids).union(state.keys).sorted().map { ($0, state[$0] ?? false) }
+            }.value
+        } catch { claudePlugins = []; status = "plugins do Claude ilegíveis: \(error)" }
+    }
+    func setClaudePlugins(_ changes: [String: Bool]) {
+        guard !changes.isEmpty else { return }
+        let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        Task {
+            do {
+                try await configWriter.run { try ToolConfig.setClaudePlugins(changes, home: home, backup: backup) }
+                let on = changes.filter(\.value).count, off = changes.count - on
+                note("plugins do Claude: \(on) ligado(s), \(off) desligado(s) (settings.json; backup feito antes). Reinicie o Claude Code para valer.")
+                await logSafely("info", "claude plugins: " + changes.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ", "))
+            } catch { note("settings.json do Claude não alterado: \(error)") }
+            await loadClaudePlugins(); await loadConfigRefs()   // skills dos plugins desligados saem das contagens/grade
+        }
+    }
+
+    func cleanConfigRefs(_ refs: [ConfigRef]) {
+        guard !refs.isEmpty else { return }
+        let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
+        Task {
+            do {
+                try await configWriter.run { _ = try ToolConfig.clean(refs, backup: backup) }
+                note("\(refs.count) entrada(s) removida(s) da config (backup feito antes)")
+                await logSafely("info", "config: removidas \(refs.map(\.key).joined(separator: ", "))")
+            } catch { note("config não alterada: \(error)") }
+            await loadConfigRefs()
+        }
+    }
+
+    /// `onlySelected`: limita as skills as que estao selecionadas na lista.
+    func openToolRemoval(tool: String, onlySelected: Bool) {
+        guard let db else { return }
+        let dirs: Set<String>? = onlySelected ? Set(selectedItems.map(\.dir)) : nil
+        Task {
+            do { removingFromTool = ToolRemovalBox(plan: try await db.toolRemovalPlan(tool: tool, dirs: dirs), scoped: onlySelected) }
+            catch { status = "não foi possível planejar: \(error)" }
+        }
+    }
+
+    /// Lembra onde o usuario tirou (atalho/copia/pasta incluidos no plano): um `skills update` depois recria e o app avisa.
+    /// Chamar DEPOIS do rescan: so marca onde a ferramenta de fato deixou de ver a skill (recusada nao vira "tirada").
+    func rememberRemoval(_ p: ToolRemovalPlan, include: Set<ToolRemovalPlan.Action>) async throws {
+        guard let db else { return }
+        for dir in Set(p.entries.filter { include.contains($0.action) && $0.action.applicable }.map(\.dir)) where !toolsSeeing(dir, .pure).contains(p.tool) {
+            try await db.setExcluded(dir, kind: .pure, tools: [p.tool], true)
+        }
+    }
+
+}

@@ -47,13 +47,15 @@ struct ToolHeader: View {
             }
             budgetRow
             configRow
-            if tool == "claude-code" {
+            if let fam = Model.configFamily(tool) {
+                let name = Model.configName(fam)
+                let sel = model.seenBy(model.selectedItems, fam)
                 HStack(spacing: 10) {
                     Image(systemName: "poweroff").foregroundStyle(skin.muted)
-                    Text("Desligadas só no Claude: \(model.claudeOff.count)").font(.callout)
-                    if !model.selection.isEmpty {
-                        Button("Desligar as \(model.selectedItems.count) selecionadas no Claude") { model.setClaudeOff(model.selectedItems, off: true) }.controlSize(.small)
-                        Button("Religar") { model.setClaudeOff(model.selectedItems, off: false) }.controlSize(.small)
+                    Text("Desligadas só no \(name): \(model.items.filter { model.isConfigOff($0, fam) }.count)").font(.callout)
+                    if !sel.isEmpty {
+                        Button("Desligar as \(sel.filter { !model.isConfigOff($0, fam) }.count) selecionadas no \(name)") { model.setConfigOff(sel, family: fam, off: true) }.controlSize(.small)
+                        Button("Religar (\(sel.filter { model.isConfigOff($0, fam) }.count))") { model.setConfigOff(sel, family: fam, off: false) }.controlSize(.small)
                     }
                     Spacer()
                 }.help("Usa o skillOverrides do próprio Claude Code: a skill some só do Claude, sem apagar nada e sem afetar as outras ferramentas nem o lock do skills")
@@ -66,13 +68,18 @@ struct ToolHeader: View {
 
     /// Orcamento de contexto: nome + descricao de TODA skill que a ferramenta ve entram em toda sessao. Mostra o total e as mais pesadas.
     @ViewBuilder private var budgetRow: some View {
-        let mine = model.items.filter { $0.harnesses.contains(tool) && !$0.broken }
-        let total = mine.reduce(0) { $0 + $1.contextTokens }
+        let mine = model.items.filter { $0.activeHarnesses.contains(tool) && !$0.broken }   // desligada na config nao pesa
+        let total = Budget.total(model.items, tool: tool)
+        let limit = model.budgetLimits[tool] ?? 0, over = limit > 0 && total > limit
         if total > 0 {
             let heavy = mine.sorted { $0.contextTokens > $1.contextTokens }.prefix(3)
             HStack(spacing: 10) {
-                Image(systemName: "gauge.with.dots.needle.33percent").foregroundStyle(skin.muted)
-                Text("Peso no contexto: ~\(total) tokens em toda sessão (\(mine.count) skills)").font(.callout)
+                Image(systemName: over ? "exclamationmark.triangle.fill" : "gauge.with.dots.needle.33percent").foregroundStyle(over ? skin.bad : skin.muted)
+                Text("Peso no contexto: ~\(total) tokens em toda sessão (\(mine.count) skills)" + (over ? " — \(total - limit) acima do limite" : "")).font(.callout)
+                    .foregroundStyle(over ? skin.bad : skin.fg)
+                TextField("limite", value: Binding(get: { limit > 0 ? limit : nil }, set: { model.setBudgetLimit(tool, $0 ?? 0) }), format: .number)
+                    .textFieldStyle(.roundedBorder).frame(width: 80).controlSize(.small)
+                    .help("Limite de tokens desta ferramenta (vazio = sem limite). Acima dele o app avisa aqui e em “Problemas por tipo”.")
                 Text("mais pesadas: " + heavy.map { "\($0.name) ~\($0.contextTokens)" }.joined(separator: ", "))
                     .font(.caption).foregroundStyle(skin.muted).lineLimit(1).truncationMode(.tail)
                 Spacer()

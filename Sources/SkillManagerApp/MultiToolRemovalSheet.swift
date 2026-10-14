@@ -16,13 +16,16 @@ struct MultiToolRemovalSheet: View {
     @State private var loading = false
 
     private var tools: [String] { Array(Set(items.flatMap(\.harnesses))).sorted() }
-    /// No Claude, o que nao sai por atalho vira "desligar no settings.json".
-    private var claudeCannot: Set<String> {
-        guard let p = plans.first(where: { $0.tool == "claude-code" }) else { return [] }
-        let dirs = Set(p.entries(.cannot).map(\.dir))
-        return Set(items.filter { dirs.contains($0.dir) }.map(\.name))
+    /// Claude/Codex: o que nao sai por atalho (le a pasta global direto, ou e de plugin) vira "desligar na config".
+    /// Protegida nunca entra; ja desligada tambem nao (nada a fazer).
+    private func cannot(_ prefix: String) -> [CatalogItem] {
+        let dirs = Set(plans.filter { $0.tool.hasPrefix(prefix) }.flatMap { $0.entries(.cannot) }.map(\.dir))
+        return items.filter { dirs.contains($0.dir) && !$0.isProtected && !model.isConfigOff($0, prefix) }
     }
-    private var total: Int { plans.flatMap(\.entries).filter { include.contains($0.action) }.count + (claudeOff ? claudeCannot.count : 0) }
+    private var claudeCannot: Set<String> { Set(cannot("claude-code").map(\.name)) }
+    private var codexCannot: Set<String> { Set(cannot("codex").filter { !$0.broken }.map(\.key)) }
+    @State private var codexOff = true
+    private var total: Int { plans.flatMap(\.entries).filter { include.contains($0.action) }.count + (claudeOff ? claudeCannot.count : 0) + (codexOff ? codexCannot.count : 0) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -43,7 +46,7 @@ struct MultiToolRemovalSheet: View {
                                 ForEach(ToolRemovalPlan.Action.allCases, id: \.self) { a in
                                     let n = p.entries(a).count
                                     if n > 0 {
-                                        Text("\(n) · \(a == .cannot && p.tool == "claude-code" ? "lê a pasta global ou é de plugin: desligar no settings.json" : a.label)")
+                                        Text("\(n) · \(a == .cannot && p.tool == "claude-code" ? "lê a pasta global, é de plugin ou é protegida: desligar no settings.json (protegidas ficam)" : a == .cannot && p.tool.hasPrefix("codex") ? "lê a pasta global ou é protegida: desligar no config.toml (protegidas ficam)" : a.label)")
                                             .font(.caption).foregroundStyle(a == .cannot ? skin.warn : skin.muted)
                                     }
                                 }
@@ -58,13 +61,15 @@ struct MultiToolRemovalSheet: View {
                 Toggle("Cópias idênticas → Lixeira", isOn: bind(.trashCopy))
                 Toggle("Pastas próprias → Lixeira", isOn: bind(.trashOwnFolder))
                 if !claudeCannot.isEmpty { Toggle("Desligar \(claudeCannot.count) no Claude", isOn: $claudeOff) }
+                if !codexCannot.isEmpty { Toggle("Desligar \(codexCannot.count) no Codex", isOn: $codexOff) }
             }.toggleStyle(.checkbox).controlSize(.small)
             HStack {
-                Text("Uma ação só: “Desfazer último” volta os atalhos e as pastas da Lixeira de todas as ferramentas.").font(.caption).foregroundStyle(skin.muted)
+                Text("Uma ação só: “Desfazer último” volta os atalhos, as pastas da Lixeira e religa o que esta ação desligou no Claude/Codex (enquanto o app não for fechado).")
+                    .font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Button("Cancelar", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Aplicar (\(total))") {
-                    model.applyMultiToolRemoval(plans, include: include, claudeOffNames: claudeOff ? claudeCannot : [])
+                    model.applyMultiToolRemoval(plans, include: include, claudeOffNames: claudeOff ? claudeCannot : [], codexOffKeys: codexOff ? codexCannot : [])
                     dismiss()
                 }.keyboardShortcut(.defaultAction).disabled(total == 0 || loading)
             }

@@ -29,7 +29,7 @@ struct SkillTable: View {
                 Text(item.broken ? "—" : item.provenanceLabel).font(.callout).lineLimit(1).truncationMode(.tail).tinted(.fg).help(item.broken ? "" : item.provenanceLabel)
             }.width(min: 30, ideal: 270).customizationID("origin")
             TableColumn("Ferramentas", value: \.harnessCount) { item in
-                HStack(spacing: 6) { Text("\(item.harnessCount)").font(.callout.monospacedDigit()).tinted(.fg).frame(minWidth: 24, alignment: .trailing); ToolChips(tools: item.harnesses) }
+                HStack(spacing: 6) { Text("\(item.harnessCount)").font(.callout.monospacedDigit()).tinted(.fg).frame(minWidth: 24, alignment: .trailing); ToolChips(tools: item.harnesses, off: item.configOff) }
             }.width(min: 30, ideal: 180).customizationID("tools")
             TableColumn("Tipo", value: \.kindLabel) { item in Text(item.kindLabel).font(.callout).tinted(.fg) }
                 .width(min: 30, ideal: 90).customizationID("kind").defaultVisibility(.hidden)
@@ -79,8 +79,11 @@ struct SkillTable: View {
                 Divider()
                 Button(picked.allSatisfy(\.favorite) ? "Tirar das favoritas" : "Favoritar") { model.toggleFavorite(picked) }
                 Button("Tirar de ferramentas…") { model.multiRemoval = Model.ItemGroup(items: picked) }
-                if picked.contains(where: { $0.harnesses.contains("claude-code") }) {
-                    Button("Desligar só no Claude") { model.setClaudeOff(picked.filter { $0.harnesses.contains("claude-code") }, off: true) }
+                ForEach(["claude-code", "codex"], id: \.self) { fam in
+                    let seen = model.seenBy(picked, fam), name = Model.configName(fam)
+                    let off = seen.filter { model.isConfigOff($0, fam) }
+                    if seen.count > off.count { Button("Desligar só no \(name) (\(seen.count - off.count))") { model.setConfigOff(seen, family: fam, off: true) } }
+                    if !off.isEmpty { Button("Religar no \(name) (\(off.count))") { model.setConfigOff(off, family: fam, off: false) } }
                 }
                 if picked.count == 1 { Button("Ler e corrigir o SKILL.md…") { model.openDoc = Model.ItemGroup(items: picked) } }
             }

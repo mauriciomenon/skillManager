@@ -13,6 +13,14 @@ import SkillCore
     var rebuildPlan: LockRebuildPlan?
     var rebuilding: RebuildBox?
     var backupRows: [BackupRow] = []
+    var restoringConfigs: BackupRow?                 // folha "Restaurar configs" (diff por arquivo)
+    /// Limite de tokens de contexto por ferramenta (0/ausente = sem limite). Preferencia do usuario, gravada no banco.
+    var budgetLimits: [String: Int] = [:]
+    func setBudgetLimit(_ tool: String, _ limit: Int) {
+        budgetLimits[tool] = limit > 0 ? limit : nil
+        guard let db, let data = try? JSONEncoder().encode(budgetLimits), let s = String(data: data, encoding: .utf8) else { return }
+        Task { do { try await db.set("budget_limits", s) } catch { note("limite de contexto não gravado: \(error)") } }
+    }
     var confirmingLockRestore: BackupRow?
     var recoveries: [Database.Row] = []              // diario duravel (restaurar, links, comandos do CLI, mudancas de evidencia)
     var logRows: [Database.Row] = []                 // log ciclico (erros e avisos do app)
@@ -25,7 +33,9 @@ import SkillCore
     var proposedFolders: [RootProposal] = []         // pastas fora do catalogo que o app ENCONTROU (nada e lido ate o usuario aprovar)
     var approvedFolders: [RootProposal] = []
 
-    var items: [CatalogItem] = []
+    var items: [CatalogItem] = [] { didSet { itemsVersion &+= 1 } }   // versao: invalida o cache de `visible`
+    /// Unica porta de entrada do catalogo: aplica o "desligada na config" (Claude/Codex) para a lista, as contagens e a regra.
+    func setItems(_ new: [CatalogItem]) { items = ToolConfig.applyingConfigOff(new, refs: configRefs, disabledPluginRoots: disabledPluginRoots) }
     var query = "" { didSet { if query != oldValue { refreshBodySearch() } } }
     /// "Buscar no conteudo": a busca tambem le o SKILL.md inteiro (fora da main thread, com atraso enquanto digita).
     var searchBody = false { didSet { refreshBodySearch() } }
@@ -71,6 +81,10 @@ import SkillCore
     struct ItemGroup: Identifiable { let id = UUID(); let items: [CatalogItem] }
     var editingRestriction: ItemGroup?
     var editingTheme: ItemGroup?
+    var activeUI: UIKind = .classic                  // interface na frente: as folhas compartilhadas abrem so nela
+    var centralRequest: UUID?                        // pedido de abrir a janela Central (teste); a ContentView abre
+    var comparing: ItemGroup?                        // folha "Comparar copias" (2 itens: mesmo nome, conteudo diferente)
+    var gridItems: ItemGroup?                        // grade global skill x ferramenta (linhas = lista atual ou selecao)
     var editingTools: ItemGroup?                     // folha "Ferramentas desta skill" (ligar/desligar por atalho)
     var openDoc: ItemGroup?                        // folha do SKILL.md: ler o arquivo e corrigir description/name
     var confirmingRestore: ItemGroup?                // restaurar em lote (so copias VERIFICADAS) aguardando confirmacao
@@ -88,7 +102,9 @@ import SkillCore
     var paletteName: String? = nil          // nil = visual nativo do macOS
     var status = "pronto"
     var scanning = false
-    private var db: Database?
+    private(set) var db: Database?   // leitura liberada para as extensoes do Model em outros arquivos (GridSheet); so o Model atribui
+    /// Fila UNICA (fora da main thread) de edicoes de config de ferramenta: settings.json/config.toml nunca editados ao mesmo tempo.
+    @ObservationIgnored let configWriter = ConfigWriter()
     var databaseForCLI: Database? { db }
     private var generation = 0   // descarta resultado de scan antigo quando dois rescans se sobrepoem
 
@@ -96,7 +112,7 @@ import SkillCore
     /// A skill do painel de detalhe: so existe com EXATAMENTE uma selecionada (com varias, o painel mostra as acoes em massa).
     var selected: CatalogItem? { selection.count == 1 ? items.first { $0.id == selection.first } : nil }
     /// Selecao presa ao que esta VISIVEL: um filtro novo nunca deixa uma acao em massa agir sobre itens que o usuario nao esta vendo.
-    var selectedItems: [CatalogItem] { visible.filter { selection.contains($0.id) } }
+    var selectedItems: [CatalogItem] { selection.isEmpty ? [] : visible.filter { selection.contains($0.id) } }   // vazio: nao refiltra a lista
 
     func selectAllVisible() { selection = Set(visible.map(\.id)) }
     func clearSelection() { selection = [] }
@@ -118,7 +134,23 @@ import SkillCore
     var pending: Pending?
 
     // MARK: Derivados (puros, baratos: a lista e de poucos milhares)
+    /// Lista do meio. CACHEADA: so refiltra/reordena quando muda alguma entrada (antes: a cada leitura, varias vezes por desenho).
+    /// Ler as entradas aqui mantem o rastreio do SwiftUI; `itemsVersion` evita comparar as 669 skills.
     var visible: [CatalogItem] {
+        let key = VisibleKey(items: itemsVersion, count: items.count, filter: filter, criteria: criteria, columns: columnFilters, query: query,
+                             regex: useRegex, fuzz: fuzziness, body: bodyHits, sort: sortOrder)
+        if let c = visibleCache, c.key == key { return c.value }
+        let v = computeVisible()
+        visibleCache = (key, v)
+        return v
+    }
+    struct VisibleKey: Equatable {
+        let items: Int, count: Int, filter: CatalogFilter, criteria: CatalogCriteria, columns: [ColumnFilter], query: String
+        let regex: Bool, fuzz: Double, body: Set<String>, sort: [KeyPathComparator<CatalogItem>]
+    }
+    @ObservationIgnored private var visibleCache: (key: VisibleKey, value: [CatalogItem])?
+    @ObservationIgnored private(set) var itemsVersion = 0
+    private func computeVisible() -> [CatalogItem] {
         var out = items.filter { i in filter.matches(i) && criteria.matches(i) && columnFilters.allSatisfy { $0.matches(i) } }
         if !query.isEmpty {
             if useRegex {
@@ -140,8 +172,23 @@ import SkillCore
     /// Skills que o lock conhece e o deposito perdeu: com copia achada (restaurar) ou so com origem (reinstalar pelo CLI).
     var lostNames: [String] { Set(lost.keys).union(items.filter { $0.broken && $0.origin != nil }.map(\.dir)).sorted() }
     func origin(ofLost name: String) -> String? { items.first { $0.broken && $0.dir == name }?.origin }
-    func count(_ f: CatalogFilter) -> Int { items.lazy.filter { f.matches($0) }.count }
-    var tools: [String] { Array(Set(items.flatMap(\.harnesses))).sorted() }
+    /// Contagens da barra lateral e lista de ferramentas: CACHEADAS por versao da lista (a barra tem ~90 linhas e redesenha a cada
+    /// selecao; antes cada linha varria as 669 skills).
+    func count(_ f: CatalogFilter) -> Int {
+        let v = itemsVersion + items.count * 0   // le `items` (rastreio do SwiftUI) sem custo
+        if countCache.version != v { countCache = (v, [:]) }
+        if let n = countCache.counts[f] { return n }
+        let n = items.lazy.filter { f.matches($0) }.count
+        countCache.counts[f] = n
+        return n
+    }
+    @ObservationIgnored private var countCache: (version: Int, counts: [CatalogFilter: Int]) = (-1, [:])
+    var tools: [String] {
+        let v = itemsVersion + items.count * 0
+        if toolsCache.version != v { toolsCache = (v, Array(Set(items.flatMap(\.harnesses))).sorted()) }
+        return toolsCache.tools
+    }
+    @ObservationIgnored private var toolsCache: (version: Int, tools: [String]) = (-1, [])
     var themes: [String] { Array(Set(items.compactMap(\.theme))).sorted() }
     var projects: [String] { Array(Set(items.flatMap(\.projects))).sorted() }
 
@@ -155,247 +202,34 @@ import SkillCore
             case .acceptLockBaseline(let n): try await db.acceptLockBaseline(count: n); await rescan()
             case .acceptInventoryShrink(_, let to): await rescan(shrinkApprovedTo: to)
             }
-            try? await db.log("info", "usuario aceitou: \(p)")
+            await logSafely("info", "usuario aceitou: \(p)")
         } catch { status = "erro: \(error)" }
     }
 
-    // MARK: Acoes sobre links (plano -> aprovacao -> aplicacao -> desfazer). Nada muda no disco antes de "Aplicar".
-    struct Proposal: Identifiable {
-        let id = UUID(); let kind: Suggestion.Kind; let items: [CatalogItem]; let plan: LinkPlan
-        var customTitle: String? = nil   // planos que nao sao sugestao (ex.: ligar/desligar ferramentas)
-        /// Ligar/desligar por ferramenta: ao aplicar, lembra onde o usuario TIROU (e esquece onde religou). Ver `tool_exclusion`.
-        var toolChange: (dir: String, kind: SkillKind, add: Set<String>, remove: Set<String>)? = nil
-        var title: String {
-            if let customTitle { return customTitle }
-            if items.count == 1, let i = items.first {
-                switch kind {
-                case .removeMisplaced: return "Remover links de “\(i.name)” fora da regra"
-                case .removeReappeared: return "Tirar “\(i.name)” de novo de \(i.reappearedTools.joined(separator: ", "))"
-                case .repairLinks: return "Reapontar links quebrados de “\(i.name)” à pasta global"
-                case .removeDeadLinks: return "Remover links quebrados de “\(i.name)”"
-                case .restoreVerified: return "Restaurar “\(i.name)”"
-                }
-            }
-            return Suggestion(kind: kind, items: items).title
-        }
+    /// O que a ULTIMA leva desligou na config (para o "Desfazer ultimo" religar). Gravado no banco a cada mudanca e lido no
+    /// `start()`: fechar o app nao perde mais o desfazer da config.
+    var lastConfigBatch = ConfigBatch() { didSet { if lastConfigBatch != oldValue { persistConfigBatch() } } }
+    var lastBatchClaudeOff: Set<String> { get { lastConfigBatch.claude } set { lastConfigBatch.claude = newValue } }
+    var lastBatchCodexOff: Set<String> { get { lastConfigBatch.codex } set { lastConfigBatch.codex = newValue } }
+    var lastBatchConfigOnly: Bool { get { lastConfigBatch.configOnly } set { lastConfigBatch.configOnly = newValue } }
+    private func persistConfigBatch() {
+        guard let db, let data = try? JSONEncoder().encode(lastConfigBatch), let s = String(data: data, encoding: .utf8) else { return }
+        Task { do { try await db.set("last_config_batch", s) } catch { note("desfazer da config não gravado: \(error)") } }
     }
-
-    /// Plano de links para 1 ou N itens (sugestao automatica ou selecao em massa). Nada muda antes de "Aplicar".
-    func propose(_ kind: Suggestion.Kind, items: [CatalogItem]) {
-        guard let db, !items.isEmpty else { return }
-        if kind == .restoreVerified { confirmingRestore = ItemGroup(items: items); return }
-        Task {
-            do { proposal = Proposal(kind: kind, items: items, plan: try await db.bulkPlan(kind, items: items)) }
-            catch { status = "não foi possível planejar: \(error)" }
-        }
-    }
-
-    /// Ligar/desligar a skill em ferramentas: vira um plano de atalhos que o usuario revisa e aplica (com desfazer) na folha de sempre.
-    func proposeToolLinks(_ item: CatalogItem, add: Set<String>, remove: Set<String>) {
-        guard let db, !(add.isEmpty && remove.isEmpty) else { return }
-        editingTools = nil
-        Task {
-            do {
-                let plan = try await db.planToolLinks(item, add: add, remove: remove)
-                proposal = Proposal(kind: .removeMisplaced, items: [item], plan: plan, customTitle: "Ferramentas de “\(item.name)”: ligar \(add.count), desligar \(remove.count)",
-                                    toolChange: (item.dir, item.kind, add, remove))
-            } catch { status = "não foi possível planejar: \(error)" }
-        }
-    }
-
-    /// Liga/desliga favorita (vale para 1 ou para a selecao inteira) e atualiza a lista na hora.
-    func toggleFavorite(_ targets: [CatalogItem]) {
-        guard let db, !targets.isEmpty else { return }
-        let on = !targets.allSatisfy(\.favorite)
-        Task {
-            do {
-                for t in targets { try await db.setFavorite(t.dir, kind: t.kind, on) }
-                items = try await db.catalog()
-            } catch { status = "favorita não salva: \(error)" }
-        }
-    }
-
-    /// Protege/libera (por nome de pasta). Protegida: nenhuma acao a tira de ferramenta nem a desinstala.
-    func setProtected(_ targets: [CatalogItem], _ on: Bool) {
-        guard let db, !targets.isEmpty else { return }
-        Task {
-            do {
-                for d in Set(targets.map(\.dir)) { try await db.setProtected(d, on) }
-                items = try await db.catalog()
-                status = "\(targets.count) skill(s) \(on ? "protegida(s)" : "liberada(s)")"
-            } catch { status = "proteção não salva: \(error)" }
-        }
-    }
-
-    // MARK: Visoes salvas (filtro da lateral + filtros + busca + agrupamento)
-    func saveCurrentView(named raw: String) {
-        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let db, !name.isEmpty else { return }
-        let v = SavedView(name: name, filter: filter, criteria: criteria, query: query, grouping: grouping)
-        Task {
-            do { savedViews = try await db.saveView(v); status = "visão “\(name)” salva" } catch { status = "visão não salva: \(error)" }
-        }
-    }
-    func applyView(_ name: String) {
-        guard let v = savedViews.first(where: { $0.name == name }) else { return }
-        sidebar = .filter(v.filter); criteria = v.criteria; query = v.query; grouping = v.grouping
-    }
-    func deleteView(_ name: String) {
+    func loadConfigBatch() async {
         guard let db else { return }
-        Task { do { savedViews = try await db.deleteView(name) } catch { status = "visão não apagada: \(error)" } }
+        do {
+            guard let s = try await db.setting("last_config_batch"), !s.isEmpty else { return }
+            lastConfigBatch = try JSONDecoder().decode(ConfigBatch.self, from: Data(s.utf8))
+        } catch { note("desfazer da config ilegível (ignorado): \(error)") }
     }
-
-    func restoreVerified(_ items: [CatalogItem]) {
-        guard let db else { return }
-        confirmingRestore = nil
-        Task {
-            do {
-                let r = try await db.restoreVerified(items)
-                status = "\(r.restored.count) restaurada(s)" + (r.refused.isEmpty ? "" : ", \(r.refused.count) recusada(s)")
-                await rescan(); await refreshActions()
-            } catch { status = "erro ao restaurar: \(error)" }
-        }
-    }
-
-    func applyProposal(_ p: Proposal) {
-        guard let db, proposal?.id == p.id else { return }
-        proposal = nil
-        Task {
-            do {
-                let r = try await db.applyLinks(p.plan)
-                status = "\(r.applied.count) link(s) alterado(s)" + (r.refused.isEmpty ? "" : ", \(r.refused.count) recusado(s)")
-                if let c = p.toolChange {
-                    try await db.setExcluded(c.dir, kind: c.kind, tools: c.remove, true)
-                    try await db.setExcluded(c.dir, kind: c.kind, tools: c.add, false)
-                }
-                await rescan(); await refreshActions()
-            } catch { status = "erro ao aplicar: \(error)" }
-        }
-    }
-
-    func undoLast() {
-        guard let db else { return }
-        Task {
-            do {
-                let r = try await db.undoLastBatch()
-                status = "desfeito: \(r.links) atalho(s)" + (r.trash > 0 ? ", \(r.trash) pasta(s) voltaram da Lixeira" : "") + (r.refused == 0 ? "" : ", \(r.refused) recusado(s)")
-                await rescan(); await refreshActions()
-            } catch { status = "erro ao desfazer: \(error)" }
-        }
-    }
-
-    // MARK: Tirar skills de UMA ferramenta (atalho some; copia vai para a Lixeira; pasta propria so se marcada)
-    func loadToolPlan(_ tool: String) async {
-        guard let db else { return }
-        if let p = try? await db.toolRemovalPlan(tool: tool) { toolPlans[tool] = p }
-        await loadConfigRefs()
-    }
-
-    // MARK: Entradas por skill na config da ferramenta (Codex config.toml, Claude settings.json)
     var configRefs: [ConfigRef] = []
+    var disabledPluginRoots: [String] = []           // pastas dos plugins desligados em enabledPlugins (skills deles: Claude nao carrega)
     var configRefsError: String?
     var reviewingConfig: String?                     // ferramenta cuja folha de entradas esta aberta
-    func loadConfigRefs() async {
-        let claudeSees = Set(items.filter { $0.harnesses.contains("claude-code") }.flatMap { [$0.dir, $0.name] })
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        do { configRefs = try await Task.detached { try ToolConfig.refs(home: home, claudeSkills: claudeSees) }.value; configRefsError = nil }
-        catch { configRefs = []; configRefsError = "\(error)" }   // config ilegivel: dizer, nunca tratar como "sem entradas"
-    }
-    /// Nomes desligados no Claude Code (`skillOverrides` = "off").
-    var claudeOff: Set<String> { Set(configRefs.filter { $0.kind == .claudeOverride && $0.value == "off" }.map(\.key)) }
-
-    /// Desliga/religa SO no Claude (settings.json, com backup). Nao mexe em pasta, link, lock nem outras ferramentas.
-    func setClaudeOff(_ targets: [CatalogItem], off: Bool) {
-        let names = Set(targets.map(\.name))
-        guard !names.isEmpty else { return }
-        let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        Task {
-            do {
-                try await Task.detached { try ToolConfig.setClaudeOff(names, off: off, home: home, backup: backup) }.value
-                status = "\(names.count) skill(s) \(off ? "desligada(s)" : "religada(s)") no Claude (settings.json; backup feito antes). Reinicie o Claude Code para valer."
-                do { try await db?.log("info", "claude \(off ? "off" : "on"): \(names.sorted().joined(separator: ", "))") } catch { status += " — log falhou: \(error)" }
-            } catch { status = "settings.json do Claude não alterado: \(error)" }
-            await loadConfigRefs()
-        }
-    }
-
-    func cleanConfigRefs(_ refs: [ConfigRef]) {
-        guard !refs.isEmpty else { return }
-        let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
-        Task {
-            do {
-                let n = try await Task.detached { try ToolConfig.clean(refs, backup: backup) }.value
-                status = "\(n) entrada(s) removida(s) da config (backup feito antes)"
-                do { try await db?.log("info", "config: removidas \(refs.map(\.key).joined(separator: ", "))") } catch { status += " — log falhou: \(error)" }
-            } catch { status = "config não alterada: \(error)" }
-            await loadConfigRefs()
-        }
-    }
-
-    /// `onlySelected`: limita as skills as que estao selecionadas na lista.
-    func openToolRemoval(tool: String, onlySelected: Bool) {
-        guard let db else { return }
-        let dirs: Set<String>? = onlySelected ? Set(selectedItems.map(\.dir)) : nil
-        Task {
-            do { removingFromTool = ToolRemovalBox(plan: try await db.toolRemovalPlan(tool: tool, dirs: dirs), scoped: onlySelected) }
-            catch { status = "não foi possível planejar: \(error)" }
-        }
-    }
-
-    /// Lembra onde o usuario tirou (atalho/copia/pasta incluidos no plano): um `skills update` depois recria e o app avisa.
-    private func rememberRemoval(_ p: ToolRemovalPlan, include: Set<ToolRemovalPlan.Action>) async throws {
-        guard let db else { return }
-        for dir in Set(p.entries.filter { include.contains($0.action) && $0.action.applicable }.map(\.dir)) {
-            try await db.setExcluded(dir, kind: .pure, tools: [p.tool], true)
-        }
-    }
-
-    // MARK: Tirar a selecao de VARIAS ferramentas numa acao (uma leva: um desfazer volta tudo)
+    var claudePlugins: [(id: String, enabled: Bool)] = []
+    var editingPlugins = false
     var multiRemoval: ItemGroup?
-    /// Plano por ferramenta, so das pastas selecionadas. Somente leitura.
-    func multiToolPlans(_ items: [CatalogItem], tools: [String]) async -> [ToolRemovalPlan] {
-        guard let db else { return [] }
-        let dirs = Set(items.map(\.dir))
-        var out: [ToolRemovalPlan] = []
-        for t in tools {
-            do { out.append(try await db.toolRemovalPlan(tool: t, dirs: dirs)) } catch { status = "\(t): não foi possível planejar: \(error)" }
-        }
-        return out
-    }
-    /// Aplica todos os planos na MESMA leva; no Claude, o que nao sai por atalho (le a pasta global direto) e desligado no settings.json.
-    func applyMultiToolRemoval(_ plans: [ToolRemovalPlan], include: Set<ToolRemovalPlan.Action>, claudeOffNames: Set<String>) {
-        guard let db else { return }
-        multiRemoval = nil
-        let batch = UUID().uuidString
-        Task {
-            var links = 0, trashed = 0, refused = 0
-            for p in plans {
-                do {
-                    let r = try await db.applyToolRemoval(p, include: include, batch: batch)
-                    try await rememberRemoval(p, include: include)
-                    links += r.linksRemoved; trashed += r.trashed; refused += r.refused.count
-                } catch { status = "\(p.tool): erro ao remover: \(error)"; refused += 1 }
-            }
-            status = "\(plans.count) ferramenta(s): \(links) atalho(s) removido(s), \(trashed) pasta(s) na Lixeira" + (refused == 0 ? "" : ", \(refused) recusado(s)")
-            await rescan(); await refreshActions()
-            if !claudeOffNames.isEmpty { setClaudeOff(items.filter { claudeOffNames.contains($0.name) }, off: true) }
-        }
-    }
-
-    func applyToolRemoval(_ plan: ToolRemovalPlan, include: Set<ToolRemovalPlan.Action>) {
-        guard let db else { return }
-        removingFromTool = nil
-        Task {
-            do {
-                let r = try await db.applyToolRemoval(plan, include: include)
-                try await rememberRemoval(plan, include: include)
-                status = "\(plan.tool): \(r.linksRemoved) atalho(s) removido(s), \(r.trashed) pasta(s) na Lixeira" + (r.refused.isEmpty ? "" : ", \(r.refused.count) recusado(s)")
-                await rescan(); await refreshActions(); await loadToolPlan(plan.tool)
-            } catch { status = "erro ao remover: \(error)" }
-        }
-    }
-
     func detectTools() async {
         let found = await Task.detached(priority: .utility) { () -> [String: ToolInfo] in
             Dictionary(Harnesses.everything.map { ($0.id, ToolDetect.info($0)) }, uniquingKeysWith: { a, _ in a })
@@ -410,7 +244,7 @@ import SkillCore
         Task {
             do {
                 for i in group { try await db.setCompat(i.dir, kind: i.kind, tools: tools, validateAgainstCatalog: true) }
-                items = try await db.catalog()
+                setItems(try await db.catalog())
                 await refreshActions()
                 let n = group.count == 1 ? "“\(group[0].name)”" : "\(group.count) skills"
                 status = (tools?.isEmpty ?? true) ? "restrição removida de \(n)" : "\(n) restrita(s) a \(tools!.joined(separator: ", "))"
@@ -426,7 +260,7 @@ import SkillCore
         Task {
             do {
                 for i in group { try await db.setTheme(i.dir, kind: i.kind, (t?.isEmpty ?? true) ? nil : t) }
-                items = try await db.catalog()
+                setItems(try await db.catalog())
                 status = (t?.isEmpty ?? true) ? "tema removido de \(group.count)" : "tema “\(t!)” em \(group.count) skill(s)"
             } catch { status = "tema não salvo: \(error)" }
         }
@@ -435,11 +269,14 @@ import SkillCore
     func restore(_ c: RestoreCandidate, confirmedUnverified: Bool = false) {
         guard let db else { return }
         restoring = nil
+        lastBatchClaudeOff = []; lastBatchCodexOff = []; lastBatchConfigOnly = false
         Task {
             do {
                 let dest = try await db.restore(c, depot: LockFile.standard().skillsDir, allowUnverified: confirmedUnverified)
                 status = "“\(c.name)” restaurada em \(dest.path)"
                 await rescan(); await refreshActions()
+            } catch let h as HistoryNotRecorded {
+                status = "\(h)"; await rescan(); await refreshActions()      // a acao aconteceu: a lista tem de refletir
             } catch { status = "restauração recusada: \(error)" }
         }
     }
@@ -447,15 +284,17 @@ import SkillCore
     /// Estado que depende do banco e nao do scan: ha o que desfazer? o que o deposito perdeu?
     func refreshActions() async {
         guard let db else { return }
-        let links = (try? await db.lastLinkBatch())?.isEmpty == false
-        let trash = (try? await db.lastTrashBatch())?.isEmpty == false
-        canUndo = links || trash
-        lost = (try? await db.restoreCandidates()) ?? [:]
-        suggestions = (try? await db.suggestions()) ?? []
-        rebuildPlan = (try? await db.lockRebuildPlan()).flatMap { $0.isEmpty ? nil : $0 }
-        if let r = try? await db.rootProposals() { proposedFolders = r.proposed; approvedFolders = r.approved }
-        recoveries = (try? await db.recoveries(limit: 500)) ?? []
-        logRows = (try? await db.recentLog(300)) ?? []
+        // Erro de banco/disco aparece na barra de estado; o valor anterior fica (erro nunca vira "nada a desfazer/restaurar").
+        var failed: [String] = []
+        func note(_ what: String, _ e: Error) { failed.append("\(what): \(e)") }
+        do { let links = try await db.lastLinkBatch(), trash = try await db.lastTrashBatch(); canUndo = !links.isEmpty || !trash.isEmpty } catch { note("desfazer", error) }
+        do { lost = try await db.restoreCandidates() } catch { note("restauração", error) }
+        do { suggestions = try await db.suggestions() } catch { note("sugestões", error) }
+        do { let p = try await db.lockRebuildPlan(); rebuildPlan = (p?.isEmpty ?? true) ? nil : p } catch { note("reconstruir lock", error) }
+        do { let r = try await db.rootProposals(); proposedFolders = r.proposed; approvedFolders = r.approved } catch { note("pastas", error) }
+        do { recoveries = try await db.recoveries(limit: 500) } catch { note("histórico", error) }
+        do { logRows = try await db.recentLog(300) } catch { note("log", error) }
+        if !failed.isEmpty { self.note("não foi possível ler: " + failed.joined(separator: "; ")) }   // acrescenta: nao apaga o aviso da acao
         await refreshBackups()
     }
 
@@ -475,152 +314,10 @@ import SkillCore
         }
     }
 
-    // MARK: Backups verificaveis (ciclo C): verificar, ensaiar a restauracao, restaurar o lock de um snapshot que PROVA estar completo
-    func refreshBackups() async {
-        let rows = await Task.detached(priority: .utility) { () -> [BackupRow] in
-            let lockB = Backup(root: StateBackup.appSupport.appendingPathComponent("backups"))
-            let stateB = Backup(root: StateBackup.backupRoot)
-            func rows(_ b: Backup, _ kind: String) -> [BackupRow] {
-                ((try? b.list()) ?? []).map { BackupRow(url: $0.url, date: $0.date, kind: kind, verification: b.verify($0.url), rehearsal: nil) }
-            }
-            let cfgB = Backup(root: StateBackup.appSupport.appendingPathComponent("tool-configs"))
-            return (rows(lockB, "lock") + rows(stateB, "estado") + rows(cfgB, "configs")).sorted { $0.date > $1.date }
-        }.value
-        backupRows = rows
-    }
-
-    /// Backup verificavel agora: lock (so se o guard o considera `.ok`: nunca guarda um lock suspeito como "bom") e estado do app.
-    func backupNow() {
-        guard let db else { return }
-        Task {
-            do {
-                let lock = LockFile.standard()
-                guard case .ok = lock.inspect().integrity else { status = "lock fora de .ok: backup do lock não feito (não guardo lock suspeito)"; return }
-                let lockB = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
-                try await Task.detached { _ = try lockB.snapshot([lock.url], reason: "manual", validate: LockFile.isValidLock) }.value
-                try await db.backupState(to: backupAt(StateBackup.backupRoot), file: StateBackup.stateFile)
-                status = "backup feito (lock e estado)"
-                await refreshBackups()
-            } catch { status = "backup falhou: \(error)" }
-        }
-    }
-
-    func rehearse(_ row: BackupRow) {
-        Task {
-            let ok = await Task.detached(priority: .utility) { () -> Bool in
-                let b = Backup(root: row.kind == "lock" ? StateBackup.appSupport.appendingPathComponent("backups") : StateBackup.backupRoot)
-                return b.rehearse(row.url, fileNamed: row.kind == "lock" ? LockFile.standard().url.lastPathComponent : "state.json",
-                                  validate: row.kind == "lock" ? LockFile.isValidLock : StateBackup.isValid).restorable
-            }.value
-            if let i = backupRows.firstIndex(where: { $0.id == row.id }) { backupRows[i].rehearsal = ok }
-            status = ok ? "ensaio ok: dá para restaurar deste backup" : "ensaio FALHOU: este backup não restaura"
-        }
-    }
-
-    /// Restaura o lock de um snapshot (so `lock`): valida manifesto e bytes, guarda o estado atual antes (tambem reversivel).
-    func restoreLock(from row: BackupRow) {
-        confirmingLockRestore = nil
-        Task {
-            do {
-                let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
-                // Backup antigo SEM manifesto so restaura porque o usuario confirmou o aviso do dialogo; manifesto que nao confere nunca.
-                let legacy = !row.verification.hasManifest && !row.verification.manifestCorrupt
-                try await Task.detached { try LockFile.standard().restore(from: row.url, backup: backup, allowUnverified: legacy) }.value
-                status = "lock restaurado de \(row.url.lastPathComponent)"
-                try? await db?.recordRecovery(kind: "lock-restore", skill: "(lock)", source: row.url.path, result: "ok")
-                await rescan(); await refreshActions(); await refreshBackups()
-            } catch {
-                status = "restauração do lock recusada: \(error)"
-                try? await db?.recordRecovery(kind: "lock-restore", skill: "(lock)", source: row.url.path, result: "refused", error: "\(error)")
-            }
-        }
-    }
-
-    // MARK: Pastas aprovadas pelo usuario (candidatas fora do catalogo e projetos). O app nunca varre o HOME.
-    func approveFolders(_ paths: [String]) {
-        guard let db, !paths.isEmpty else { return }
-        Task {
-            do {
-                try await db.approveCandidates(paths)
-                status = "\(paths.count) pasta(s) aprovada(s) — reescaneando"
-                await rescan(); await refreshActions()
-            } catch { status = "aprovação recusada: \(error)" }
-        }
-    }
-
-    func revokeFolder(_ path: String) {
-        guard let db else { return }
-        Task {
-            do { try await db.revokeRoot(path: path); status = "pasta revogada"; await rescan(); await refreshActions() }
-            catch { status = "erro ao revogar: \(error)" }
-        }
-    }
-
-    /// Escolher um projeto no seletor do macOS (so o que o usuario aponta entra).
-    func addProject() {
-        let p = NSOpenPanel()
-        p.canChooseDirectories = true; p.canChooseFiles = false; p.allowsMultipleSelection = false
-        p.prompt = "Aprovar projeto"; p.message = "Escolha a pasta do projeto. Só .claude/skills, .agents/skills etc. dentro dela serão lidas."
-        guard p.runModal() == .OK, let url = p.url, let db else { return }
-        Task {
-            do { try await db.approveProject(url.path); status = "projeto aprovado — reescaneando"; await rescan(); await refreshActions() }
-            catch { status = "projeto recusado: \(error)" }
-        }
-    }
-
-    // MARK: Politica de backup (pedido: no minimo diario; intervalo e quantidade configuraveis). Guardada no banco.
     var backupIntervalHours = 24       // 1...24: "no minimo diario"
     var backupKeep = 30                // 1...365 copias por pasta de backup
     var historyTab = 0                 // Acoes / Log / Backups / Evolucao (no modelo: o menu "Ver log" abre direto na aba)
     var stats: [StatPoint] = []
-    func loadStats() async {
-        guard let db else { return }
-        do { stats = try await db.statSeries() } catch { status = "gráficos indisponíveis: \(error)" }
-    }
-    /// Menu "Ver log": barra lateral em Historico, aba Log.
-    func showLog() { sidebar = .history; historyTab = 1 }
-    func backupAt(_ root: URL) -> Backup { Backup(root: root, keep: backupKeep, interval: TimeInterval(backupIntervalHours) * 3600) }
-    func setBackupPolicy(hours: Int, keep: Int) {
-        backupIntervalHours = min(24, max(1, hours)); backupKeep = min(365, max(1, keep))
-        guard let db else { return }
-        let (h, k) = (backupIntervalHours, backupKeep)
-        Task {
-            do { try await db.set("backup_interval_hours", "\(h)"); try await db.set("backup_keep", "\(k)") }
-            catch { status = "política de backup não salva: \(error)" }
-        }
-    }
-
-    func setPalette(_ name: String?) {
-        paletteName = name
-        guard let db else { return }
-        Task { do { try await db.set("palette", name ?? "") } catch { status = "tema nao salvo: \(error)" } }
-    }
-
-    /// Grava `key` no SKILL.md de TODAS as copias identicas do item (backup antes de cada uma), registra no log e reescaneia.
-    /// Devolve o erro em texto (nil = ok) para a folha mostrar sem fechar.
-    func saveDocField(_ item: CatalogItem, key: String, value: String) async -> String? {
-        let dirs = item.keys
-        let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
-        let result: String?
-        do {
-            let n = try await Task.detached { try SkillDoc.save(dirs: dirs, key: key, value: value, backup: backup) }.value
-            result = nil
-            do { try await db?.log("info", "SKILL.md de \(item.name): \(key) alterado em \(n) cópia(s)") } catch { status = "log falhou: \(error)" }
-        } catch {
-            result = "\(error)"
-            do { try await db?.log("error", "SKILL.md de \(item.name): \(error)") } catch { status = "log falhou: \(error)" }
-        }
-        await rescan()   // mesmo em falha parcial: o que foi gravado tem de aparecer
-        return result
-    }
-
-    func loadDetail() async {
-        guard let db, let item = selected else { detail = nil; return }
-        let id = item.id
-        let d = try? await db.detail(of: item)
-        if selected?.id == id { detail = d }
-    }
-
     func start() async {
         do {
             let db = try Database(path: StateBackup.databaseURL.path)
@@ -629,7 +326,11 @@ import SkillCore
             if let h = try await db.setting("backup_interval_hours").flatMap(Int.init) { backupIntervalHours = min(24, max(1, h)) }
             if let k = try await db.setting("backup_keep").flatMap(Int.init) { backupKeep = min(365, max(1, k)) }
             do { savedViews = try await db.savedViews() } catch { status = "visões salvas ilegíveis (não foram apagadas): \(error)" }
-            items = try await db.catalog()  // ultimo estado conhecido aparece ANTES do scan e sobrevive a scan abortado
+            setItems(try await db.catalog())  // ultimo estado conhecido aparece ANTES do scan e sobrevive a scan abortado
+            await loadConfigBatch()           // desfazer da config sobrevive a fechar o app
+            do {
+                if let s = try await db.setting("budget_limits"), !s.isEmpty { budgetLimits = try JSONDecoder().decode([String: Int].self, from: Data(s.utf8)) }
+            } catch { note("limites de contexto ilegíveis (ignorados): \(error)") }
             await refreshActions()
             Task { await discoverLaunchers() }     // roda `--version` dos binarios: fora do caminho do scan
             Task { await detectTools() }           // quem gerencia cada ferramenta (brew/npm/app...)
@@ -674,7 +375,7 @@ import SkillCore
             let outcome = try await db.applyScan(s.scan, lock: s.lock, shrinkApprovedTo: shrinkApprovedTo)
             // Decisoes do usuario (compat, temas, aprovacoes, evidencia) em JSON, 1x por dia, depois de aplicar o scan. Falha fica no log.
             do { try await db.backupStateIfDue(to: backupAt(StateBackup.backupRoot), file: StateBackup.stateFile) }
-            catch { try? await db.log("error", "backup do estado falhou: \(error)") }
+            catch { await logSafely("error", "backup do estado falhou: \(error)") }
             let fresh = try await db.catalog()
             guard gen == generation else { return }  // revalida depois dos awaits: nao publicar estado/pendencia de um scan velho
             switch outcome {
@@ -689,18 +390,19 @@ import SkillCore
                 if case .shrunk(_, let to) = why { pending = .acceptLockBaseline(count: to) } else { pending = nil }
             case .aborted: status = "scan abortado (root ilegivel) — mostrando ultimo estado"; return
             }
-            items = fresh
+            setItems(fresh)
             await refreshActions()
             await loadDetail()
         } catch let refused as ScanRefused {
-            try? await db.log("error", "scan recusado: \(refused)")
+            // log ANTES do guard: scan ultrapassado por outro tambem fica registrado (evidencia de deposito vazio/desmontado)
+            do { try await db.log("error", "scan recusado: \(refused)") } catch { NSLog("SkillManager: log falhou (%@): scan recusado", "\(error)") }
             guard gen == generation else { return }
             switch refused {
             case .empty: status = "scan vazio recusado (deposito vazio ou desmontado?) — mostrando ultimo estado"
             case .shrink(let a, let b): status = "inventario cairia de \(a) para \(b) — mostrando ultimo estado"; pending = .acceptInventoryShrink(from: a, to: b)
             }
         } catch {
-            try? await db.log("error", "rescan falhou: \(error)")
+            do { try await db.log("error", "rescan falhou: \(error)") } catch let e { NSLog("SkillManager: log falhou (%@): rescan", "\(e)") }
             guard gen == generation else { return }
             status = "scan nao aplicado: \(error) — mostrando ultimo estado"
         }

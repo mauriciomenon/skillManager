@@ -124,7 +124,7 @@ struct ToolFilterPopover: View {
 
     private var counts: [String: Int] {
         var c: [String: Int] = [:]
-        for i in model.items { for t in i.harnesses { c[t, default: 0] += 1 } }
+        for i in model.items { for t in i.activeHarnesses { c[t, default: 0] += 1 } }
         return c
     }
     private var shown: [String] {
@@ -173,11 +173,19 @@ struct BulkDetail: View {
                 Text("\(broken.count) com link quebrado · \(sel.filter { $0.health != .ok }.count) com problema · \(sel.filter { $0.restrictedTo != nil }.count) restritas")
                     .font(.callout).foregroundStyle(skin.muted)
                 VStack(alignment: .leading, spacing: 8) {
+                    action("Grade skills × ferramentas… (\(sel.count))", icon: "square.grid.3x3", enabled: !sel.isEmpty) { model.gridItems = Model.ItemGroup(items: sel) }
+                    // primeira dupla de "mesmo nome, conteudo diferente" na selecao: comparar o SKILL.md das duas
+                    if let pair = IssueGuide.sameNameDifferentContent(sel).first.map({ Array($0.items.prefix(2)) }), pair.count == 2 {
+                        action("Comparar as cópias de “\(pair[0].name)”…", icon: "square.split.2x1", enabled: true) { model.comparing = Model.ItemGroup(items: pair) }
+                    }
                     action("Tirar de ferramentas… (só delas)", icon: "minus.circle", enabled: !sel.isEmpty, destructive: true) { model.multiRemoval = Model.ItemGroup(items: sel) }
-                    let inClaude = sel.filter { $0.harnesses.contains("claude-code") }
-                    action("Desligar só no Claude (\(inClaude.count))", icon: "poweroff", enabled: !inClaude.isEmpty) { model.setClaudeOff(inClaude, off: true) }
-                    action("Religar no Claude (\(inClaude.filter { model.claudeOff.contains($0.name) }.count))", icon: "power",
-                           enabled: inClaude.contains { model.claudeOff.contains($0.name) }) { model.setClaudeOff(inClaude, off: false) }
+                    ForEach(["claude-code", "codex"], id: \.self) { fam in
+                        let seen = model.seenBy(sel, fam), name = Model.configName(fam)
+                        let off = seen.filter { model.isConfigOff($0, fam) }
+                        let on = seen.filter { !model.isConfigOff($0, fam) && !$0.isProtected }
+                        action("Desligar só no \(name) (\(on.count))", icon: "poweroff", enabled: !on.isEmpty) { model.setConfigOff(on, family: fam, off: true) }
+                        action("Religar no \(name) (\(off.count))", icon: "power", enabled: !off.isEmpty) { model.setConfigOff(off, family: fam, off: false) }
+                    }
                     action(sel.allSatisfy(\.favorite) ? "Tirar das favoritas" : "Favoritar (\(sel.count))", icon: "star", enabled: true) { model.toggleFavorite(sel) }
                     action(sel.allSatisfy(\.isProtected) ? "Liberar proteção (\(sel.count))" : "Proteger (\(sel.count))", icon: "lock.shield", enabled: true) { model.setProtected(sel, !sel.allSatisfy(\.isProtected)) }
                     Divider()

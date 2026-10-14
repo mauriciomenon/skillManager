@@ -1,0 +1,220 @@
+import SwiftUI
+import AppKit
+import SkillCore
+
+/// Model: acoes sobre links (plano, aprovacao, aplicacao), tirar de ferramentas e desfazer.
+extension Model {
+    // MARK: Acoes sobre links, levas, tirar de ferramentas e desfazer (movido de Model.swift; propriedades guardadas ficaram la)
+    // MARK: Acoes sobre links (plano -> aprovacao -> aplicacao -> desfazer). Nada muda no disco antes de "Aplicar".
+    struct Proposal: Identifiable {
+        let id = UUID(); let kind: Suggestion.Kind; let items: [CatalogItem]; let plan: LinkPlan
+        var customTitle: String? = nil   // planos que nao sao sugestao (ex.: ligar/desligar ferramentas)
+        /// Ligar/desligar por ferramenta: ao aplicar, lembra onde o usuario TIROU (e esquece onde religou). Ver `tool_exclusion`.
+        var toolChanges: [(dir: String, kind: SkillKind, add: Set<String>, remove: Set<String>)] = []
+        /// Proposta da grade: a config desligada junto com ela entra no MESMO desfazer.
+        var keepsConfigBatch = false
+        var title: String {
+            if let customTitle { return customTitle }
+            if items.count == 1, let i = items.first {
+                switch kind {
+                case .removeMisplaced: return "Remover links de “\(i.name)” fora da regra"
+                case .removeReappeared: return "Tirar “\(i.name)” de novo de \(i.reappearedTools.joined(separator: ", "))"
+                case .repairLinks: return "Reapontar links quebrados de “\(i.name)” à pasta global"
+                case .removeDeadLinks: return "Remover links quebrados de “\(i.name)”"
+                case .restoreVerified: return "Restaurar “\(i.name)”"
+                }
+            }
+            return Suggestion(kind: kind, items: items).title
+        }
+    }
+
+    /// Plano de links para 1 ou N itens (sugestao automatica ou selecao em massa). Nada muda antes de "Aplicar".
+    func propose(_ kind: Suggestion.Kind, items: [CatalogItem]) {
+        guard let db, !items.isEmpty else { return }
+        if kind == .restoreVerified { confirmingRestore = ItemGroup(items: items); return }
+        Task {
+            do { proposal = Proposal(kind: kind, items: items, plan: try await db.bulkPlan(kind, items: items)) }
+            catch { status = "não foi possível planejar: \(error)" }
+        }
+    }
+
+    /// Ligar/desligar a skill em ferramentas: vira um plano de atalhos que o usuario revisa e aplica (com desfazer) na folha de sempre.
+    func proposeToolLinks(_ item: CatalogItem, add: Set<String>, remove: Set<String>) {
+        guard let db, !(add.isEmpty && remove.isEmpty) else { return }
+        editingTools = nil
+        Task {
+            do {
+                let plan = try await db.planToolLinks(item, add: add, remove: remove)
+                proposal = Proposal(kind: .removeMisplaced, items: [item], plan: plan, customTitle: "Ferramentas de “\(item.name)”: ligar \(add.count), desligar \(remove.count)",
+                                    toolChanges: [(item.dir, item.kind, add, remove)])
+            } catch { status = "não foi possível planejar: \(error)" }
+        }
+    }
+
+    /// Liga/desliga favorita (vale para 1 ou para a selecao inteira) e atualiza a lista na hora.
+    func toggleFavorite(_ targets: [CatalogItem]) {
+        guard let db, !targets.isEmpty else { return }
+        let on = !targets.allSatisfy(\.favorite)
+        Task {
+            do {
+                for t in targets { try await db.setFavorite(t.dir, kind: t.kind, on) }
+                setItems(try await db.catalog())
+            } catch { status = "favorita não salva: \(error)" }
+        }
+    }
+
+    /// Protege/libera (por nome de pasta). Protegida: nenhuma acao a tira de ferramenta nem a desinstala.
+    func setProtected(_ targets: [CatalogItem], _ on: Bool) {
+        guard let db, !targets.isEmpty else { return }
+        Task {
+            do {
+                for d in Set(targets.map(\.dir)) { try await db.setProtected(d, on) }
+                setItems(try await db.catalog())
+                status = "\(targets.count) skill(s) \(on ? "protegida(s)" : "liberada(s)")"
+            } catch { status = "proteção não salva: \(error)" }
+        }
+    }
+
+    // MARK: Visoes salvas (filtro da lateral + filtros + busca + agrupamento)
+    func saveCurrentView(named raw: String) {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let db, !name.isEmpty else { return }
+        let v = SavedView(name: name, filter: filter, criteria: criteria, query: query, grouping: grouping)
+        Task {
+            do { savedViews = try await db.saveView(v); status = "visão “\(name)” salva" } catch { status = "visão não salva: \(error)" }
+        }
+    }
+    func applyView(_ name: String) {
+        guard let v = savedViews.first(where: { $0.name == name }) else { return }
+        sidebar = .filter(v.filter); criteria = v.criteria; query = v.query; grouping = v.grouping
+    }
+    func deleteView(_ name: String) {
+        guard let db else { return }
+        Task { do { savedViews = try await db.deleteView(name) } catch { status = "visão não apagada: \(error)" } }
+    }
+
+    func restoreVerified(_ items: [CatalogItem]) {
+        guard let db else { return }
+        confirmingRestore = nil
+        lastBatchClaudeOff = []; lastBatchCodexOff = []; lastBatchConfigOnly = false
+        Task {
+            do {
+                let r = try await db.restoreVerified(items)
+                status = "\(r.restored.count) restaurada(s)" + (r.refused.isEmpty ? "" : ", \(r.refused.count) recusada(s)")
+                await rescan(); await refreshActions()
+            } catch { status = "erro ao restaurar: \(error)" }
+        }
+    }
+
+    func applyProposal(_ p: Proposal) {
+        guard let db, proposal?.id == p.id else { return }
+        // Leva nova: o desfazer passa a ser desta. Vinda da GRADE: a config que a grade acabou de desligar e da MESMA acao,
+        // entao o desfazer volta os atalhos E religa a config (antes so os atalhos).
+        if p.keepsConfigBatch { lastBatchConfigOnly = false } else { lastConfigBatch = ConfigBatch() }
+        proposal = nil
+        Task {
+            do {
+                let r = try await db.applyLinks(p.plan)
+                status = "\(r.applied.count) link(s) alterado(s)" + (r.refused.isEmpty ? "" : ", \(r.refused.count) recusado(s)")
+                await rescan()
+                for c in p.toolChanges {
+                    // "tirada" so onde o disco confirma que saiu: recusa (protegida, atalho compartilhado) nao vira exclusao falsa
+                    try await db.setExcluded(c.dir, kind: c.kind, tools: c.remove.subtracting(toolsSeeing(c.dir, c.kind)), true)
+                    try await db.setExcluded(c.dir, kind: c.kind, tools: c.add, false)
+                }
+                if !p.toolChanges.isEmpty { setItems(try await db.catalog()) }
+                await refreshActions()
+            } catch { status = "erro ao aplicar: \(error)" }
+        }
+    }
+
+    func undoLast() {
+        guard let db else { return }
+        let relink = lastBatchClaudeOff, relinkCodex = lastBatchCodexOff, configOnly = lastBatchConfigOnly
+        lastBatchClaudeOff = []; lastBatchCodexOff = []; lastBatchConfigOnly = false
+        Task {
+            do {
+                if configOnly { status = "desfeito: só a config (a última ação não mexeu em atalhos)" }   // NAO voltar a leva de atalhos ANTERIOR
+                else {
+                    let r = try await db.undoLastBatch()
+                    status = "desfeito: \(r.links) atalho(s)" + (r.trash > 0 ? ", \(r.trash) pasta(s) voltaram da Lixeira" : "") + (r.refused == 0 ? "" : ", \(r.refused) recusado(s)")
+                    await rescan(); await refreshActions()
+                }
+                await applyConfigOff(items.filter { relink.contains($0.name) }, family: "claude-code", off: false)
+                await applyConfigOff(items.filter { relinkCodex.contains($0.key) }, family: "codex", off: false)
+            } catch { status = "erro ao desfazer: \(error)" }
+        }
+    }
+    /// Botao "Desfazer ultimo": ha leva de atalhos/Lixeira OU config desligada pela ultima acao (`lastConfigBatch`, gravado no banco).
+    var canUndoAny: Bool { canUndo || !lastBatchClaudeOff.isEmpty || !lastBatchCodexOff.isEmpty }
+
+    /// Ferramentas que AINDA enxergam a skill (depois do rescan).
+    func toolsSeeing(_ dir: String, _ kind: SkillKind) -> Set<String> {
+        Set(items.filter { $0.dir == dir && $0.kind == kind }.flatMap(\.harnesses))
+    }
+
+    // MARK: Tirar skills de UMA ferramenta (atalho some; copia vai para a Lixeira; pasta propria so se marcada)
+    func loadToolPlan(_ tool: String) async {
+        guard let db else { return }
+        do { toolPlans[tool] = try await db.toolRemovalPlan(tool: tool) } catch { status = "\(tool): não foi possível planejar: \(error)" }
+        await loadConfigRefs()
+    }
+
+    // MARK: Tirar a selecao de VARIAS ferramentas numa acao (uma leva: um desfazer volta tudo)
+    /// Plano por ferramenta, so das pastas selecionadas. Somente leitura.
+    func multiToolPlans(_ items: [CatalogItem], tools: [String]) async -> [ToolRemovalPlan] {
+        guard let db else { return [] }
+        let dirs = Set(items.map(\.dir))
+        var out: [ToolRemovalPlan] = []
+        for t in tools {
+            do { out.append(try await db.toolRemovalPlan(tool: t, dirs: dirs)) } catch { status = "\(t): não foi possível planejar: \(error)" }
+        }
+        return out
+    }
+    /// Aplica todos os planos na MESMA leva; no Claude, o que nao sai por atalho (le a pasta global direto) e desligado no settings.json.
+    func applyMultiToolRemoval(_ plans: [ToolRemovalPlan], include: Set<ToolRemovalPlan.Action>, claudeOffNames: Set<String>, codexOffKeys: Set<String> = []) {
+        guard let db else { return }
+        multiRemoval = nil
+        let batch = UUID().uuidString
+        Task {
+            var links = 0, trashed = 0, refused = 0, errors: [String] = []
+            for p in plans {
+                do {
+                    let r = try await db.applyToolRemoval(p, include: include, batch: batch)
+                    links += r.linksRemoved; trashed += r.trashed; refused += r.refused.count
+                } catch { errors.append("\(p.tool): erro ao remover: \(error)"); refused += 1 }
+            }
+            await rescan()
+            for p in plans {
+                do { try await rememberRemoval(p, include: include) } catch { errors.append("\(p.tool): não registrado: \(error)") }
+            }
+            do { setItems(try await db.catalog()) } catch { errors.append("lista não recarregada: \(error)") }
+            await refreshActions()
+            status = "\(plans.count) ferramenta(s): \(links) atalho(s) removido(s), \(trashed) pasta(s) na Lixeira" + (refused == 0 ? "" : ", \(refused) recusado(s)")
+                + (errors.isEmpty ? "" : " — " + errors.joined(separator: "; "))
+            if !errors.isEmpty { await logSafely("error", "tirar de ferramentas: " + errors.joined(separator: "; ")) }
+            // config em SEQUENCIA e so o que de fato mudou entra no desfazer
+            let cOff = await applyConfigOff(items.filter { claudeOffNames.contains($0.name) }, family: "claude-code", off: true)
+            let xOff = await applyConfigOff(items.filter { codexOffKeys.contains($0.key) }, family: "codex", off: true)
+            lastBatchClaudeOff = Set(cOff.map(\.name)); lastBatchCodexOff = Set(xOff.map(\.key))
+            lastBatchConfigOnly = links + trashed == 0   // sem atalho/pasta nesta leva: o desfazer NAO pode voltar a leva anterior
+        }
+    }
+
+    func applyToolRemoval(_ plan: ToolRemovalPlan, include: Set<ToolRemovalPlan.Action>) {
+        guard let db else { return }
+        removingFromTool = nil
+        Task {
+            do {
+                let r = try await db.applyToolRemoval(plan, include: include)
+                lastBatchClaudeOff = []; lastBatchCodexOff = []; lastBatchConfigOnly = false          // leva nova: o desfazer nao religa nada no Claude
+                status = "\(plan.tool): \(r.linksRemoved) atalho(s) removido(s), \(r.trashed) pasta(s) na Lixeira" + (r.refused.isEmpty ? "" : ", \(r.refused.count) recusado(s)")
+                await rescan()
+                try await rememberRemoval(plan, include: include)
+                setItems(try await db.catalog())
+                await refreshActions(); await loadToolPlan(plan.tool)
+            } catch { status = "erro ao remover: \(error)" }
+        }
+    }
+
+}
