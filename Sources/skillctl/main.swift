@@ -23,7 +23,28 @@ if args.first == "state-backup" || args.first == "state-restore" {
         exit(0)
     } catch { print("erro: \(error)"); exit(1) }
 }
-guard args.first == "doctor" || args.first == "plan" || args.isEmpty else { print("uso: skillctl doctor|plan [--baseline N] | state-backup | state-restore [arquivo]"); exit(2) }
+// Somente leitura, mas usa a REDE (GitHub, sem login: gasta cota de 60/h): por isso so roda quando pedido.
+//   skillctl outdated               quais skills do lock tem versao mais nova no GitHub (mesmo criterio do `skills update`)
+if args.first == "outdated" {
+    let lock = LockFile.standard()
+    guard case .ok = lock.integrity() else { print("lock fora de .ok (\(lock.integrity())): nada consultado"); exit(1) }
+    do {
+        let (check, skipped) = Outdated.entries(try lock.entries())
+        print("verificando \(check.count) skill(s) em \(Set(check.map(\.repo)).count) repositorio(s); \(skipped.count) fora da verificacao")
+        let s = await Outdated.check(check)
+        var count: [String: Int] = [:]
+        for (name, st) in s.sorted(by: { $0.key < $1.key }) {
+            switch st {
+            case .current: count["em dia", default: 0] += 1
+            case .outdated(let remote): count["desatualizada", default: 0] += 1; print("  NOVA VERSAO \(name) (GitHub \(remote.prefix(10)))")
+            case .unknown(let why): count["sem resposta", default: 0] += 1; print("  ? \(name): \(why)")
+            }
+        }
+        print("resumo: \(count.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " "))")
+        exit(0)
+    } catch { print("lock ilegivel: \(error)"); exit(1) }
+}
+guard args.first == "doctor" || args.first == "plan" || args.isEmpty else { print("uso: skillctl doctor|plan [--baseline N] | outdated | state-backup | state-restore [arquivo]"); exit(2) }
 let planOnly = args.first == "plan"
 var baseline: Int?
 if let i = args.firstIndex(of: "--baseline"), i + 1 < args.count { baseline = Int(args[i + 1]) }
