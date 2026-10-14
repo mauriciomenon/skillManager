@@ -73,7 +73,7 @@ extension Model {
                 note("\(entries.count) config(s) restaurada(s): \(entries.map(\.rel).joined(separator: ", ")). Reinicie as ferramentas.")
                 await logSafely("info", "configs restauradas: \(entries.map(\.rel).joined(separator: ", "))")
             } catch { note("restauração de config parou: \(error)") }
-            await loadConfigRefs(); await refreshBackups()
+            await loadConfigRefs(); await loadClaudePlugins(); await refreshBackups()   // settings.json restaurado muda enabledPlugins
         }
     }
 }
