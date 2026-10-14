@@ -70,7 +70,7 @@ extension Model {
         copyToLink = nil
         Task {
             do {
-                let r = try await db.applyCopyToLink(plan)
+                let r = try await db.applyCopyToLink(plan, codexOffDirs: ToolConfig.codexOffDirs(configRefs))
                 lastBatchClaudeOff = []; lastBatchCodexOff = []; lastBatchConfigOnly = false   // leva nova de atalhos/Lixeira: o desfazer volta ela
                 note("\(r.converted) cópia(s) trocada(s) por atalho (pastas no lixo do app)" + (r.refused.isEmpty ? "" : "; \(r.refused.count) recusada(s): \(r.refused.prefix(3).joined(separator: "; "))"))
                 await logSafely("info", "copia->atalho: \(r.converted) feitas, \(r.refused.count) recusadas")
