@@ -367,7 +367,7 @@ import SkillCore
             Task { await detectTools() }           // quem gerencia cada ferramenta (brew/npm/app...)
             await rescan()
             await loadConfigRefs()   // estado "desligada no Claude" no painel desde o inicio
-        } catch { status = "erro: \(error)" }
+        } catch { db = nil; status = "erro: \(error)" }   // sem isso o `guard db == nil` impediria tentar de novo
     }
 
     func rescan(shrinkApprovedTo: Int? = nil) async {
