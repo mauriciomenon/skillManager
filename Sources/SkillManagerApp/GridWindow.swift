@@ -33,6 +33,10 @@ struct GridWindow: View {
         return onlyFavorites && !f.isEmpty ? tools.indices.filter { f.contains(tools[$0]) } : Array(tools.indices)
     }
     private var gridWidth: CGFloat { CGFloat(cols.count) * cellWidth }
+    /// Nome inclinado a -60 graus avanca para a DIREITA da propria coluna (ate headerHeight/tan 60): sem esta folga o Canvas cortava
+    /// os nomes das ultimas colunas.
+    private var labelOverhang: CGFloat { headerHeight / tan(.pi / 3) + 8 }
+    private var contentWidth: CGFloat { nameWidth + gridWidth + labelOverhang }
 
     private func isOn(_ c: ToolGrid.Cell) -> Bool { c == .active || c == .misplaced }
     private func set(_ i: CatalogItem, _ col: Int, _ on: Bool) {
@@ -154,7 +158,7 @@ struct GridWindow: View {
                     }
                 }
             }
-            .frame(width: nameWidth + gridWidth, alignment: .leading)
+            .frame(width: contentWidth, alignment: .leading)
         }
         .defaultScrollAnchor(.leading)   // sem isto abria rolada para o meio e escondia a coluna dos nomes
         .background(skin.panel).clipShape(RoundedRectangle(cornerRadius: 6))
@@ -174,6 +178,7 @@ struct GridWindow: View {
                     }
             }
         }
+        .frame(width: contentWidth, alignment: .leading)   // o Canvas do fundo ganha a folga dos nomes inclinados
         .background {
             Canvas { ctx, size in
                 for (pos, col) in cols.enumerated() {
