@@ -137,6 +137,11 @@ import Testing
     #expect(ToolConfig.applyingConfigOff([two], refs: one)[0].configOff.isEmpty)
     let both = one + [ConfigRef(kind: .codexSkillPath, file: "c", key: "/proj/.codex/skills/t/SKILL.md", value: "enabled = false", orphan: false)]
     #expect(ToolConfig.applyingConfigOff([two], refs: both)[0].configOff == ["codex"])
+    // Revisao 6 (Codex P2): a copia que SO o Claude ve nao conta -- com a unica copia do Codex desligada, o item esta desligado nele
+    var mixed = item("m"); mixed.memberKeys = ["/d/m", "/home/.claude/skills/m"]; mixed.codexKeys = ["/d/m"]
+    let mOff = [ConfigRef(kind: .codexSkillPath, file: "c", key: "/d/m/SKILL.md", value: "enabled = false", orphan: false)]
+    #expect(ToolConfig.applyingConfigOff([mixed], refs: mOff)[0].configOff == ["codex"])
+    #expect(mixed.codexCopies == ["/d/m"] && two.codexCopies == two.keys)   // sem codexKeys (montado a mao) = todas as copias
     // skill de plugin DESLIGADO (enabledPlugins false): o Claude nao a carrega
     let plug = CatalogItem(key: "/p/cache/x/1.0/skills/s", name: "s", kind: .plugin, origin: nil, originInherited: false, verified: false, theme: nil,
                            description: "", health: .ok, tools: ["claude-code"], copies: 1, broken: false, restrictedTo: nil)

@@ -248,8 +248,8 @@ public enum ToolConfig {
             var off = Set<String>()
             let why = claudeOffCause(i, offKeys: claude, disabledPluginRoots: disabledPluginRoots)
             if !why.keys.isEmpty || why.plugin { off.formUnion(i.harnesses.filter { $0.hasPrefix("claude-code") }) }
-            // TODAS as copias reais: com uma so desligada o Codex ainda carrega a outra (global + projeto), entao a skill segue ligada
-            if !codex.isEmpty, i.keys.allSatisfy({ codex.contains(URL(fileURLWithPath: $0).resolvingSymlinksInPath().path) }) {
+            // TODAS as copias que o Codex ve: com uma so desligada ele ainda carrega a outra (global + projeto); a que so o Claude ve nao conta
+            if !codex.isEmpty, i.codexCopies.allSatisfy({ codex.contains(URL(fileURLWithPath: $0).resolvingSymlinksInPath().path) }) {
                 off.formUnion(i.harnesses.filter { $0.hasPrefix("codex") })
             }
             i.configOff = off

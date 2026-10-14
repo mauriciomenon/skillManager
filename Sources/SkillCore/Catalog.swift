@@ -41,6 +41,10 @@ public struct CatalogItem: Identifiable, Hashable, Sendable {
     /// Caminhos reais de TODAS as copias agrupadas neste item (a mesma skill replicada em varias ferramentas = UM item). Vazio = so `key`.
     public internal(set) var memberKeys: [String] = []
     public var keys: [String] { memberKeys.isEmpty ? [key] : memberKeys }
+    /// Das `keys`, as copias que o CODEX enxerga (tem exposicao `codex*`). Desligar/marcar no Codex vale so para elas: uma copia que
+    /// so o Claude ve nunca entra no config.toml nem impede o item de contar como desligado. Vazio (itens montados a mao) = `keys`.
+    public internal(set) var codexKeys: [String] = []
+    public var codexCopies: [String] { codexKeys.isEmpty ? keys : codexKeys }
     /// Quantas COPIAS reais (pastas distintas) existem; `copies` conta caminhos/atalhos.
     public var realCopies: Int { keys.count }
 
@@ -48,6 +52,7 @@ public struct CatalogItem: Identifiable, Hashable, Sendable {
     mutating func absorb(_ o: CatalogItem) {
         let wasDepot = inDepot
         memberKeys = keys + o.keys
+        codexKeys += o.codexKeys
         tools = Set(tools).union(o.tools).sorted()
         projects = Set(projects).union(o.projects).sorted()
         excludedTools = Set(excludedTools).union(o.excludedTools).sorted()
@@ -217,6 +222,7 @@ public extension Database {
                                copies: max(Int(r["copies"]?.int ?? 1), expPaths["\(kind.rawValue)|\(key)"]?.count ?? 0), broken: r["broken"]?.int == 1,
                                restrictedTo: compat["\(kind.rawValue)/\(dir)"])
             item.dir = dir
+            if tools.contains(where: { $0.hasPrefix("codex") }) { item.codexKeys = [key] }   // antes de juntar copias: por caminho
             item.projects = (expProjects["\(kind.rawValue)|\(key)"] ?? []).sorted()
             item.favorite = favs.contains("\(kind.rawValue)/\(dir)")
             item.excludedTools = excl["\(kind.rawValue)/\(dir)"]?.sorted() ?? []
