@@ -247,3 +247,25 @@ import Testing
     #expect(try edit(#"{"permission": {"skill": {"pdf": "deny", "a": "ask"}}}"#, false, oc) == #"{"permission": {"skill": {"a": "ask"}}}"#)
     #expect(try edit(#"{"permission": {"skill": {"a": "ask"}}}"#, true, oc) == #"{"permission": {"skill": {"a": "ask", "pdf": "deny"}}}"#)
 }
+
+/// YAML (Hermes/omp): desligar e religar volta ao texto exato; o que falta nasce no lugar; ambiguo e recusado sem gravar.
+@Test func yamlListEditKeepsUserText() throws {
+    let hermes = ToolConfig.jsonFamily("hermes-agent")!, omp = ToolConfig.jsonFamily("omp")!
+    func edit(_ s: String, _ off: Bool, _ f: JSONSkillConfig, _ n: Set<String> = ["pdf"]) throws -> String {
+        String(decoding: try ToolConfig.editJSONOff(Data(s.utf8), names: n, off: off, family: f), as: UTF8.self)
+    }
+    let src = "# topo\nmodel: x   # m\nskills:\n  platform_disabled:\n    telegram: [a]\n  disabled:\n  - old # antiga\n  # nota\n  - \"q w\"\nprompt: |\n  skills:\n  - texto\n"
+    let off = try edit(src, true, hermes, ["pdf", "z-1"])
+    #expect(off == "# topo\nmodel: x   # m\nskills:\n  platform_disabled:\n    telegram: [a]\n  disabled:\n  - old # antiga\n  # nota\n  - \"q w\"\n  - pdf\n  - z-1\nprompt: |\n  skills:\n  - texto\n")
+    #expect(try edit(off, false, hermes, ["pdf", "z-1"]) == src)
+    let flow = "skills:\n  ignoredSkills: [a, \"b\"]  # x\n  enabled: true\n"
+    #expect(try edit(try edit(flow, true, omp), false, omp) == flow)
+    #expect(try edit("skills:\n  disabled:\n  - pdf\nx: 1\n", false, hermes) == "skills:\n  disabled: []\nx: 1\n")
+    // ausente: chave dentro do pai existente; pai ausente no fim do arquivo
+    #expect(try edit("skills:\n    enabled: true\nx: 1\n", true, omp) == "skills:\n    enabled: true\n    ignoredSkills:\n    - pdf\nx: 1\n")
+    #expect(try edit("x: 1", true, hermes) == "x: 1\nskills:\n  disabled:\n  - pdf\n")
+    for bad in ["skills:\n\tdisabled: [a]\n", "base: &b\n  x: 1\nskills: *b\n", "skills: {disabled: [a]}\n", "skills:\n  disabled: [a]\nskills:\n  x: 1\n",
+                "a: 1\n---\nskills:\n  disabled: []\n", "skills:\n  disabled:\n  - [a]\n", "skills: [a]\n"] {
+        #expect(throws: (any Error).self) { try edit(bad, true, hermes) }
+    }
+}

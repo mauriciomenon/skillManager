@@ -27,6 +27,8 @@ public enum Harnesses {
     /// Caminhos reais que existem e o upstream nao lista (corrigidos a mao). Cada linha precisa de evidencia local.
     static let supplement: [HarnessSpec] = [
         HarnessSpec(id: "codex-home", name: "Codex (~/.codex)", projectDir: ".codex/skills", global: .env("CODEX_HOME", fallback: ".codex", sub: "skills")),
+        // oh-my-pi: ~/.omp/agent/skills existe nesta maquina; o upstream nao lista (docs/tool-skill-configs.md)
+        HarnessSpec(id: "omp", name: "oh-my-pi", projectDir: ".omp/skills", global: .home(".omp/agent/skills")),
     ]
 
     public static func globalDir(_ s: HarnessSpec, home: URL, env: [String: String] = ProcessInfo.processInfo.environment) -> URL? {

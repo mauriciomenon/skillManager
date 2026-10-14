@@ -36,8 +36,14 @@ public enum ToolConfig {
         ".claude/settings.json", ".codex/config.toml", ".hermes/config.yaml", ".gemini/settings.json", ".cursor/cli-config.json",
         ".config/opencode/opencode.json", ".factory/settings.json", ".qwen/settings.json", ".kimi/config.toml", ".config/goose/config.yaml",
         ".pi/agent/settings.json", ".omp/agent/settings.json", ".continue/config.yaml", ".config/crush/crush.json",
-        ".copilot/settings.json", ".config/kilo/kilo.jsonc",
+        ".copilot/settings.json", ".config/kilo/kilo.jsonc", ".omp/agent/config.yml",
     ]
+    /// Restaurar: YAML/TOML so se o leitor minimo entende o arquivo inteiro (com as chaves da familia, se for de uma). Outros: sim.
+    static func readable(_ rel: String, _ b: [UInt8]) -> Bool {
+        let f = jsonFamilies.first { $0.file == rel && $0.format != .json }
+        if rel.hasSuffix(".yaml") || rel.hasSuffix(".yml") { return (try? ListText.yaml(b, parent: f?.path[0] ?? "\u{0}", key: f?.path.last ?? "\u{0}")) != nil }
+        return true
+    }
     public static func mainConfigs(home: URL) -> [URL] {
         mainConfigPaths.map { home.appendingPathComponent($0) }.filter {
             (try? $0.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true

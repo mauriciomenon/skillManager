@@ -6,13 +6,16 @@ import Foundation
 /// - `.permissionDeny`: objeto nome -> permissao; desligada = `"deny"`. Religar tira SO essa chave (as outras entradas ficam).
 /// Edicao TEXTUAL minima (`JSONText`): so o trecho do campo-alvo muda; ordem, recuo, comentarios e virgula sobrando (JSONC) ficam.
 /// Estrutura que o leitor nao entende e RECUSADA: o app nunca grava um arquivo que nao entende por inteiro.
+/// `format` `.yaml`: `path` = [pai, chave] (`ListText`); edicao textual com o mesmo cuidado (so as linhas da lista mudam).
 public struct JSONSkillConfig: Sendable, Equatable {
     public enum Kind: Sendable, Equatable { case nameArray, permissionDeny }
+    public enum Format: Sendable, Equatable { case json, yaml }
     public let family: String     // id do catalogo (HarnessCatalogData) = familia de config
     public let name: String       // nome para a interface
     public let file: String       // relativo ao HOME
     public let path: [String]     // chaves ate o valor
     public let kind: Kind
+    public var format: Format = .json
 }
 
 extension ToolConfig {
@@ -24,6 +27,9 @@ extension ToolConfig {
         .init(family: "crush", name: "Crush", file: ".config/crush/crush.json", path: ["options", "disabled_skills"], kind: .nameArray),
         .init(family: "opencode", name: "OpenCode", file: ".config/opencode/opencode.json", path: ["permission", "skill"], kind: .permissionDeny),
         .init(family: "kilo", name: "Kilo Code", file: ".config/kilo/kilo.jsonc", path: ["permission", "skill"], kind: .permissionDeny),
+        // ponytail: HERMES_HOME e perfis (~/.hermes/profiles) nao contam; so o arquivo padrao
+        .init(family: "hermes-agent", name: "Hermes", file: ".hermes/config.yaml", path: ["skills", "disabled"], kind: .nameArray, format: .yaml),
+        .init(family: "omp", name: "oh-my-pi", file: ".omp/agent/config.yml", path: ["skills", "ignoredSkills"], kind: .nameArray, format: .yaml),
     ]
     public static func jsonFamily(_ family: String) -> JSONSkillConfig? { jsonFamilies.first { $0.family == family } }
 
@@ -73,6 +79,7 @@ extension ToolConfig {
     /// Conteudo novo do arquivo (`old == nil`: arquivo ainda nao existe). Nada muda = devolve `old` intacto.
     /// Conferido relendo: tudo menos o campo-alvo continua semanticamente igual ao antigo.
     public static func editJSONOff(_ old: Data?, names: Set<String>, off: Bool, family f: JSONSkillConfig) throws -> Data {
+        if f.format != .json { return try editListOff(old, names: names, off: off, family: f) }
         let start = old.map { [UInt8]($0) } ?? Array("{}\n".utf8)
         let root = try jsonObject(Data(start), f)
         let p = f.path[...]
@@ -103,6 +110,37 @@ extension ToolConfig {
         if let old, let strict = try? JSONSerialization.jsonObject(with: old) as? NSDictionary {
             guard strict.isEqual(to: root), (try? JSONSerialization.jsonObject(with: Data(b)) as? NSDictionary)?.isEqual(to: back) == true
             else { throw EditError.verifyFailed(label(f)) }
+        }
+        return Data(b)
+    }
+
+    /// Leitor do YAML/TOML desta familia; nao entendeu = erro claro (nada e gravado).
+    static func listText(_ b: [UInt8], _ f: JSONSkillConfig) throws -> ListText {
+        do { return try ListText.yaml(b, parent: f.path[0], key: f.path[1]) }
+        catch let e as ListText.Unreadable { throw EditError.unexpectedFormat("\(label(f)) (\(e.why))") }
+    }
+    /// Nomes desligados no arquivo desta familia (qualquer formato).
+    static func offList(_ data: Data, _ f: JSONSkillConfig) throws -> [String] {
+        if f.format != .json { return try listText([UInt8](data), f).items ?? [] }
+        return try offNames(try leaf(try jsonObject(data, f), f.path[...], f), f)
+    }
+
+    /// Como `editJSONOff`, para YAML/TOML: um passo por vez relendo; conferido relendo (so a lista mudou, e como esperado).
+    static func editListOff(_ old: Data?, names: Set<String>, off: Bool, family f: JSONSkillConfig) throws -> Data {
+        let start = old.map { [UInt8]($0) } ?? []
+        let t0 = try listText(start, f)
+        let cur = t0.items ?? []
+        let new = off ? cur + names.subtracting(cur).sorted() : cur.filter { !names.contains($0) }
+        if let old, new == cur { return old }
+        var b = start
+        for _ in 0..<1000 {
+            guard let next = try listText(b, f).step(names: names, off: off) else { break }
+            b = next
+        }
+        let back = try listText(b, f)
+        let mine = Set(f.path.indices.map { f.path[...$0].joined(separator: ".") })
+        guard back.items ?? [] == new, back.keys.filter({ !mine.contains($0) }) == t0.keys.filter({ !mine.contains($0) }) else {
+            throw EditError.verifyFailed(label(f))
         }
         return Data(b)
     }
@@ -178,7 +216,7 @@ extension ToolConfig {
             let file = home.appendingPathComponent(f.file)
             guard FileManager.default.fileExists(atPath: file.path) else { continue }
             do {
-                for n in try offNames(try leaf(try jsonObject(try Data(contentsOf: file), f), f.path[...], f), f) {
+                for n in try offList(try Data(contentsOf: file), f) {
                     refs.append(ConfigRef(kind: .jsonOff, file: file.path, key: n, value: f.kind == .nameArray ? "disabled" : "deny",
                                           orphan: !(seen[f.family]?.contains(n) ?? false), family: f.family))
                 }

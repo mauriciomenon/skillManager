@@ -1,0 +1,242 @@
+import Foundation
+
+/// Leitor MINIMO de YAML (e TOML, em `ListText+TOML`) para UMA lista de nomes de skill (Hermes, omp, Mistral Vibe). Guarda onde
+/// (bytes) fica cada item para editar SO as linhas necessarias; o resto do arquivo fica byte a byte igual.
+/// Qualquer coisa ambigua e erro (quem chama recusa e nao grava): tab no recuo, ancora/alias/tag, varios documentos, chave
+/// repetida, pai que nao e mapa em bloco, valor que nao e lista simples de strings.
+struct ListText {
+    struct Unreadable: Error { let why: String }
+    let b: [UInt8]
+    let yaml: Bool
+    /// Chaves vistas (raiz e, no YAML, `pai.filho`): a conferencia exige que so as da lista mudem.
+    var keys: [String] = []
+    var items: [String]? = nil          // nil = lista ausente
+    var flow: JSONText.Node? = nil      // lista `[...]`
+    var block: [Range<Int>] = []        // linhas `- x` (com a quebra de linha)
+    var blockIndent: [UInt8] = []
+    var colonEnd = 0                    // logo depois do `:` da chave da lista (YAML em bloco)
+    var insertAt = 0                    // onde entra o proximo item, ou o que falta (pai/chave)
+    var pre: [UInt8] = [], post: [UInt8] = []   // o que falta, em volta do primeiro item
+
+    static func bad(_ why: String) -> Unreadable { Unreadable(why: why) }
+    static let space: UInt8 = 0x20, tab: UInt8 = 0x09, nl: UInt8 = 0x0A, cr: UInt8 = 0x0D
+
+    /// Proximo passo de edicao (nil = pronto): cria o que falta com o primeiro nome, ou poe/tira UM item.
+    func step(names: Set<String>, off: Bool) -> [UInt8]? {
+        let lit = yaml ? Self.yamlLiteral : ToolConfig.jsonLiteral
+        func put(_ p: Int, _ s: [UInt8]) -> [UInt8] {
+            var o = b
+            o.replaceSubrange(p..<p, with: (p == b.count && !b.isEmpty && b.last != Self.nl ? [Self.nl] : []) + s)
+            return o
+        }
+        guard let items else {
+            guard off, let n = names.sorted().first else { return nil }
+            return put(insertAt, pre + lit(n) + post)
+        }
+        if off {
+            guard let add = names.subtracting(items).sorted().first else { return nil }
+            if let flow { return JSONText(raw: b, list: flow).inserting(lit(add), into: flow, multiIfEmpty: false) }
+            return put(insertAt, blockIndent + Array("- ".utf8) + lit(add) + [Self.nl])
+        }
+        guard let k = items.firstIndex(where: names.contains) else { return nil }
+        if let flow { return JSONText(raw: b, list: flow).removing(k, from: flow) }
+        var o = b
+        o.removeSubrange(block[k])
+        // lista em bloco vazia vira `[]` (sem item a chave seria null, e nem toda ferramenta aceita null)
+        if block.count == 1 { o.replaceSubrange(colonEnd..<colonEnd, with: Array(" []".utf8)) }
+        return o
+    }
+
+    /// Nome em YAML: simples quando nao pode virar outro tipo; senao entre aspas duplas (string JSON e YAML valido).
+    static func yamlLiteral(_ s: String) -> [UInt8] {
+        let special: Set<String> = ["true", "false", "yes", "no", "on", "off", "y", "n", "null", "~"]
+        let plain = s.range(of: #"^[A-Za-z_][A-Za-z0-9_.\-/]*$"#, options: .regularExpression) != nil && !special.contains(s.lowercased())
+        return plain ? Array(s.utf8) : ToolConfig.jsonLiteral(s)
+    }
+
+    // MARK: YAML (subconjunto: mapa em bloco na raiz; `pai:` mapa em bloco; `pai.chave` lista em bloco ou `[a, b]` numa linha)
+    static func yaml(_ b: [UInt8], parent: String, key: String) throws -> ListText {
+        var t = ListText(b: b, yaml: true)
+        guard !b.contains(cr) else { throw bad("quebra de linha \\r") }
+        var started = false, inParent = false, parentSeen = false, scalarIndent: Int?, kidIndent: Int?, kid: String?
+        var tops = Set<String>(), kids = Set<String>(), parentEnd = 0
+        var s = b.starts(with: [0xEF, 0xBB, 0xBF]) ? 3 : 0
+        while s < b.count {
+            var e = s
+            while e < b.count && b[e] != nl { e += 1 }
+            let next = min(e + 1, b.count)
+            defer { s = next }
+            var ind = s
+            while ind < e && b[ind] == space { ind += 1 }
+            let end = contentEnd(b, ind, e)
+            if ind == end { continue }                                   // vazia ou so comentario
+            let indent = ind - s
+            if let si = scalarIndent { if indent > si { continue }; scalarIndent = nil }   // texto de `|`/`>`
+            if b[ind] == tab { throw bad("tab no recuo") }
+            let c = Array(b[ind..<end])
+            if c.first == UInt8(ascii: "%") { throw bad("diretiva YAML") }
+            if c.starts(with: Array("---".utf8)) || c.starts(with: Array("...".utf8)) {
+                guard c.count == 3, !started, c[0] == UInt8(ascii: "-") else { throw bad("vários documentos") }
+                started = true
+                continue
+            }
+            started = true
+            if indent == 0 { inParent = false }
+            guard indent == 0 || inParent else { continue }               // por dentro de outras chaves: nao interessa
+            if inParent { parentEnd = next }
+            let isItem = c[0] == UInt8(ascii: "-") && (c.count == 1 || c[1] == space)
+            if indent == 0 && (isItem || "[{".utf8.contains(c[0])) { throw bad("raiz não é mapa em bloco") }
+            if indent > 0, kidIndent == nil { kidIndent = indent }
+            if indent > 0, indent < kidIndent! { throw bad("recuo inconsistente em \(parent)") }
+            if indent == 0 || (indent == kidIndent && !isItem) {
+                guard let kv = try keyValue(b, ind, end) else { throw bad(indent == 0 ? "raiz não é mapa" : "\(parent) não é mapa") }
+                if kv.v.first.map({ b[$0] == UInt8(ascii: "|") || b[$0] == UInt8(ascii: ">") }) == true { scalarIndent = indent }
+                if indent == 0 {
+                    guard tops.insert(kv.key).inserted else { throw bad("\(kv.key) repetida") }
+                    t.keys.append(kv.key)
+                    if kv.key == parent {
+                        guard kv.v.isEmpty else { throw bad("\(parent) não é mapa em bloco") }
+                        inParent = true; parentSeen = true; parentEnd = next
+                    }
+                    continue
+                }
+                guard kids.insert(kv.key).inserted else { throw bad("\(parent).\(kv.key) repetida") }
+                t.keys.append(parent + "." + kv.key)
+                kid = kv.key
+                guard kv.key == key else { continue }
+                t.colonEnd = kv.colon + 1; t.insertAt = next; t.items = []; t.blockIndent = Array(b[s..<ind])
+                if kv.v.isEmpty { continue }
+                guard b[kv.v.lowerBound] == UInt8(ascii: "[") else { throw bad("\(parent).\(key) não é lista") }
+                let n = try flowList(b, at: kv.v.lowerBound, limit: end, yaml: true)
+                guard n.end == end else { throw bad("\(parent).\(key) não é lista simples") }
+                t.flow = n
+                t.items = n.items.map { $0.value.scalar as? String ?? "" }
+                continue
+            }
+            guard kid != nil else { throw bad("\(parent) não é mapa") }
+            guard kid == key else {                                       // item ou linha de outra chave do pai
+                if isItem, c.count > 2, "&*!".utf8.contains(c[2]) { throw bad("âncora, alias ou tag em \(parent)") }
+                continue
+            }
+            guard t.flow == nil, isItem else { throw bad("\(parent).\(key) em formato que o app não entende") }
+            if t.block.isEmpty { t.blockIndent = Array(b[s..<ind]) } else if t.blockIndent.count != indent { throw bad("recuo inconsistente em \(parent).\(key)") }
+            var v = ind + 1
+            while v < end && b[v] == space { v += 1 }
+            let (val, ve) = try scalar(b, v, end, flow: false, yaml: true)
+            guard ve == end else { throw bad("item de \(parent).\(key) não é um nome") }
+            t.items!.append(val); t.block.append(s..<next); t.insertAt = next
+        }
+        if parentSeen && kidIndent == nil { throw bad("\(parent) vazio (null), não é mapa") }
+        if t.items == nil {
+            if parentSeen {
+                let ki = [UInt8](repeating: space, count: kidIndent!)
+                t.insertAt = parentEnd; t.pre = ki + Array("\(key):\n".utf8) + ki + Array("- ".utf8)
+            } else {
+                t.insertAt = b.count; t.pre = Array("\(parent):\n  \(key):\n  - ".utf8)
+            }
+            t.post = [nl]
+        }
+        return t
+    }
+
+    /// Fim do conteudo da linha: antes do `# comentario` (fora de aspas) e sem espaco no fim.
+    static func contentEnd(_ b: [UInt8], _ s: Int, _ e: Int) -> Int {
+        var i = s, q: UInt8 = 0
+        while i < e {
+            let c = b[i]
+            if q == UInt8(ascii: "\"") { if c == 0x5C { i += 1 } else if c == q { q = 0 } }
+            else if q == UInt8(ascii: "'") { if c == q { if i + 1 < e && b[i + 1] == q { i += 1 } else { q = 0 } } }
+            else if c == 0x23 && (i == s || b[i - 1] == space || b[i - 1] == tab) { break }
+            else if (c == UInt8(ascii: "\"") || c == UInt8(ascii: "'")) && (i == s || " \t[{,:-".utf8.contains(b[i - 1])) { q = c }
+            i += 1
+        }
+        var end = min(i, e)
+        while end > s && (b[end - 1] == space || b[end - 1] == tab) { end -= 1 }
+        return end
+    }
+
+    /// `chave: valor` (valor sem espacos nas pontas). nil = a linha nao e chave. Ancora/alias/tag, chave complexa e `<<` recusam.
+    static func keyValue(_ b: [UInt8], _ s: Int, _ e: Int) throws -> (key: String, colon: Int, v: Range<Int>)? {
+        guard !"?&*!".utf8.contains(b[s]) else { throw bad("chave YAML que o app não entende") }
+        var key: String, i: Int
+        if b[s] == UInt8(ascii: "\"") || b[s] == UInt8(ascii: "'") {
+            let (k, ke) = try scalar(b, s, e, flow: false, yaml: true)
+            key = k; i = ke
+            while i < e && b[i] == space { i += 1 }
+            guard i < e, b[i] == UInt8(ascii: ":"), i + 1 == e || b[i + 1] == space else { return nil }
+        } else {
+            i = s
+            while i < e && !(b[i] == UInt8(ascii: ":") && (i + 1 == e || b[i + 1] == space)) { i += 1 }
+            guard i < e else { return nil }
+            key = String(decoding: b[s..<i], as: UTF8.self).trimmingCharacters(in: .whitespaces)
+        }
+        guard key != "<<" else { throw bad("chave de mescla <<") }
+        var v = i + 1
+        while v < e && b[v] == space { v += 1 }
+        if v < e, "&*!".utf8.contains(b[v]) { throw bad("âncora, alias ou tag") }
+        return (key, i, v..<e)
+    }
+
+    /// Um nome: entre aspas (duplas com escapes; simples com `''`) ou simples (so YAML). Devolve o valor e o fim.
+    static func scalar(_ b: [UInt8], _ i: Int, _ limit: Int, flow: Bool, yaml: Bool) throws -> (String, Int) {
+        guard i < limit else { throw bad("valor ausente") }
+        let c = b[i]
+        if c == UInt8(ascii: "\"") || c == UInt8(ascii: "'") {
+            if i + 2 < limit && b[i + 1] == c && b[i + 2] == c { throw bad("string de várias linhas") }
+            var j = i + 1
+            while j < limit {
+                if c == UInt8(ascii: "\"") && b[j] == 0x5C { j += 2; continue }
+                if b[j] == c { if yaml && c == UInt8(ascii: "'") && j + 1 < limit && b[j + 1] == c { j += 2; continue }; break }
+                j += 1
+            }
+            guard j < limit else { throw bad("aspas sem fechar") }
+            if c == UInt8(ascii: "'") {
+                let raw = String(decoding: b[(i + 1)..<j], as: UTF8.self)
+                return (yaml ? raw.replacingOccurrences(of: "''", with: "'") : raw, j + 1)
+            }
+            guard let s = try? JSONSerialization.jsonObject(with: Data(b[i...j]), options: .fragmentsAllowed) as? String else { throw bad("escape que o app não entende") }
+            return (s, j + 1)
+        }
+        guard yaml, !"&*!{[]|>@`%,#".utf8.contains(c), !("-?:".utf8.contains(c) && (i + 1 == limit || b[i + 1] == space)) else {
+            throw bad("valor que não é um nome simples")
+        }
+        var j = i
+        while j < limit && !(flow && (b[j] == UInt8(ascii: ",") || b[j] == UInt8(ascii: "]"))) { j += 1 }
+        while j > i && b[j - 1] == space { j -= 1 }
+        let s = String(decoding: b[i..<j], as: UTF8.self)
+        guard !s.contains(": "), !s.hasSuffix(":") else { throw bad("item que é mapa") }
+        return (s, j)
+    }
+
+    /// Lista `[a, "b"]` com a posicao de cada item (no formato do `JSONText`, para reaproveitar inserir/tirar).
+    /// TOML: pode ocupar varias linhas e ter `# comentario`. YAML: uma linha so (`limit` = fim do conteudo dela).
+    static func flowList(_ b: [UInt8], at open: Int, limit: Int, yaml: Bool) throws -> JSONText.Node {
+        var n = JSONText.Node()
+        n.start = open; n.open = JSONText.arrayOpen
+        var i = open + 1
+        func skip() {
+            while i < limit {
+                if [space, tab, nl, cr].contains(b[i]) { i += 1 }
+                else if !yaml && b[i] == 0x23 { while i < limit && b[i] != nl { i += 1 } }
+                else { break }
+            }
+        }
+        while true {
+            skip()
+            guard i < limit else { throw bad("lista sem fechar") }
+            if b[i] == UInt8(ascii: "]") { break }
+            let s = i
+            let (v, e) = try scalar(b, i, limit, flow: true, yaml: yaml)
+            i = e
+            var item = JSONText.Node()
+            item.start = s; item.end = e; item.scalar = v
+            skip()
+            guard i < limit else { throw bad("lista sem fechar") }
+            var comma: Int?
+            if b[i] == UInt8(ascii: ",") { comma = i; i += 1 } else if b[i] != UInt8(ascii: "]") { throw bad("lista que não é só de nomes") }
+            n.items.append(.init(key: nil, start: s, value: item, comma: comma))
+        }
+        n.end = i + 1
+        return n
+    }
+}

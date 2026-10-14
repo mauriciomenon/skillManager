@@ -17,11 +17,16 @@ struct JSONText {
 
     let b: [UInt8]
     let root: Node
+    /// Comentario de linha e `#` (TOML/YAML) em vez de `//`.
+    var hash = false
     init(_ b: [UInt8]) throws {
         self.b = b
         var p = Parser(b: b)
         root = try p.document()
     }
+    /// Lista ja localizada por outro leitor (TOML/YAML): so para reaproveitar `inserting`/`removing`.
+    init(raw b: [UInt8], list: Node) { self.b = b; root = list; hash = true }
+    private func isComment(_ q: Int) -> Bool { hash ? q < b.count && b[q] == 0x23 : q + 1 < b.count && b[q] == 0x2F && b[q + 1] == 0x2F }
 
     /// Valor no formato do JSONSerialization (para comparar semanticamente). Chave repetida: vale a ultima.
     static func any(_ n: Node) -> Any {
@@ -64,7 +69,7 @@ struct JSONText {
         }
         var p = last.comma.map { $0 + 1 } ?? last.value.end, q = p
         while q < b.count && (b[q] == 0x20 || b[q] == 0x09) { q += 1 }
-        if q + 1 < b.count && b[q] == 0x2F && b[q + 1] == 0x2F { while q < b.count && b[q] != 0x0A && b[q] != 0x0D { q += 1 }; p = q }
+        if isComment(q) { while q < b.count && b[q] != 0x0A && b[q] != 0x0D { q += 1 }; p = q }
         let item = nl + indent(last.start) + t
         if last.comma != nil { return replacing(p..<p, item) }
         if p == last.value.end { return replacing(p..<p, [0x2C] + item) }
@@ -82,7 +87,7 @@ struct JSONText {
         if atLineStart(it.start) {
             var q = after
             while q < b.count && (b[q] == 0x20 || b[q] == 0x09) { q += 1 }
-            if q + 1 < b.count && b[q] == 0x2F && b[q + 1] == 0x2F { while q < b.count && b[q] != 0x0A && b[q] != 0x0D { q += 1 } }
+            if isComment(q) { while q < b.count && b[q] != 0x0A && b[q] != 0x0D { q += 1 } }
             if q < b.count && b[q] == 0x0D { q += 1 }
             if q < b.count && b[q] == 0x0A { edits.append((lineStart(it.start)..<(q + 1), [])) } else { edits.append((it.start..<q, [])) }
             if it.comma == nil, k == c.items.count - 1, k > 0, let pc = c.items[k - 1].comma { edits.append((pc..<(pc + 1), [])) }

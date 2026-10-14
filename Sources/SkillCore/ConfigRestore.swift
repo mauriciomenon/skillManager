@@ -51,6 +51,7 @@ public enum ConfigRestore {
             if e.rel.hasSuffix(".json") || e.rel.hasSuffix(".jsonc") {   // nunca gravar JSON quebrado numa ferramenta (JSONC vale)
                 guard (try? JSONText([UInt8](new))) != nil else { throw ToolConfig.EditError.verifyFailed(e.rel) }
             }
+            guard ToolConfig.readable(e.rel, [UInt8](new)) else { throw ToolConfig.EditError.verifyFailed("\(e.rel) (formato que o app não entende)") }
             // a previa mostrou o diff contra o arquivo DAQUELE momento: se a ferramenta mexeu nele depois, refazer a previa
             let old = try Data(contentsOf: target)
             guard String(data: old, encoding: .utf8) == e.currentAtPreview else {
