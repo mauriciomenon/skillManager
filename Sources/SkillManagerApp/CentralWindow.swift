@@ -20,6 +20,7 @@ struct CentralWindow: View {
                 tools.tabItem { Text("Ferramentas") }.tag("ferramentas")
                 PluginsSheet(model: model).tabItem { Text("Plugins") }.tag("plugins")
                 RecoveryView(model: model).tabItem { Text("Recuperação") }.tag("recuperacao")
+                NewUpdatesTab(model: model).tabItem { Text("Atualizações") }.tag("atualizacoes")
                 FoldersView(model: model).tabItem { Text("Pastas e projetos") }.tag("pastas")
                 inventory.tabItem { Text("Inventário") }.tag("inventario")
                 VStack(spacing: 0) { backups; HistoryView(model: model) }.tabItem { Text("Histórico e backups") }.tag("backups")
