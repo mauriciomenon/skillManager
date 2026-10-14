@@ -238,10 +238,11 @@ extension ToolConfig {
                     let idx = v.items.indices.filter { v.items[$0].key == name }
                     guard idx.count <= 1 else { throw bad("\(name) repetida") }
                     let h = idx.first.map { v.items[$0] }, deny = (h?.value.scalar as? String) == "deny"
-                    // so troca valor TEXTO ("allow"/"ask" -> "deny"); objeto/lista/numero e configuracao do usuario: recusa
+                    // regra do usuario ja existe ("ask"/"allow"/objeto): RECUSA. Trocar por "deny" e depois desfazer removeria a chave e
+                    // apagaria a regra dele (revisao 8, Codex P1) -- o app so cria e remove a SUA entrada "deny"
                     if off, let h, !deny {
-                        guard h.value.scalar is String else { throw bad("\(name) tem valor que não é texto (o app não sobrescreve)") }
-                        return t.replacing(h.value.start..<h.value.end, lit("deny"))
+                        _ = h
+                        throw bad("\(name) já tem uma regra própria em permission.skill; edite à mão")
                     }
                     if off, idx.isEmpty { return t.inserting(lit(name) + colon + lit("deny"), into: v, multiIfEmpty: multi) }
                     if !off, deny, let i = idx.first { return t.removing(i, from: v) }
@@ -280,6 +281,19 @@ extension ToolConfig {
     public static func setJSONOff(_ names: Set<String>, off: Bool, family f: JSONSkillConfig, home: URL, backup: Backup, project: URL? = nil) throws {
         guard !names.isEmpty else { return }
         guard let file = configURL(f, home: home, project: project) else { throw EditError.unexpectedFormat("\(f.name) não tem config de projeto") }
+        // Projeto = repositorio de terceiros: o arquivo (ou uma pasta no caminho) pode ser um ATALHO para fora dele (ex.: para um
+        // dotfile do usuario) e o safeEdit escreve no alvo resolvido. So edita se o caminho resolvido continua DENTRO do projeto.
+        // (Na config GLOBAL seguir atalho e o certo: dotfiles linkados por stow/chezmoi.)
+        if let project {
+            let root = project.resolvingSymlinksInPath().path + "/"
+            let fm = FileManager.default
+            // pasta existente mais proxima no caminho: o que for criado nasce embaixo dela
+            var probe = file
+            while !fm.fileExists(atPath: probe.path), probe.path != project.path { probe = probe.deletingLastPathComponent() }
+            guard probe.resolvingSymlinksInPath().path.hasPrefix(root) || probe.resolvingSymlinksInPath().path + "/" == root else {
+                throw EditError.unexpectedFormat("\(file.path) aponta para fora do projeto (atalho): o app não grava")
+            }
+        }
         guard FileManager.default.fileExists(atPath: file.path) else {
             if off { try Backup.createNew(file, try editJSONOff(nil, names: names, off: true, family: f)) }
             return

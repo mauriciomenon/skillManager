@@ -98,7 +98,8 @@ struct JSONText {
             while q < b.count && (b[q] == 0x20 || b[q] == 0x09) { q += 1 }
             edits.append((it.start..<q, []))
         } else if k > 0 {
-            edits.append((c.items[k - 1].value.end..<it.value.end, []))
+            // a partir da VIRGULA do anterior: um comentario entre o valor anterior e a virgula (`"old" /* nota */, "pdf"`) fica
+            edits.append(((c.items[k - 1].comma ?? c.items[k - 1].value.end)..<it.value.end, []))
         } else {
             edits.append((it.start..<it.value.end, []))
         }
