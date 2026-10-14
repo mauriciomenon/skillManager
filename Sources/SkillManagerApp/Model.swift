@@ -339,7 +339,10 @@ import SkillCore
     var backupKeep = 30                // 1...365 copias por pasta de backup
     var historyTab = 0                 // Acoes / Log / Backups / Evolucao (no modelo: o menu "Ver log" abre direto na aba)
     var stats: [StatPoint] = []
+    /// Uma vez por processo: reabrir a janela classica roda o `.task` de novo, e um segundo `Database` (numeracao do catalogo do
+    /// zero) faria `publish` recusar toda leitura nova.
     func start() async {
+        guard db == nil else { return }
         do {
             let db = try Database(path: StateBackup.databaseURL.path)
             self.db = db
