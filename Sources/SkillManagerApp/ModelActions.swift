@@ -110,11 +110,14 @@ extension Model {
         guard let db, proposal?.id == p.id else { return }
         // Leva nova: o desfazer passa a ser desta. Vinda da GRADE: a config que a grade acabou de desligar e da MESMA acao,
         // entao o desfazer volta os atalhos E religa a config (antes so os atalhos).
-        if p.keepsConfigBatch { lastBatchConfigOnly = false } else { lastConfigBatch = ConfigBatch() }
+        if !p.keepsConfigBatch { lastConfigBatch = ConfigBatch() }
         proposal = nil
         Task {
             do {
                 let r = try await db.applyLinks(p.plan)
+                // so vira "leva com atalhos" se ALGUM atalho mudou; tudo recusado = o desfazer continua so na config (nao volta a
+                // leva de atalhos ANTERIOR)
+                if p.keepsConfigBatch && !r.applied.isEmpty { lastBatchConfigOnly = false }
                 status = "\(r.applied.count) link(s) alterado(s)" + (r.refused.isEmpty ? "" : ", \(r.refused.count) recusado(s)")
                 await rescan()
                 for c in p.toolChanges {

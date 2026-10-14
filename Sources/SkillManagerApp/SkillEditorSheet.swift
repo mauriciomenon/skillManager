@@ -60,7 +60,8 @@ struct SkillEditorSheet: View {
         }
         .padding(20)
         .frame(minWidth: 960, idealWidth: 1060, minHeight: 620, idealHeight: 720)
-        .onAppear(perform: reload)
+        // carrega UMA vez por skill: voltar para a aba nao recarrega por cima do rascunho (antes o onAppear apagava a edicao)
+        .task(id: item.id) { if original.isEmpty && text.isEmpty { reload() } }
     }
 
     // MARK: correcoes rapidas (mudam o texto do editor; gravar e so no Salvar)
@@ -124,9 +125,9 @@ struct SkillEditorSheet: View {
 
     private func save() {
         saving = true
-        let t = text
+        let t = text, base = original
         Task {
-            let err = await model.saveDocWhole(item, text: t)
+            let err = await model.saveDocWhole(item, text: t, original: base)   // recusa se o arquivo mudou desde que abriu
             saving = false
             if let err { message = (err, false) }
             else { message = ("Salvo em \(item.realCopies) cópia\(item.realCopies > 1 ? "s" : ""). Backup feito antes; a lista já foi reescaneada.", true); original = t }

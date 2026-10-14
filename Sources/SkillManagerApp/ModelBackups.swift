@@ -143,12 +143,12 @@ extension Model {
     }
 
     /// Editor novo: grava o SKILL.md INTEIRO em todas as copias identicas (backup antes; cabecalho invalido e recusado antes).
-    func saveDocWhole(_ item: CatalogItem, text: String) async -> String? {
+    func saveDocWhole(_ item: CatalogItem, text: String, original: String? = nil) async -> String? {
         let dirs = item.keys
         let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
         var result: String?
         do {
-            let n = try await Task.detached { try SkillDoc.saveWhole(dirs: dirs, text: text, backup: backup) }.value
+            let n = try await Task.detached { try SkillDoc.saveWhole(dirs: dirs, text: text, original: original, backup: backup) }.value
             await logSafely("info", "SKILL.md de \(item.name): arquivo inteiro salvo em \(n) cópia(s)")
         } catch {
             result = "\(error)"

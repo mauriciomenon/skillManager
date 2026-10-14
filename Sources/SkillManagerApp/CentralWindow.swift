@@ -106,7 +106,10 @@ extension CentralWindow {
                     Text(k == "lock" ? "Lock" : k == "configs" ? "Configs das ferramentas" : "Estado (decisões)").frame(width: 200, alignment: .leading)
                     Text("\(rows.count) cópia(s)").monospacedDigit()
                     if let last = rows.map(\.date).max() { Text("última: \(last.formatted(date: .abbreviated, time: .shortened))").foregroundStyle(skin.muted) }
-                    if k == "configs", let r = rows.max(by: { $0.date < $1.date }) { Button("Restaurar a última…") { model.restoringConfigs = r }.controlSize(.small) }
+                    if k == "configs", let r = rows.max(by: { $0.date < $1.date }) {
+                        Button("Restaurar a última…") { model.restoringConfigs = r }.controlSize(.small)
+                            .disabled(r.verification.manifestCorrupt || (r.verification.hasManifest && !r.verification.isOK))   // igual a tela classica
+                    }
                 }
             }
             Text("Abaixo: ações, log, todos os backups e a evolução (a mesma tela da interface clássica).").font(.caption).foregroundStyle(skin.muted)

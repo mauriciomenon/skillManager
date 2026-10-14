@@ -75,3 +75,19 @@ import Testing
     #expect(throws: SkillDoc.EditError.self) { try SkillDoc.saveWhole(dirs: [a.path], text: "---\nname: x\ndescription: a: b: c\n---\n", backup: bk) }
     #expect(try SkillDoc.read(dir: a.path) == good)                   // recusado = nada gravado
 }
+
+/// Revisao 4 (Codex): linha solta no cabecalho e recusada; arquivo mudado desde que o editor abriu NAO e sobrescrito.
+@Test func saveWholeRefusesLooseHeaderLineAndConcurrentChange() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("sw2-" + UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let a = root.appendingPathComponent("a/x")
+    try FileManager.default.createDirectory(at: a, withIntermediateDirectories: true)
+    let orig = "---\nname: x\ndescription: d\n---\n"
+    try orig.write(to: a.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+    let bk = Backup(root: root.appendingPathComponent("bk"))
+    #expect(throws: SkillDoc.EditError.self) { try SkillDoc.saveWhole(dirs: [a.path], text: "---\nname: x\ndescription: valida\nlinha sem dois pontos\n---\n", backup: bk) }
+    let mine = "---\nname: x\ndescription: nova\n---\n"
+    #expect(throws: SkillDoc.EditError.self) { try SkillDoc.saveWhole(dirs: [a.path], text: mine, original: "outra coisa", backup: bk) }
+    #expect(try SkillDoc.read(dir: a.path) == orig)
+    #expect(try SkillDoc.saveWhole(dirs: [a.path], text: mine, original: orig, backup: bk) == 1)
+}

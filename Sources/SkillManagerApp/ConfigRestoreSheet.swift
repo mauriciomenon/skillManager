@@ -51,6 +51,9 @@ struct ConfigRestoreSheet: View {
         }
         .padding(20).frame(width: 760, height: 560)
         .task {
+            // backup que nao confere com o proprio manifesto (truncado/alterado) nunca e oferecido, venha de onde vier o pedido
+            let v = row.verification
+            if v.manifestCorrupt || (v.hasManifest && !v.isOK) { error = "este backup não confere com o manifesto dele: \(v.summary). Nada será gravado."; return }
             let home = FileManager.default.homeDirectoryForCurrentUser, snap = row.url
             do { entries = try await Task.detached { try ConfigRestore.plan(snapshot: snap, home: home) }.value }
             catch { self.error = "backup ilegível (nada será gravado): \(error)" }
