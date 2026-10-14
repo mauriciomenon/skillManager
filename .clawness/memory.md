@@ -30,3 +30,4 @@
 - Usuario: tela nova = ABA/JANELA NOVA de teste; nunca substituir a existente sem ele aprovar depois de testar.
 - Duas GUIs (decisao 13/10): trabalhar na NOVA (CentralWindow); classica so muda se algo a deixar incompativel.
 - Tela: python3 -I .scratch/kcu.py batch (MCP do kimi-cu, sem roubar foco; captura+clique na MESMA sessao; rect ignorado: sips -c).
+- codex exec em background: sempre < /dev/null (senao trava em "Reading additional input from stdin"); docs/external-models.md.

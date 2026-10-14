@@ -25,3 +25,5 @@ Qualidade observada (para priorizar leitura): **Cursor (ask)**, **pi glm-5.3 max
 Rodada 3 (2026-10-12): `codex exec ... "Leia docs/review-prompt-2.md e execute..." > .scratch/rev2-codex.txt 2>&1` e `cursor-agent -p --trust --mode ask ... > .scratch/rev2-cursor.txt 2>&1`, ambos em background (~5 e ~9 min); a saída do Codex traz o log inteiro: o relatório está no FIM do arquivo. O Codex **criou um `AGENTS.md` não rastreado** (cópia do CLAUDE.md com "Claude"→"Codex") apesar de `-s read-only`: sempre conferir `git status --short` e apagar o que não é nosso.
 
 Contenção: nenhum modelo deve editar o repo. Depois de cada rodada: `git status --short` e conferir que só há arquivos nossos modificados.
+
+**Codex em segundo plano:** sempre `< /dev/null`. Sem isso ele fica parado em "Reading additional input from stdin..." (14/10, perdeu 30 min).
