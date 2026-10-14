@@ -64,7 +64,8 @@ struct GridPlaceholder: View {
     @State private var model = Model()
     @AppStorage("ui.newAtLaunch") private var newAtLaunch = false   // duas interfaces do mesmo app: a classica sempre; a nova se marcado
     var body: some Scene {
-        WindowGroup("Skill Manager", id: "main") { ContentView(model: model) }.defaultSize(width: 1480, height: 860)
+        // instancia unica (Window, nao WindowGroup): openWindow(id: "main") traz a existente; antes a grade restaurada abria outra
+        Window("Skill Manager", id: "main") { ContentView(model: model) }.defaultSize(width: 1480, height: 860)
             .commands {
                 CommandMenu("Skills") {
                     Button("Ver log") { model.showLog() }.keyboardShortcut("l", modifiers: [.command, .shift])
@@ -88,7 +89,7 @@ struct GridPlaceholder: View {
                     Button("Reescanear") { Task { await model.rescan() } }.keyboardShortcut("r", modifiers: .command)
                 }
             }
-        // Depois do WindowGroup: a primeira cena e a que abre ao iniciar.
+        // Depois da principal: a primeira cena e a que abre ao iniciar.
         Window("Skill Manager (nova interface)", id: "central") {
             Group {
                 if model.items.isEmpty { GridPlaceholder() } else { CentralWindow(model: model) }
