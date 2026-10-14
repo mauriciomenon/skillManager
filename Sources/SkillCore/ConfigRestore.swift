@@ -63,15 +63,25 @@ public enum ConfigRestore {
         for (n, r) in ready.enumerated() {
             do { try backup.safeEdit(r.target, reason: "config-restore") { _ in r.data } }
             catch {
-                var stuck: [String] = []
-                for done in ready[..<n].reversed() {
-                    do { try backup.safeEdit(done.target, reason: "config-restore-undo") { _ in done.old } }
-                    catch { stuck.append(done.target.lastPathComponent) }
-                }
+                let stuck = rollBack(ready[..<n].reversed().map { (target: $0.target, wrote: $0.data, old: $0.old) }, backup: backup)
                 let tail = stuck.isEmpty ? "nada foi alterado" : "ficaram restaurados (desfaça pelos backups): \(stuck.joined(separator: ", "))"
                 throw ToolConfig.EditError.verifyFailed("\(r.target.lastPathComponent): \(error); \(tail)")
             }
         }
         return ready.count
+    }
+
+    /// Devolve cada arquivo ao `old`, mas SO se ele ainda e exatamente o que gravamos (`wrote`): se a ferramenta mexeu depois,
+    /// e conflito e a mudanca dela fica. Retorna os que nao voltaram.
+    static func rollBack(_ done: [(target: URL, wrote: Data, old: Data)], backup: Backup) -> [String] {
+        var stuck: [String] = []
+        for d in done {
+            do { try backup.safeEdit(d.target, reason: "config-restore-undo") { cur in
+                guard cur == d.wrote else { throw ToolConfig.EditError.verifyFailed("\(d.target.lastPathComponent) mudou depois de restaurado") }
+                return d.old
+            } }
+            catch { stuck.append(d.target.lastPathComponent) }
+        }
+        return stuck
     }
 }

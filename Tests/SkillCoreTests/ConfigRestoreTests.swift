@@ -33,6 +33,21 @@ import Testing
     #expect(throws: ToolConfig.EditError.self) { try ConfigRestore.apply(bad, home: home, backup: bk) }
 }
 
+/// Revisao 6 (Codex P1): a volta nao apaga o que a ferramenta gravou DEPOIS da restauracao; volta so o que ainda e nosso.
+@Test func configRollBackKeepsAChangeMadeAfterTheRestore() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("rb-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let mine = root.appendingPathComponent("a.json"), theirs = root.appendingPathComponent("b.json")
+    try Data("restaurado".utf8).write(to: mine)
+    try Data("ferramenta mexeu".utf8).write(to: theirs)
+    let stuck = ConfigRestore.rollBack([(mine, Data("restaurado".utf8), Data("antes".utf8)), (theirs, Data("restaurado".utf8), Data("antes".utf8))],
+                                       backup: Backup(root: root.appendingPathComponent("bk")))
+    #expect(stuck == ["b.json"])
+    #expect(try String(contentsOf: mine, encoding: .utf8) == "antes")
+    #expect(try String(contentsOf: theirs, encoding: .utf8) == "ferramenta mexeu")
+}
+
 /// P-7: o segundo arquivo falha ao gravar (pasta sem escrita) -> o primeiro, ja restaurado, volta ao conteudo de antes.
 @Test func configRestoreFailingMidwayRollsBackWhatWasWritten() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("cr-\(UUID().uuidString)")
