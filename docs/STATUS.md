@@ -12,7 +12,7 @@ Testes automatizados: 80 (core). A UI é verificada à mão no app empacotado (`
 | Busca | **feito** | Aproximada (tolerância ajustável) ou Regex; nome, descrição, origem, aviso e, opcionalmente, o conteúdo do SKILL.md |
 | Filtros combináveis (ferramenta, tipo, estado, origem) + seleção (tudo/nenhuma/inverter) | **feito** | Falta salvar um filtro como "visão" |
 | Avisos explicados (o que é, efeito, o que fazer) | **feito** | 11 códigos. Falta **corrigir** o aviso por você (ex.: encurtar a descrição) |
-| Origem real (npx skills / plugin / cópia de plugin / embutida / desconhecida) | **parcial** | Cópia de plugin descoberta por hash igual. Falta: reconhecer outros instaladores (marketplaces de cada ferramenta, `git clone`) |
+| Origem real (npx skills / plugin / cópia de plugin / embutida / pasta própria de ferramenta / desconhecida) | **feito** | Cópia de plugin por hash igual; "pasta própria de X" pelo caminho. Integração com marketplaces NÃO foi pedida (só possível no futuro; se vier, respeitar a política de privacidade de cada um) |
 | Escolher colunas visíveis, agrupar, visões salvas | **feito** | Exportar a lista: falta |
 | Ler o SKILL.md dentro do app, buscar no conteúdo | **feito** | Edição pelo app: description e name; o resto abre no editor padrão |
 | Orçamento de contexto (tokens por ferramenta) | **feito** | Página da ferramenta: total e as 3 mais pesadas; coluna Tokens; gráfico de evolução |
