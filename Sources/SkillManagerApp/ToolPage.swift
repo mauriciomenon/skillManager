@@ -90,7 +90,7 @@ struct ToolHeader: View {
     /// Entradas por skill na config desta ferramenta (so Codex e Claude Code tem formato conhecido).
     @ViewBuilder private var configRow: some View {
         let refs = model.configRefs.filter { $0.tool == tool }
-        if let fam = Model.configFamily(tool), let e = model.jsonConfigErrors[fam] ?? model.configRefsError {
+        if let fam = Model.configFamily(tool), let e = model.jsonConfigErrors[fam] ?? (["claude-code", "codex"].contains(fam) ? model.configRefsError : nil) {
             Label("Config ilegível: \(e)", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(skin.bad)
         } else if !refs.isEmpty {
             HStack(spacing: 10) {

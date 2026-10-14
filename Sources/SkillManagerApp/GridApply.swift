@@ -36,6 +36,7 @@ extension Model {
                 let on = await applyConfigOff(pick(p.configOn[fam]), family: fam, off: false)
                 configChanged += off.items.count + on.items.count
                 batch.record(fam, off)   // so o que DE FATO desligou entra no desfazer (falha nao vira "religar" algo ja desligado antes)
+                if !on.items.isEmpty { batch.reenabled = (batch.reenabled ?? [:]).merging([fam: Set(on.items.map(\.key))]) { $0.union($1) } }
             }
             lastConfigBatch = batch
             // sem atalhos nesta leva: o desfazer religa e NAO volta a leva anterior. Com atalhos: a proposta (keepsConfigBatch) vira a
@@ -78,7 +79,10 @@ struct ConfigBatch: Codable, Equatable {
     /// Familias JSON (`ToolConfig.jsonFamilies`) -> chaves dos itens desligados. Opcional: lote gravado antes ainda decodifica.
     var json: [String: Set<String>]? = nil
 
-    var count: Int { claude.count + codex.count + (json ?? [:]).values.reduce(0) { $0 + $1.count } }
+    /// Familia -> chaves que a leva RELIGOU (ex.: remover uma celula "desligada" limpa a linha da config): o desfazer desliga de novo.
+    var reenabled: [String: Set<String>]? = nil
+
+    var count: Int { claude.count + codex.count + (json ?? [:]).values.reduce(0) { $0 + $1.count } + (reenabled ?? [:]).values.reduce(0) { $0 + $1.count } }
     var isEmpty: Bool { count == 0 }
     /// Acrescenta o que `applyConfigOff(off: true)` DE FATO desligou nesta familia.
     mutating func record(_ family: String, _ r: Model.ConfigOffResult) {

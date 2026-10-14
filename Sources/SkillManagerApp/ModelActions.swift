@@ -160,6 +160,12 @@ extension Model {
                 let rest = keys.subtracting(r.items.map(\.key))
                 if !rest.isEmpty { left.json = (left.json ?? [:]).merging([fam: rest]) { $1 } }
             }
+            // o que a leva RELIGOU (ex.: grade removeu uma celula desligada) volta a ficar desligado
+            for (fam, keys) in (b.reenabled ?? [:]).sorted(by: { $0.key < $1.key }) {
+                let r = await applyConfigOff(items.filter { keys.contains($0.key) }, family: fam, off: true)
+                let rest = keys.subtracting(r.items.map(\.key))
+                if !rest.isEmpty { left.reenabled = (left.reenabled ?? [:]).merging([fam: rest]) { $1 } }
+            }
             if !left.isEmpty {
                 lastConfigBatch = left
                 note("\(left.count) skill(s) não religaram: use “Desfazer último” de novo")

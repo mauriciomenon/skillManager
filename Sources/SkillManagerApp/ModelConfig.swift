@@ -68,7 +68,11 @@ extension Model {
         let refs = configRefs
         // pi desliga por caminho (`ToolConfig.offKey`); as outras pelo nome
         let names = off ? Set(pick.map { i in json.map { ToolConfig.offKey(i, family: $0, home: home) } ?? i.name })
-            : Set(pick.flatMap { [$0.name] + (claude ? cause($0).keys : ToolConfig.jsonOffCause($0, family: family, refs: refs)) })
+            // so as chaves da CAUSA (o nome entra so se e a causa): tirar o nome sempre religava tambem uma homonima desligada a mao
+            : Set(pick.flatMap { i -> [String] in
+                let c = Array(claude ? cause(i).keys : ToolConfig.jsonOffCause(i, family: family, refs: refs))
+                return c.isEmpty ? [i.name] : c
+            })
         let files = ToolConfig.codexFiles(copies: pick.flatMap(\.codexCopies), off: off, refs: refs, only: onlyCodexFiles)
         if codex && files.isEmpty { return ([], []) }
         do {
