@@ -36,7 +36,7 @@ public enum ToolConfig {
         ".claude/settings.json", ".codex/config.toml", ".hermes/config.yaml", ".gemini/settings.json", ".cursor/cli-config.json",
         ".config/opencode/opencode.json", ".factory/settings.json", ".qwen/settings.json", ".kimi/config.toml", ".config/goose/config.yaml",
         ".pi/agent/settings.json", ".omp/agent/settings.json", ".continue/config.yaml", ".config/crush/crush.json",
-        ".copilot/settings.json",
+        ".copilot/settings.json", ".config/kilo/kilo.jsonc",
     ]
     public static func mainConfigs(home: URL) -> [URL] {
         mainConfigPaths.map { home.appendingPathComponent($0) }.filter {

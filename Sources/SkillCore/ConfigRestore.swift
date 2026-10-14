@@ -48,8 +48,8 @@ public enum ConfigRestore {
             // vazio no lugar de uma config com conteudo = copia truncada (TOML/YAML nao tem validador aqui): recusa
             // backup VAZIO nunca e restaurado (nem quando o atual nao pode ser lido para comparar)
             if new.isEmpty { throw ToolConfig.EditError.verifyFailed("\(e.rel) (backup vazio)") }
-            if e.rel.hasSuffix(".json") {   // nunca gravar JSON quebrado numa ferramenta
-                guard (try? JSONSerialization.jsonObject(with: new)) != nil else { throw ToolConfig.EditError.verifyFailed(e.rel) }
+            if e.rel.hasSuffix(".json") || e.rel.hasSuffix(".jsonc") {   // nunca gravar JSON quebrado numa ferramenta (JSONC vale)
+                guard (try? JSONText([UInt8](new))) != nil else { throw ToolConfig.EditError.verifyFailed(e.rel) }
             }
             // a previa mostrou o diff contra o arquivo DAQUELE momento: se a ferramenta mexeu nele depois, refazer a previa
             let old = try Data(contentsOf: target)

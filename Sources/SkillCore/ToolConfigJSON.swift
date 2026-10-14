@@ -23,6 +23,7 @@ extension ToolConfig {
         .init(family: "github-copilot", name: "Copilot CLI", file: ".copilot/settings.json", path: ["disabledSkills"], kind: .nameArray),
         .init(family: "crush", name: "Crush", file: ".config/crush/crush.json", path: ["options", "disabled_skills"], kind: .nameArray),
         .init(family: "opencode", name: "OpenCode", file: ".config/opencode/opencode.json", path: ["permission", "skill"], kind: .permissionDeny),
+        .init(family: "kilo", name: "Kilo Code", file: ".config/kilo/kilo.jsonc", path: ["permission", "skill"], kind: .permissionDeny),
     ]
     public static func jsonFamily(_ family: String) -> JSONSkillConfig? { jsonFamilies.first { $0.family == family } }
 
