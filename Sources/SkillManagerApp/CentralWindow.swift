@@ -13,6 +13,12 @@ struct CentralWindow: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // grade sempre a um clique (pedido do usuario): todas as skills; filtrar e selecionar em lote dentro dela
+            HStack {
+                Spacer()
+                Button { model.gridItems = Model.ItemGroup(items: model.items) } label: { Label("Grade skills × ferramentas", systemImage: "square.grid.3x3") }
+                    .disabled(model.items.isEmpty).help("Abre a grade com todas as skills (⇧⌘T)")
+            }.controlSize(.small).padding(.horizontal, 12).padding(.top, 8)
             TabView(selection: $tab) {
                 NewSkillsTab(model: model, picked: $picked, openEditor: { tab = "editor" }).tabItem { Text("Skills") }.tag("skills")
                 // Saude: sugestoes (proposta de atalhos com aprovacao) + problemas por tipo, num lugar so

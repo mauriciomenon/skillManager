@@ -38,6 +38,53 @@ struct GridWindow: View {
     private var labelOverhang: CGFloat { headerHeight / tan(.pi / 3) + 8 }
     private var contentWidth: CGFloat { nameWidth + gridWidth + labelOverhang }
 
+    // MARK: selecao para operacoes em lote (clique = so esta; ⌘ = alterna; ⇧ = intervalo desde a ultima)
+    @State private var selRows: Set<String> = []
+    @State private var selCols: Set<Int> = []
+    @State private var anchorRow: String?
+    @State private var anchorCol: Int?
+    private func pick<T: Hashable>(_ v: T, in order: [T], sel: inout Set<T>, anchor: inout T?) {
+        let m = NSEvent.modifierFlags
+        if m.contains(.shift), let a = anchor, let ia = order.firstIndex(of: a), let ib = order.firstIndex(of: v) {
+            sel.formUnion(order[min(ia, ib)...max(ia, ib)])
+        } else if m.contains(.command) {
+            if sel.contains(v) { sel.remove(v) } else { sel.insert(v) }
+            anchor = v
+        } else {
+            sel = sel == [v] ? [] : [v]
+            anchor = v
+        }
+    }
+    /// Linhas alvo de uma acao: a selecao (se a linha clicada faz parte dela) ou so a linha; sem linha clicada = selecao ou mostradas.
+    private func targetRows(_ i: CatalogItem? = nil) -> [CatalogItem] {
+        if let i, !selRows.contains(i.key) { return [i] }
+        return selRows.isEmpty ? rows : rows.filter { selRows.contains($0.key) }
+    }
+    private func targetCols(_ c: Int? = nil) -> [Int] {
+        if let c, !selCols.contains(c) { return [c] }
+        return selCols.isEmpty ? cols : cols.filter { selCols.contains($0) }
+    }
+    private func apply(_ w: ToolGrid.Want?, rows rs: [CatalogItem], cols cs: [Int]) {
+        for i in rs { for c in cs { if let w { set(i, c, w) } else { wanted[i.key]?[tools[c]] = nil } } }
+        for i in rs where wanted[i.key]?.isEmpty == true { wanted[i.key] = nil }
+    }
+    /// Barra de lote: aparece com qualquer selecao; vale para linhas x colunas selecionadas (sem colunas = todas mostradas).
+    @ViewBuilder private var selectionBar: some View {
+        if !selRows.isEmpty || !selCols.isEmpty {
+            let rs = targetRows(), cs = targetCols()
+            HStack(spacing: 8) {
+                Text("Seleção: \(rs.count) skill(s) × \(cs.count) ferramenta(s)").font(.callout.weight(.medium))
+                Button("Ligar") { apply(.on, rows: rs, cols: cs) }
+                Button("Desligar na config") { apply(.off, rows: rs, cols: cs) }
+                Button("Remover") { apply(.removed, rows: rs, cols: cs) }
+                Button("Voltar ao atual") { apply(nil, rows: rs, cols: cs) }
+                Button("Limpar seleção") { selRows = []; selCols = [] }
+                Spacer()
+                Text("Só marca; nada muda até “Aplicar”.").font(.caption).foregroundStyle(skin.muted)
+            }.controlSize(.small)
+        }
+    }
+
     private func set(_ i: CatalogItem, _ col: Int, _ w: ToolGrid.Want) {
         guard let c = now[i.key]?[col] else { return }
         let t = tools[col]
@@ -61,6 +108,7 @@ struct GridWindow: View {
                 Spacer()
                 Text("\(rows.count) skills · \(tools.count) ferramentas").font(.caption).foregroundStyle(skin.muted)
             }.controlSize(.small)
+            selectionBar
             grid
             footer
         }
@@ -171,12 +219,16 @@ struct GridWindow: View {
             Text("Skill").font(.caption.weight(.semibold)).padding(.leading, 8).frame(width: nameWidth, height: headerHeight, alignment: .bottomLeading)
             ForEach(cols, id: \.self) { col in
                 let t = tools[col]
-                Color.clear.frame(width: cellWidth, height: headerHeight).contentShape(Rectangle())
+                (selCols.contains(col) ? skin.accent.opacity(0.12) : Color.clear).frame(width: cellWidth, height: headerHeight).contentShape(Rectangle())
+                    .onTapGesture { pick(col, in: cols, sel: &selCols, anchor: &anchorCol) }
+                    .help("Clique seleciona a coluna (⌘ alterna, ⇧ intervalo); clique direito: ações")
                     .contextMenu {
-                        Button("Ligar \(t) nas \(rows.count) skills mostradas") { for i in rows { set(i, col, .on) } }
-                        Button("Desligar na config de \(t) nas \(rows.count) skills mostradas") { for i in rows { set(i, col, .off) } }
-                        Button("Remover de \(t) nas \(rows.count) skills mostradas") { for i in rows { set(i, col, .removed) } }
-                        Button("Voltar a coluna ao estado atual") { for i in rows { wanted[i.key]?[t] = nil } }
+                        let cs = targetCols(col), rs = targetRows()
+                        let what = cs.count == 1 ? t : "\(cs.count) ferramentas"
+                        Button("Ligar em \(what) nas \(rs.count) skills") { apply(.on, rows: rs, cols: cs) }
+                        Button("Desligar na config de \(what) nas \(rs.count) skills") { apply(.off, rows: rs, cols: cs) }
+                        Button("Remover de \(what) nas \(rs.count) skills") { apply(.removed, rows: rs, cols: cs) }
+                        Button("Voltar ao estado atual") { apply(nil, rows: rs, cols: cs) }
                     }
             }
         }
@@ -188,7 +240,8 @@ struct GridWindow: View {
                     var c = ctx
                     c.translateBy(x: nameWidth + CGFloat(pos) * cellWidth + cellWidth / 2, y: size.height - 6)
                     c.rotate(by: .degrees(-60))
-                    c.draw(Text(t).font(.caption2).foregroundStyle(direct.contains(t) ? skin.accent : skin.fg), at: .zero, anchor: .leading)
+                    c.draw(Text(t).font(selCols.contains(col) ? .caption2.weight(.bold) : .caption2)
+                        .foregroundStyle(selCols.contains(col) || direct.contains(t) ? skin.accent : skin.fg), at: .zero, anchor: .leading)
                 }
             }
         }
@@ -202,18 +255,27 @@ struct GridWindow: View {
                 if i.isProtected { Image(systemName: "lock.shield").font(.caption2).foregroundStyle(skin.muted) }
                 Text(i.name).font(.callout).lineLimit(1).truncationMode(.middle)
             }
-            .padding(.leading, 8).frame(width: nameWidth, alignment: .leading).contentShape(Rectangle())
+            .padding(.leading, 8).frame(width: nameWidth, alignment: .leading)
+            .background(selRows.contains(i.key) ? skin.accent.opacity(0.15) : Color.clear)
+            .contentShape(Rectangle())
+            .onTapGesture { pick(i.key, in: rows.map(\.key), sel: &selRows, anchor: &anchorRow) }
             .contextMenu {
-                Button("Ligar em todas as ferramentas mostradas (onde dá)") { for c in cols { set(i, c, .on) } }
-                Button("Desligar na config em todas as mostradas") { for c in cols { set(i, c, .off) } }
-                Button("Remover de todas as mostradas") { for c in cols { set(i, c, .removed) } }
-                Button("Voltar a linha ao estado atual") { wanted[i.key] = nil }
+                let rs = targetRows(i), cs = targetCols()
+                let what = rs.count == 1 ? "“\(i.name)”" : "\(rs.count) skills"
+                let whereTo = cs.count == cols.count ? "todas as ferramentas mostradas" : "\(cs.count) ferramenta(s) selecionada(s)"
+                Button("Ligar \(what) em \(whereTo) (onde dá)") { apply(.on, rows: rs, cols: cs) }
+                Button("Desligar \(what) na config de \(whereTo)") { apply(.off, rows: rs, cols: cs) }
+                Button("Remover \(what) de \(whereTo)") { apply(.removed, rows: rs, cols: cs) }
+                Button("Voltar \(what) ao estado atual") { apply(nil, rows: rs, cols: cs) }
             }
             Canvas { ctx, _ in
                 for (pos, col) in cols.enumerated() where cells.indices.contains(col) {
                     let c = cells[col]
                     let mark = w[tools[col]], changed = mark.map { $0 != ToolGrid.want(c) } ?? false
                     let (name, color) = changed ? (mark == .on ? "checkmark.circle" : mark == .off ? "power.circle" : "trash.circle", skin.accent) : look(c)
+                    if selCols.contains(col) {   // faixa da coluna selecionada
+                        ctx.fill(Path(CGRect(x: CGFloat(pos) * cellWidth, y: 0, width: cellWidth, height: rowHeight)), with: .color(skin.accent.opacity(0.10)))
+                    }
                     let center = CGPoint(x: CGFloat(pos) * cellWidth + cellWidth / 2, y: rowHeight / 2)
                     var img = ctx.resolve(Image(systemName: name))
                     img.shading = .color(c == .absent && !changed ? color.opacity(0.35) : color)
