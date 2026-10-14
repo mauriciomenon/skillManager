@@ -23,7 +23,12 @@ public struct CatalogItem: Identifiable, Hashable, Sendable {
     public let restrictedTo: [String]?   // regra "so estas ferramentas" (skill_compat)
 
     /// Plugin dono da skill, lido do caminho (`.../<plugin>[/<versao|sha>]/skills/<skill>`): distingue "access" de plugins diferentes.
-    public var container: String? {
+    public var container: String? { if let c = cachedContainer { return c }; return computeContainer() }
+    /// Caches preenchidos pelo catalogo (`cachePathFacts`): `container`/`bundledIn` eram recalculados (caminho + regex) a cada
+    /// filtro/ordenacao e apareciam no topo do `sample`. Itens montados a mao (testes) caem no calculo.
+    var cachedContainer: String??, cachedBundledIn: String??
+    mutating func cachePathFacts() { cachedContainer = .some(computeContainer()); cachedBundledIn = .some(computeBundledIn()) }
+    func computeContainer() -> String? {
         guard kind == .plugin else { return nil }
         let c = URL(fileURLWithPath: key).pathComponents
         guard let i = c.lastIndex(of: "skills"), i > 0 else { return nil }
@@ -72,7 +77,8 @@ public struct CatalogItem: Identifiable, Hashable, Sendable {
         case unknown                // nenhuma evidencia: instalada a mao ou por outro meio
     }
     /// `<tool>/skills/.system/<skill>`: skills que a propria ferramenta traz.
-    public var bundledIn: String? {
+    public var bundledIn: String? { if let b = cachedBundledIn { return b }; return computeBundledIn() }
+    func computeBundledIn() -> String? {
         let c = URL(fileURLWithPath: key).pathComponents
         guard let i = c.firstIndex(of: ".system"), i >= 2 else { return nil }
         return c[i - 2].trimmingCharacters(in: CharacterSet(charactersIn: "."))
@@ -110,11 +116,16 @@ public struct CatalogItem: Identifiable, Hashable, Sendable {
     /// Ferramentas que a enxergam FORA da lista permitida (`<tool>:system` conta como `<tool>`). Vazio = sem regra ou tudo certo.
     public var misplacedTools: [String] {
         guard let only = restrictedTo else { return [] }
-        return harnesses.filter { !only.contains(String($0.split(separator: ":").first ?? Substring($0))) }
+        return activeHarnesses.filter { !only.contains(String($0.split(separator: ":").first ?? Substring($0))) }
     }
     public var inDepot: Bool { tools.contains("agents") }
     /// Ferramentas que de fato USAM a skill (o deposito e armazenamento, nao um harness).
     public var harnesses: [String] { tools.filter { $0 != "agents" } }
+    /// Ferramentas que enxergam a skill mas a DESLIGAM na propria config (Claude `skillOverrides`, Codex `enabled = false`).
+    /// Preenchido por `ToolConfig.applyingConfigOff`.
+    public internal(set) var configOff: Set<String> = []
+    /// Ferramentas que de fato a CARREGAM (enxergam e nao desligaram na config).
+    public var activeHarnesses: [String] { harnesses.filter { !configOff.contains($0) } }
 }
 
 /// Filtros da barra lateral. Predicado puro (testavel), sem UI.
@@ -241,7 +252,8 @@ public extension Database {
                 out[i].tools = Set(out[i].tools).union(it.tools).sorted(); out[i].copies += it.copies; out[i].health = max(out[i].health, it.health)
             } else { var first = it; first.key = k; at[k] = out.count; out.append(first) }
         }
-        return out
+        // `key` nao muda mais daqui em diante: agora sim guardar o que se deduz do caminho (filtros/ordenacao leem toda hora)
+        return out.map { var i = $0; i.cachePathFacts(); return i }
     }
 
     /// Problemas e exposicoes de UM item (sob demanda, quando o usuario o seleciona).

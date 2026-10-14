@@ -79,6 +79,57 @@ public enum ToolConfig {
         return out
     }
 
+    /// Acrescenta um bloco `enabled = false` por caminho (tira antes os blocos ja existentes desses caminhos).
+    /// Caminho com aspas, barra invertida ou quebra de linha e recusado: evita injetar TOML (o leitor tambem nao desescapa).
+    public static func addCodexOff(_ text: String, paths: Set<String>) throws -> String {
+        guard !paths.isEmpty else { return text }
+        guard !paths.contains(where: { $0.contains { "\"\\\n\r".contains($0) } }) else { throw EditError.unexpectedFormat("caminho da skill (aspas, barra invertida ou quebra de linha)") }
+        // `skills.config` ja definido de OUTRO jeito (`config = [...]` em [skills], `skills.config = ...` ou `skills = {...}`):
+        // acrescentar [[skills.config]] deixaria o TOML invalido. O editor textual so preserva a forma de blocos: recusa.
+        var table = ""
+        for raw in text.components(separatedBy: "\n") {
+            let l = raw.trimmingCharacters(in: .whitespaces)
+            if l.hasPrefix("[") { table = l; continue }
+            let key = l.split(separator: "=", maxSplits: 1).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+            if (table == "[skills]" && key == "config") || (table.isEmpty && (key == "skills" || key == "skills.config")) {
+                throw EditError.unexpectedFormat("config.toml do Codex (skills.config escrito em outra forma; edite à mão)")
+            }
+        }
+        var out = try removeCodexRefs(text, paths: paths)
+        let before = codexRefs(out).map(\.path)
+        if !out.isEmpty, !out.hasSuffix("\n") { out += "\n" }
+        for p in paths.sorted() { out += "\n[[skills.config]]\nenabled = false\npath = \"\(p)\"\n" }
+        let after = codexRefs(out)
+        guard after.map(\.path) == before + paths.sorted(),
+              after.suffix(paths.count).allSatisfy({ $0.enabled == "enabled = false" }) else { throw EditError.verifyFailed("config.toml do Codex") }
+        return out
+    }
+
+    /// Desliga (`off = true`) ou religa skills SO no Codex, editando `~/.codex/config.toml` com backup.
+    /// `skillFiles` = caminhos dos SKILL.md (o Codex resolve atalhos dos dois lados, entao o caminho real serve).
+    /// Religar remove TODO bloco da skill: tanto o caminho real quanto um caminho por atalho que aponte para ela.
+    public static func setCodexOff(_ skillFiles: Set<String>, off: Bool, home: URL, backup: Backup) throws {
+        let file = codexFile(home: home)
+        if !off && !FileManager.default.fileExists(atPath: file.path) { return }      // sem config: nada desligado
+        var created = false
+        if off && !FileManager.default.fileExists(atPath: file.path) {
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: file, options: .withoutOverwriting)                   // arquivo novo e vazio; a escrita real passa pelo safeEdit
+            created = true
+        }
+        // Se a edicao falhar, o arquivo vazio que ESTA chamada criou sai (nada no disco diferente do que o status diz).
+        do { try edit() } catch { if created { try? FileManager.default.removeItem(at: file) }; throw error }
+        func edit() throws { try backup.safeEdit(file, reason: off ? "codex-off" : "codex-on") { old in
+            guard let s = String(data: old, encoding: .utf8) else { throw EditError.unexpectedFormat("config.toml do Codex") }
+            if off { return Data(try addCodexOff(s, paths: skillFiles).utf8) }
+            // compara pela PASTA resolvida: resolvingSymlinksInPath nao resolve nada se o SKILL.md em si nao existir
+            func dir(_ p: String) -> String { URL(fileURLWithPath: p).deletingLastPathComponent().resolvingSymlinksInPath().path }
+            let real = Set(skillFiles.map(dir))
+            let drop = Set(codexRefs(s).map(\.path).filter { real.contains(dir($0)) })
+            return Data(try removeCodexRefs(s, paths: drop.union(skillFiles)).utf8)
+        } }
+    }
+
     // MARK: Claude Code (JSON; edicao por linha dentro de "skillOverrides", conferida com JSONSerialization)
     public static func claudeOverrides(_ text: String) throws -> [String: String] {
         guard let obj = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { throw EditError.unexpectedFormat("settings.json") }
@@ -157,6 +208,103 @@ public enum ToolConfig {
         try backup.safeEdit(claudeFile(home: home), reason: off ? "claude-off" : "claude-on") { old in
             guard let s = String(data: old, encoding: .utf8) else { throw EditError.unexpectedFormat("settings.json") }
             return Data((off ? try addClaudeOverrides(s, names: names) : try removeClaudeOverrides(s, names: names)).utf8)
+        }
+    }
+
+    /// Marca em cada item as ferramentas cuja CONFIG o desliga (Claude: `skillOverrides` "off" pelo nome ou pasta; Codex:
+    /// `enabled = false` pelo caminho do SKILL.md). Caminhos comparados com atalhos resolvidos, como o proprio Codex faz
+    /// (codex-rs `config/src/skills_config.rs` e `ext/skills/src/loader/host.rs` canonizam os dois lados). Idempotente.
+    public static func applyingConfigOff(_ items: [CatalogItem], refs: [ConfigRef], disabledPluginRoots: [String] = []) -> [CatalogItem] {
+        let claude = Set(refs.filter { $0.kind == .claudeOverride && $0.value == "off" }.map(\.key))
+        let codex = Set(refs.filter { $0.kind == .codexSkillPath && $0.value.filter { !$0.isWhitespace } == "enabled=false" }
+            .map { URL(fileURLWithPath: $0.key).deletingLastPathComponent().resolvingSymlinksInPath().path })
+        return items.map { item in
+            var i = item
+            var off = Set<String>()
+            let inOffPlugin = i.kind == .plugin && i.keys.contains { k in disabledPluginRoots.contains { k == $0 || k.hasPrefix($0 + "/") } }
+            if claude.contains(i.name) || claude.contains(i.dir) || inOffPlugin { off.formUnion(i.harnesses.filter { $0.hasPrefix("claude-code") }) }
+            if !codex.isEmpty, i.keys.contains(where: { codex.contains(URL(fileURLWithPath: $0).resolvingSymlinksInPath().path) }) {
+                off.formUnion(i.harnesses.filter { $0.hasPrefix("codex") })
+            }
+            i.configOff = off
+            return i
+        }
+    }
+
+    // MARK: Plugins do Claude (`enabledPlugins`: "plugin@loja": true/false)
+    /// Plugins instalados (chaves de `~/.claude/plugins/installed_plugins.json`). Arquivo ausente = nenhum; ilegivel PROPAGA.
+    public static func installedClaudePlugins(home: URL) throws -> [String] {
+        let f = home.appendingPathComponent(".claude/plugins/installed_plugins.json")
+        guard FileManager.default.fileExists(atPath: f.path) else { return [] }
+        guard let obj = try JSONSerialization.jsonObject(with: Data(contentsOf: f)) as? [String: Any],
+              let plugins = obj["plugins"] as? [String: Any] else { throw EditError.unexpectedFormat("installed_plugins.json") }
+        return plugins.keys.sorted()
+    }
+
+    /// Pastas instaladas (atalhos resolvidos) dos plugins DESLIGADOS em `enabledPlugins`: as skills la dentro o Claude nao carrega.
+    /// Arquivos ausentes = nenhum; ilegivel PROPAGA.
+    public static func disabledPluginRoots(home: URL) throws -> [String] {
+        let s = claudeFile(home: home), f = home.appendingPathComponent(".claude/plugins/installed_plugins.json")
+        guard FileManager.default.fileExists(atPath: s.path), FileManager.default.fileExists(atPath: f.path) else { return [] }
+        let off = Set(try claudePlugins(String(contentsOf: s, encoding: .utf8)).filter { !$0.value }.keys)
+        guard !off.isEmpty else { return [] }
+        guard let obj = try JSONSerialization.jsonObject(with: Data(contentsOf: f)) as? [String: Any],
+              let plugins = obj["plugins"] as? [String: Any] else { throw EditError.unexpectedFormat("installed_plugins.json") }
+        return plugins.filter { off.contains($0.key) }.values.compactMap { $0 as? [[String: Any]] }.flatMap { $0 }
+            .compactMap { ($0["installPath"] as? String).map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path } }
+    }
+
+    public static func claudePlugins(_ text: String) throws -> [String: Bool] {
+        guard let obj = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else { throw EditError.unexpectedFormat("settings.json") }
+        return (obj["enabledPlugins"] as? [String: Any] ?? [:]).compactMapValues { $0 as? Bool }
+    }
+
+    /// Liga/desliga plugins no bloco `enabledPlugins` (uma entrada por linha). Plugin ausente do bloco e acrescentado.
+    /// Conferido: o JSON novo = antigo com essas chaves trocadas, nada mais muda.
+    public static func setClaudePlugins(_ text: String, _ changes: [String: Bool]) throws -> String {
+        guard !changes.isEmpty else { return text }
+        guard changes.keys.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isLetter || $0.isNumber || "@._:-".contains($0) } }) else {
+            throw EditError.unexpectedFormat("nome de plugin")
+        }
+        var lines = text.components(separatedBy: "\n")
+        if !text.contains("\"enabledPlugins\"") {   // bloco ausente: cria logo depois da primeira linha "{" (como em skillOverrides)
+            guard let open = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "{" }) else { throw EditError.unexpectedFormat("settings.json") }
+            let hasMore = lines[(open + 1)...].contains { !$0.trimmingCharacters(in: .whitespaces).isEmpty && !$0.trimmingCharacters(in: .whitespaces).hasPrefix("}") }
+            lines.insert(contentsOf: ["  \"enabledPlugins\": {", "  }" + (hasMore ? "," : "")], at: open + 1)
+        }
+        guard let start = lines.firstIndex(where: { $0.contains("\"enabledPlugins\"") && $0.hasSuffix("{") }),
+              let end = lines[(start + 1)...].firstIndex(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("}") })
+        else { throw EditError.unexpectedFormat("settings.json (enabledPlugins precisa de uma entrada por linha)") }
+        let entry = try NSRegularExpression(pattern: #"^(\s*)"((?:[^"\\]|\\.)*)"\s*:\s*(true|false)\s*,?\s*$"#)
+        var todo = changes, body: [String] = []
+        for l in lines[(start + 1)..<end] where !l.trimmingCharacters(in: .whitespaces).isEmpty {
+            let ns = l as NSString
+            guard let m = entry.firstMatch(in: l, range: NSRange(location: 0, length: ns.length)) else {
+                throw EditError.unexpectedFormat("settings.json (linha não reconhecida em enabledPlugins)")
+            }
+            let key = ns.substring(with: m.range(at: 2))
+            let v = todo.removeValue(forKey: key).map { $0 ? "true" : "false" } ?? ns.substring(with: m.range(at: 3))
+            body.append(ns.substring(with: m.range(at: 1)) + "\"\(key)\": \(v)")
+        }
+        let indent = String(lines[start].prefix { $0 == " " }) + "  "
+        for (k, v) in todo.sorted(by: { $0.key < $1.key }) { body.append("\(indent)\"\(k)\": \(v)") }
+        lines.replaceSubrange((start + 1)..<end, with: body.enumerated().map { $0.offset < body.count - 1 ? $0.element + "," : $0.element })
+        let out = lines.joined(separator: "\n")
+        guard let a = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+              let b = try? JSONSerialization.jsonObject(with: Data(out.utf8)) as? NSDictionary else { throw EditError.verifyFailed("settings.json") }
+        var expected = a
+        var ep = a["enabledPlugins"] as? [String: Any] ?? [:]
+        for (k, v) in changes { ep[k] = v }
+        expected["enabledPlugins"] = ep
+        guard (expected as NSDictionary).isEqual(to: b as! [AnyHashable: Any]) else { throw EditError.verifyFailed("settings.json") }
+        return out
+    }
+
+    /// Liga/desliga plugins inteiros no Claude Code (`~/.claude/settings.json`, com backup). Nao toca nas pastas dos plugins.
+    public static func setClaudePlugins(_ changes: [String: Bool], home: URL, backup: Backup) throws {
+        try backup.safeEdit(claudeFile(home: home), reason: "claude-plugins") { old in
+            guard let s = String(data: old, encoding: .utf8) else { throw EditError.unexpectedFormat("settings.json") }
+            return Data(try setClaudePlugins(s, changes).utf8)
         }
     }
 

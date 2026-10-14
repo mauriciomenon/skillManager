@@ -103,4 +103,11 @@ import Testing
     #expect(fm.fileExists(atPath: bob.appendingPathComponent("sec/SKILL.md").path))           // atalho novo leva ao conteudo
     #expect((try? fm.destinationOfSymbolicLink(atPath: aug.appendingPathComponent("sec").path)) == nil)
     #expect(fm.fileExists(atPath: sec.appendingPathComponent("SKILL.md").path))               // pasta global intacta
+
+    // restrita a augment: ligar em bob e recusado (criaria na hora o alerta "fora da regra")
+    try await db.setCompat("sec", kind: item.kind, tools: ["augment"], validateAgainstCatalog: false)
+    let restricted = try #require(try await db.catalog().first { $0.name == "sec" })
+    let r2 = try await db.planToolLinks(restricted, add: ["bob", "augment"], remove: [], lock: lock, home: home)
+    #expect(r2.refused.map(\.why) == [.outsideRestriction])
+    #expect(!r2.steps.contains { $0.path.contains("/bob") })
 }

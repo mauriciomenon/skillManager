@@ -49,8 +49,11 @@ public extension Database {
     /// Ligar/desligar a skill por ferramenta (tela "Ferramentas desta skill"): `add` cria atalho da pasta global na raiz GLOBAL de cada
     /// ferramenta; `remove` tira so atalhos (pasta real e recusada). Ferramenta que le a pasta global direto e recusada nos dois sentidos.
     func planToolLinks(_ item: CatalogItem, add: Set<String>, remove: Set<String>, lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> LinkPlan {
-        let roots = try allowedRoots(lock: lock, home: home).filter { $0.scope == "global" && $0.kind != .plugin && add.contains($0.tool) }
+        // Restrita ("so estas ferramentas"): ligar fora da lista criaria na hora o alerta "fora da regra". Recusa.
+        let outside = item.restrictedTo.map { only in add.filter { !only.contains(String($0.split(separator: ":").first ?? Substring($0))) } } ?? []
+        let roots = try allowedRoots(lock: lock, home: home).filter { $0.scope == "global" && $0.kind != .plugin && add.contains($0.tool) && !outside.contains($0.tool) }
         var plan = LinkOps.planExpose(skillDir: item.dir, depot: lock.skillsDir, roots: roots)
+        plan.refused += outside.sorted().map { LinkRefusal(path: "\(item.dir) → \($0)", why: .outsideRestriction) }
         var seen = Set<String>()   // ferramentas que compartilham a mesma pasta geram o MESMO atalho: um passo so
         plan.steps = plan.steps.filter { seen.insert(Self.canonicalLinkKey($0.path)).inserted }
         let r = try planRemoveFromTools(item, tools: remove, lock: lock, home: home)

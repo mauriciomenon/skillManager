@@ -31,6 +31,7 @@ public struct LinkRefusal: Equatable, Sendable {
         case changedSincePlan     // o disco mudou entre planejar e aplicar
         case sharedWithAllowedTool // o mesmo link e usado por uma ferramenta PERMITIDA: remover tiraria a skill dela tambem
         case protected            // skill protegida pelo usuario: nenhuma acao a tira
+        case outsideRestriction   // a skill e restrita a outras ferramentas (skill_compat)
     }
     public let path: String
     public let why: Why
@@ -49,6 +50,7 @@ public extension LinkRefusal.Why {
         case .changedSincePlan: "o disco mudou desde o plano; reabra a ação"
         case .sharedWithAllowedTool: "uma ferramenta permitida usa este mesmo atalho: removê-lo tiraria a skill dela também"
         case .protected: "skill protegida: libere a proteção no painel dela antes"
+        case .outsideRestriction: "fora da restrição desta skill (mude a restrição antes de ligar aqui)"
         }
     }
 }
@@ -57,6 +59,7 @@ public struct LinkPlan: Equatable, Sendable {
     public var steps: [LinkStep] = []
     public var refused: [LinkRefusal] = []
     public var isEmpty: Bool { steps.isEmpty }
+    public init(steps: [LinkStep] = [], refused: [LinkRefusal] = []) { self.steps = steps; self.refused = refused }
 }
 
 public enum LinkOps {

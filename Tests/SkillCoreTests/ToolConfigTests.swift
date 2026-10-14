@@ -72,6 +72,72 @@ import Testing
     #expect(created.contains("\"model\": \"opus\""))
 }
 
+@Test func codexOffAddsAndRemovesBlocksKeepingTheRest() throws {
+    let toml = "model = \"o3\"\n\n[[skills.config]]\nenabled = false\nname = \"plug:x\"\n\n[[skills.config]]\nenabled = true\npath = \"/a/SKILL.md\"\n\n[mcp]\nk = 1"
+    let off = try ToolConfig.addCodexOff(toml, paths: ["/a/SKILL.md", "/b/SKILL.md"])
+    #expect(ToolConfig.codexRefs(off).map(\.path) == ["/a/SKILL.md", "/b/SKILL.md"])
+    #expect(ToolConfig.codexRefs(off).allSatisfy { $0.enabled == "enabled = false" })
+    #expect(off.contains("model = \"o3\"") && off.contains("[mcp]\nk = 1") && off.contains("name = \"plug:x\""))
+    #expect(ToolConfig.codexRefs(try ToolConfig.removeCodexRefs(off, paths: ["/b/SKILL.md"])).map(\.path) == ["/a/SKILL.md"])
+    // caminho que injetaria TOML: recusado
+    #expect(throws: ToolConfig.EditError.self) { try ToolConfig.addCodexOff(toml, paths: ["/x\"\n[evil]\n"]) }
+    // skills.config ja escrito em outra forma: acrescentar [[skills.config]] invalidaria o TOML -> recusa
+    #expect(throws: ToolConfig.EditError.self) { try ToolConfig.addCodexOff("[skills]\nconfig = []\n", paths: ["/a/SKILL.md"]) }
+    #expect(throws: ToolConfig.EditError.self) { try ToolConfig.addCodexOff("skills.config = []\n", paths: ["/a/SKILL.md"]) }
+}
+
+/// Religar no Codex tira tambem o bloco gravado por um caminho de ATALHO (o Codex resolve atalhos dos dois lados).
+@Test func codexOnRemovesBlocksWrittenThroughASymlink() throws {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent("cx-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: home) }
+    let real = home.appendingPathComponent(".agents/skills/s")
+    let link = home.appendingPathComponent(".codex/skills/s")
+    try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+    let backup = Backup(root: home.appendingPathComponent("bk"))
+    try ToolConfig.setCodexOff([real.path + "/SKILL.md"], off: true, home: home, backup: backup)   // config.toml nem existia
+    try ToolConfig.addCodexOff(try String(contentsOf: ToolConfig.codexFile(home: home), encoding: .utf8), paths: [link.path + "/SKILL.md"])
+        .write(to: ToolConfig.codexFile(home: home), atomically: true, encoding: .utf8)
+    #expect(ToolConfig.codexRefs(try String(contentsOf: ToolConfig.codexFile(home: home), encoding: .utf8)).count == 2)
+    try ToolConfig.setCodexOff([real.path + "/SKILL.md"], off: false, home: home, backup: backup)
+    #expect(ToolConfig.codexRefs(try String(contentsOf: ToolConfig.codexFile(home: home), encoding: .utf8)).isEmpty)
+}
+
+/// Desligada na config = a ferramenta ve, mas nao carrega: sai de `activeHarnesses` e nao conta como "fora da regra".
+@Test func configOffMarksClaudeByNameAndCodexByResolvedPath() {
+    func item(_ n: String) -> CatalogItem {
+        var i = CatalogItem(key: "/d/\(n)", name: n, kind: .pure, origin: nil, originInherited: false, verified: false, theme: nil, description: "",
+                            health: .ok, tools: ["agents", "claude-code", "codex"], copies: 1, broken: false, restrictedTo: ["codex"])
+        i.dir = n
+        return i
+    }
+    let a = item("a"), b = item("b")
+    let refs = [ConfigRef(kind: .claudeOverride, file: "s", key: "a", value: "off", orphan: false),
+                ConfigRef(kind: .codexSkillPath, file: "c", key: "/d/b/SKILL.md", value: "enabled = false", orphan: false),
+                ConfigRef(kind: .codexSkillPath, file: "c", key: "/d/a/SKILL.md", value: "enabled = true", orphan: false)]
+    let out = ToolConfig.applyingConfigOff([a, b], refs: refs)
+    #expect(out[0].configOff == ["claude-code"] && out[0].activeHarnesses == ["codex"] && out[0].misplacedTools.isEmpty)
+    #expect(out[1].configOff == ["codex"] && out[1].misplacedTools == ["claude-code"])
+    #expect(ToolConfig.applyingConfigOff(out, refs: []).allSatisfy { $0.configOff.isEmpty })   // idempotente: religar limpa
+    // skill de plugin DESLIGADO (enabledPlugins false): o Claude nao a carrega
+    let plug = CatalogItem(key: "/p/cache/x/1.0/skills/s", name: "s", kind: .plugin, origin: nil, originInherited: false, verified: false, theme: nil,
+                           description: "", health: .ok, tools: ["claude-code"], copies: 1, broken: false, restrictedTo: nil)
+    #expect(ToolConfig.applyingConfigOff([plug], refs: [], disabledPluginRoots: ["/p/cache/x/1.0"])[0].configOff == ["claude-code"])
+    #expect(ToolConfig.applyingConfigOff([plug], refs: [], disabledPluginRoots: ["/p/cache/x/1"])[0].configOff.isEmpty)   // prefixo de pasta, nao de texto
+}
+
+@Test func claudePluginsToggleKeepsTheRest() throws {
+    let json = "{\n  \"enabledPlugins\": {\n    \"a@x\": true,\n    \"b@x\": false\n  },\n  \"model\": \"opus\"\n}\n"
+    let out = try ToolConfig.setClaudePlugins(json, ["a@x": false, "c@y": true])
+    #expect(try ToolConfig.claudePlugins(out) == ["a@x": false, "b@x": false, "c@y": true])
+    #expect(out.contains("\"model\": \"opus\""))
+    #expect(throws: ToolConfig.EditError.self) { try ToolConfig.setClaudePlugins(json, ["x\": true, \"evil": true]) }
+    // sem o bloco: cria (antes dava "precisa de uma entrada por linha")
+    let created = try ToolConfig.setClaudePlugins("{\n  \"model\": \"opus\"\n}\n", ["a@x": false])
+    #expect(try ToolConfig.claudePlugins(created) == ["a@x": false] && created.contains("\"model\": \"opus\""))
+}
+
 @Test func refsFlagOrphansAndCleanWritesWithBackup() throws {
     let home = FileManager.default.temporaryDirectory.appendingPathComponent("tc-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: home) }
