@@ -58,9 +58,11 @@ public extension Database {
 
     func setLintRules(_ l: Lint) throws {
         try Self.validate(l)
-        try set(Self.lintKeys.name, "\(l.maxName)")
-        try set(Self.lintKeys.desc, "\(l.maxDescription)")
-        try set(Self.lintKeys.heavy, "\(l.heavyDescription)")
+        try transaction {   // os tres juntos: falha no meio nao deixa um conjunto misturado (e possivelmente invalido)
+            try set(Self.lintKeys.name, "\(l.maxName)")
+            try set(Self.lintKeys.desc, "\(l.maxDescription)")
+            try set(Self.lintKeys.heavy, "\(l.heavyDescription)")
+        }
     }
 }
 
