@@ -217,26 +217,23 @@ struct GridWindow: View {
     private var header: some View {
         HStack(spacing: 0) {
             Text("Skill").font(.caption.weight(.semibold)).padding(.leading, 8).frame(width: nameWidth, height: headerHeight, alignment: .bottomLeading)
-            ForEach(cols, id: \.self) { col in
-                let t = tools[col]
-                (selCols.contains(col) ? skin.accent.opacity(0.12) : Color.clear).frame(width: cellWidth, height: headerHeight).contentShape(Rectangle())
-                    .onTapGesture { pick(col, in: cols, sel: &selCols, anchor: &anchorCol) }
-                    .help("Clique seleciona a coluna (⌘ alterna, ⇧ intervalo); clique direito: ações")
-                    .contextMenu {
-                        let cs = targetCols(col), rs = targetRows()
-                        let what = cs.count == 1 ? t : "\(cs.count) ferramentas"
-                        Button("Ligar em \(what) nas \(rs.count) skills") { apply(.on, rows: rs, cols: cs) }
-                        Button("Desligar na config de \(what) nas \(rs.count) skills") { apply(.off, rows: rs, cols: cs) }
-                        Button("Remover de \(what) nas \(rs.count) skills") { apply(.removed, rows: rs, cols: cs) }
-                        Button("Voltar ao estado atual") { apply(nil, rows: rs, cols: cs) }
-                    }
-            }
+            // UM NSView para o cabecalho todo: a coluna sai do ponto clicado DESCONTANDO a inclinacao do nome (o nome inclinado fica
+            // por cima da coluna vizinha: com um alvo retangular por coluna, clicar no nome selecionava a coluna ao lado)
+            Color.clear.frame(width: gridWidth + labelOverhang, height: headerHeight)
+                .overlay {
+                    HeaderCatcher(column: headerColumn, onClick: { pos in pick(cols[pos], in: cols, sel: &selCols, anchor: &anchorCol) },
+                                  menu: headerMenu)
+                }
+                .help("Clique no nome da ferramenta seleciona a coluna (⌘ alterna, ⇧ intervalo); clique direito: ações em lote")
         }
         .frame(width: contentWidth, alignment: .leading)   // o Canvas do fundo ganha a folga dos nomes inclinados
         .background {
             Canvas { ctx, size in
                 for (pos, col) in cols.enumerated() {
                     let t = tools[col]
+                    if selCols.contains(col) {
+                        ctx.fill(Path(CGRect(x: nameWidth + CGFloat(pos) * cellWidth, y: 0, width: cellWidth, height: size.height)), with: .color(skin.accent.opacity(0.12)))
+                    }
                     var c = ctx
                     c.translateBy(x: nameWidth + CGFloat(pos) * cellWidth + cellWidth / 2, y: size.height - 6)
                     c.rotate(by: .degrees(-60))
@@ -251,14 +248,17 @@ struct GridWindow: View {
     private func row(_ i: CatalogItem) -> some View {
         let cells = now[i.key] ?? [], w = wanted[i.key] ?? [:]
         return HStack(spacing: 0) {
-            HStack(spacing: 4) {
-                if i.isProtected { Image(systemName: "lock.shield").font(.caption2).foregroundStyle(skin.muted) }
-                Text(i.name).font(.callout).lineLimit(1).truncationMode(.middle)
+            // Botao sem moldura (nao onTapGesture): recebe clique real, sintetico e de acessibilidade; ⌘/⇧ lidos em `pick`
+            Button { pick(i.key, in: rows.map(\.key), sel: &selRows, anchor: &anchorRow) } label: {
+                HStack(spacing: 4) {
+                    if i.isProtected { Image(systemName: "lock.shield").font(.caption2).foregroundStyle(skin.muted) }
+                    Text(i.name).font(.callout).lineLimit(1).truncationMode(.middle)
+                }
+                .padding(.leading, 8).frame(width: nameWidth, height: rowHeight, alignment: .leading)
+                .background(selRows.contains(i.key) ? skin.accent.opacity(0.15) : Color.clear)
+                .contentShape(Rectangle())
             }
-            .padding(.leading, 8).frame(width: nameWidth, alignment: .leading)
-            .background(selRows.contains(i.key) ? skin.accent.opacity(0.15) : Color.clear)
-            .contentShape(Rectangle())
-            .onTapGesture { pick(i.key, in: rows.map(\.key), sel: &selRows, anchor: &anchorRow) }
+            .buttonStyle(.plain)
             .contextMenu {
                 let rs = targetRows(i), cs = targetCols()
                 let what = rs.count == 1 ? "“\(i.name)”" : "\(rs.count) skills"
@@ -295,6 +295,53 @@ struct GridWindow: View {
         }
         .frame(height: rowHeight)
         .overlay(alignment: .bottom) { Divider().opacity(0.3) }
+    }
+
+    /// Posicao (em `cols`) da coluna sob o ponto do cabecalho (origem no canto superior esquerdo da area das colunas). O nome da coluna
+    /// sai do centro dela, embaixo, subindo a 60 graus para a direita: volta pela inclinacao ate a linha de base.
+    private func headerColumn(_ p: CGPoint) -> Int? {
+        let base = headerHeight - 6
+        let x = p.y < base ? p.x - (base - p.y) / tan(.pi / 3) : p.x
+        let pos = Int(floor(x / cellWidth))
+        return cols.indices.contains(pos) ? pos : nil
+    }
+    private func headerMenu(_ pos: Int) -> [(String, () -> Void)] {
+        let col = cols[pos], cs = targetCols(col), rs = targetRows()
+        let what = cs.count == 1 ? tools[col] : "\(cs.count) ferramentas"
+        return [("Ligar em \(what) nas \(rs.count) skills", { apply(.on, rows: rs, cols: cs) }),
+                ("Desligar na config de \(what) nas \(rs.count) skills", { apply(.off, rows: rs, cols: cs) }),
+                ("Remover de \(what) nas \(rs.count) skills", { apply(.removed, rows: rs, cols: cs) }),
+                ("Voltar ao estado atual", { apply(nil, rows: rs, cols: cs) })]
+    }
+
+    /// Cabecalho: clique esquerdo seleciona a coluna sob o ponto; clique direito abre o menu de lote dela (NSMenu).
+    private struct HeaderCatcher: NSViewRepresentable {
+        let column: (CGPoint) -> Int?
+        let onClick: (Int) -> Void
+        let menu: (Int) -> [(String, () -> Void)]
+        func makeNSView(context: Context) -> V { let v = V(); update(v); return v }
+        func updateNSView(_ v: V, context: Context) { update(v) }
+        private func update(_ v: V) { v.column = column; v.onClick = onClick; v.items = menu }
+        final class V: NSView {
+            var column: ((CGPoint) -> Int?)?, onClick: ((Int) -> Void)?, items: ((Int) -> [(String, () -> Void)])?
+            private var actions: [() -> Void] = []
+            override var isFlipped: Bool { true }
+            override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+            override func mouseDown(with e: NSEvent) {
+                if let pos = column?(convert(e.locationInWindow, from: nil)) { onClick?(pos) }
+            }
+            override func menu(for e: NSEvent) -> NSMenu? {
+                guard let pos = column?(convert(e.locationInWindow, from: nil)), let list = items?(pos) else { return nil }
+                let m = NSMenu()
+                actions = list.map(\.1)
+                for (k, (title, _)) in list.enumerated() {
+                    let it = NSMenuItem(title: title, action: #selector(run(_:)), keyEquivalent: "")
+                    it.target = self; it.tag = k; m.addItem(it)
+                }
+                return m
+            }
+            @objc private func run(_ it: NSMenuItem) { if actions.indices.contains(it.tag) { actions[it.tag]() } }
+        }
     }
 
     /// Recebe o clique no nivel do AppKit e devolve o x local (o gesto do SwiftUI num Canvas nao recebia o clique automatico).
