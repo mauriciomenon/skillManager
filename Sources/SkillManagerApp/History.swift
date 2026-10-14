@@ -86,7 +86,10 @@ struct HistoryView: View {
                 Text(b.date.formatted(date: .abbreviated, time: .shortened)).font(.callout)
                 Spacer()
                 if let r = b.rehearsal { Label(r ? "ensaio ok" : "ensaio falhou", systemImage: r ? "checkmark" : "xmark").font(.caption).foregroundStyle(r ? skin.ok : skin.bad) }
-                if b.kind == "configs" { Button("Mostrar no Finder") { NSWorkspace.shared.activateFileViewerSelecting([b.url]) }.controlSize(.small) }
+                if b.kind == "configs" {
+                    Button("Mostrar no Finder") { NSWorkspace.shared.activateFileViewerSelecting([b.url]) }.controlSize(.small)
+                    Button("Restaurar…") { model.restoringConfigs = b }.controlSize(.small).disabled(v.manifestCorrupt || (v.hasManifest && !v.isOK))
+                }
                 else { Button("Ensaiar") { model.rehearse(b) }.controlSize(.small) }
                 if b.kind == "lock" { Button("Restaurar…") { model.confirmingLockRestore = b }.controlSize(.small).disabled(v.manifestCorrupt || (v.hasManifest && !v.isOK)) }
             }
