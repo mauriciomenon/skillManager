@@ -36,6 +36,15 @@ import SkillCore
     var items: [CatalogItem] = [] { didSet { itemsVersion &+= 1 } }   // versao: invalida o cache de `visible`
     /// Unica porta de entrada do catalogo: aplica o "desligada na config" (Claude/Codex) para a lista, as contagens e a regra.
     func setItems(_ new: [CatalogItem]) { items = ToolConfig.applyingConfigOff(new, refs: configRefs, disabledPluginRoots: disabledPluginRoots) }
+    /// Toda lista vinda do BANCO entra por aqui: leitura mais velha que a ja publicada e descartada (P-6: rescan x tema/restricao).
+    @ObservationIgnored private var publishedCatalogSeq = 0
+    @discardableResult func publish(_ c: (seq: Int, items: [CatalogItem])) -> Bool {
+        guard c.seq > publishedCatalogSeq else { return false }
+        publishedCatalogSeq = c.seq
+        setItems(c.items)
+        return true
+    }
+    func reloadCatalog() async throws { if let db { publish(try await db.stampedCatalog()) } }
     var query = "" { didSet { if query != oldValue { refreshBodySearch() } } }
     /// "Buscar no conteudo": a busca tambem le o SKILL.md inteiro (fora da main thread, com atraso enquanto digita).
     var searchBody = false { didSet { refreshBodySearch() } }
@@ -254,7 +263,7 @@ import SkillCore
         Task {
             do {
                 for i in group { try await db.setCompat(i.dir, kind: i.kind, tools: tools, validateAgainstCatalog: true) }
-                setItems(try await db.catalog())
+                try await reloadCatalog()
                 await refreshActions()
                 let n = group.count == 1 ? "“\(group[0].name)”" : "\(group.count) skills"
                 status = (tools?.isEmpty ?? true) ? "restrição removida de \(n)" : "\(n) restrita(s) a \(tools!.joined(separator: ", "))"
@@ -270,7 +279,7 @@ import SkillCore
         Task {
             do {
                 for i in group { try await db.setTheme(i.dir, kind: i.kind, (t?.isEmpty ?? true) ? nil : t) }
-                setItems(try await db.catalog())
+                try await reloadCatalog()
                 status = (t?.isEmpty ?? true) ? "tema removido de \(group.count)" : "tema “\(t!)” em \(group.count) skill(s)"
             } catch { status = "tema não salvo: \(error)" }
         }
@@ -336,7 +345,7 @@ import SkillCore
             if let h = try await db.setting("backup_interval_hours").flatMap(Int.init) { backupIntervalHours = min(24, max(1, h)) }
             if let k = try await db.setting("backup_keep").flatMap(Int.init) { backupKeep = min(365, max(1, k)) }
             do { savedViews = try await db.savedViews() } catch { status = "visões salvas ilegíveis (não foram apagadas): \(error)" }
-            setItems(try await db.catalog())  // ultimo estado conhecido aparece ANTES do scan e sobrevive a scan abortado
+            try await reloadCatalog()  // ultimo estado conhecido aparece ANTES do scan e sobrevive a scan abortado
             await loadConfigBatch()           // desfazer da config sobrevive a fechar o app
             do {
                 if let s = try await db.setting("budget_limits"), !s.isEmpty { budgetLimits = try JSONDecoder().decode([String: Int].self, from: Data(s.utf8)) }
@@ -386,7 +395,7 @@ import SkillCore
             // Decisoes do usuario (compat, temas, aprovacoes, evidencia) em JSON, 1x por dia, depois de aplicar o scan. Falha fica no log.
             do { try await db.backupStateIfDue(to: backupAt(StateBackup.backupRoot), file: StateBackup.stateFile) }
             catch { await logSafely("error", "backup do estado falhou: \(error)") }
-            let fresh = try await db.catalog()
+            let stamped = try await db.stampedCatalog(), fresh = stamped.items
             guard gen == generation else { return }  // revalida depois dos awaits: nao publicar estado/pendencia de um scan velho
             switch outcome {
             case .applied(let n):
@@ -400,7 +409,7 @@ import SkillCore
                 if case .shrunk(_, let to) = why { pending = .acceptLockBaseline(count: to) } else { pending = nil }
             case .aborted: status = "scan abortado (root ilegivel) — mostrando ultimo estado"; return
             }
-            setItems(fresh)
+            publish(stamped)   // leitura mais velha que uma ja publicada (tema gravado durante o scan) e descartada
             scansApplied += 1   // detalhe da interface nova recarrega com a MESMA selecao (a classica recarrega logo abaixo)
             await refreshActions()
             await loadDetail()

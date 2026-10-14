@@ -158,6 +158,14 @@ public struct CatalogDetail: Sendable {
 }
 
 public extension Database {
+    /// Catalogo + numero da leitura. O actor roda uma coisa por vez, entao leitura de numero maior viu toda escrita anterior: quem
+    /// publica a lista descarta leitura mais velha que a ja publicada (rescan lento nao apaga um tema gravado no meio dele).
+    func stampedCatalog() throws -> (seq: Int, items: [CatalogItem]) {
+        catalogSeq += 1
+        let seq = catalogSeq
+        return (seq, try catalog())
+    }
+
     func catalog() throws -> [CatalogItem] {
         let compat: [String: [String]] = Dictionary(uniqueKeysWithValues: try query("SELECT skill_name, kind, tools FROM skill_compat").compactMap { r in
             guard let n = r["skill_name"]?.string, let k = r["kind"]?.string, let t = r["tools"]?.string else { return nil }

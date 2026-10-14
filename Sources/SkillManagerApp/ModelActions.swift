@@ -60,7 +60,7 @@ extension Model {
         Task {
             do {
                 for t in targets { try await db.setFavorite(t.dir, kind: t.kind, on) }
-                setItems(try await db.catalog())
+                try await reloadCatalog()
             } catch { status = "favorita não salva: \(error)" }
         }
     }
@@ -71,7 +71,7 @@ extension Model {
         Task {
             do {
                 for d in Set(targets.map(\.dir)) { try await db.setProtected(d, on) }
-                setItems(try await db.catalog())
+                try await reloadCatalog()
                 status = "\(targets.count) skill(s) \(on ? "protegida(s)" : "liberada(s)")"
             } catch { status = "proteção não salva: \(error)" }
         }
@@ -127,7 +127,7 @@ extension Model {
                     try await db.setExcluded(c.dir, kind: c.kind, tools: c.remove.subtracting(toolsSeeing(c.dir, c.kind)), true)
                     try await db.setExcluded(c.dir, kind: c.kind, tools: c.add, false)
                 }
-                if !p.toolChanges.isEmpty { setItems(try await db.catalog()) }
+                if !p.toolChanges.isEmpty { try await reloadCatalog() }
                 await refreshActions()
             } catch { status = "erro ao aplicar: \(error)" }
         }
@@ -203,7 +203,7 @@ extension Model {
             for p in plans {
                 do { try await rememberRemoval(p, include: include) } catch { errors.append("\(p.tool): não registrado: \(error)") }
             }
-            do { setItems(try await db.catalog()) } catch { errors.append("lista não recarregada: \(error)") }
+            do { try await reloadCatalog() } catch { errors.append("lista não recarregada: \(error)") }
             await refreshActions()
             status = "\(plans.count) ferramenta(s): \(links) atalho(s) removido(s), \(trashed) pasta(s) na Lixeira" + (refused == 0 ? "" : ", \(refused) recusado(s)")
                 + (errors.isEmpty ? "" : " — " + errors.joined(separator: "; "))
@@ -226,7 +226,7 @@ extension Model {
                 status = "\(plan.tool): \(r.linksRemoved) atalho(s) removido(s), \(r.trashed) pasta(s) na Lixeira" + (r.refused.isEmpty ? "" : ", \(r.refused.count) recusado(s)")
                 await rescan()
                 try await rememberRemoval(plan, include: include)
-                setItems(try await db.catalog())
+                try await reloadCatalog()
                 await refreshActions(); await loadToolPlan(plan.tool)
             } catch { status = "erro ao remover: \(error)" }
         }

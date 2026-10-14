@@ -16,6 +16,8 @@ public actor Database {
 
     // nonisolated(unsafe): so o actor usa a conexao; o deinit (unico acesso externo) roda sem concorrencia.
     nonisolated(unsafe) private var db: OpaquePointer?
+    /// Numera as leituras do catalogo na ordem em que o actor as executa (`stampedCatalog`).
+    var catalogSeq = 0
 
     /// `path == ":memory:"` para testes.
     public init(path: String) throws {
