@@ -140,9 +140,19 @@ extension Model {
                     status = "desfeito: \(r.links) atalho(s)" + (r.trash > 0 ? ", \(r.trash) pasta(s) voltaram da Lixeira" : "") + (r.refused == 0 ? "" : ", \(r.refused) recusado(s)")
                     await rescan(); await refreshActions()
                 }
-                await applyConfigOff(items.filter { relink.contains($0.name) }, family: "claude-code", off: false)
-                await applyConfigOff(items.filter { relinkCodex.contains($0.key) }, family: "codex", off: false)
-            } catch { status = "erro ao desfazer: \(error)" }
+            } catch {
+                status = "erro ao desfazer: \(error)"
+                lastConfigBatch = ConfigBatch(claude: relink, codex: relinkCodex, configOnly: configOnly)   // nada desfeito: o lote volta
+                return
+            }
+            let c = await applyConfigOff(items.filter { relink.contains($0.name) }, family: "claude-code", off: false)
+            let x = await applyConfigOff(items.filter { relinkCodex.contains($0.key) }, family: "codex", off: false)
+            // o que NAO religou continua no lote (o "Desfazer ultimo" pode tentar de novo); o resto saiu
+            let leftC = relink.subtracting(c.map(\.name)), leftX = relinkCodex.subtracting(x.map(\.key))
+            if !leftC.isEmpty || !leftX.isEmpty {
+                lastConfigBatch = ConfigBatch(claude: leftC, codex: leftX, configOnly: true)
+                note("\(leftC.count + leftX.count) skill(s) não religaram: use “Desfazer último” de novo")
+            }
         }
     }
     /// Botao "Desfazer ultimo": ha leva de atalhos/Lixeira OU config desligada pela ultima acao (`lastConfigBatch`, gravado no banco).

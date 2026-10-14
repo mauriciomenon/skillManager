@@ -12,16 +12,18 @@ struct ModelSheets: ViewModifier {
     let ui: UIKind
     @Environment(\.controlActiveState) private var active
 
+    // So a interface ATIVA escreve: quando a outra janela vem para a frente, o SwiftUI desmonta a folha desta e chama set(nil),
+    // o que apagaria a acao pendente antes da janela ativa mostra-la.
     private func gate<T>(_ kp: ReferenceWritableKeyPath<Model, T?>) -> Binding<T?> {
-        Binding(get: { model.activeUI == ui ? model[keyPath: kp] : nil }, set: { model[keyPath: kp] = $0 })
+        Binding(get: { model.activeUI == ui ? model[keyPath: kp] : nil }, set: { if model.activeUI == ui { model[keyPath: kp] = $0 } })
     }
     private func gate(_ kp: ReferenceWritableKeyPath<Model, Bool>) -> Binding<Bool> {
-        Binding(get: { model.activeUI == ui && model[keyPath: kp] }, set: { model[keyPath: kp] = $0 })
+        Binding(get: { model.activeUI == ui && model[keyPath: kp] }, set: { if model.activeUI == ui { model[keyPath: kp] = $0 } })
     }
 
     func body(content: Content) -> some View {
         content
-            .onAppear { model.activeUI = ui }
+            .onAppear { if active == .key { model.activeUI = ui } }   // so a janela da frente vira a ativa (reabrir a outra nao rouba)
             .onChange(of: active) { _, s in if s == .key { model.activeUI = ui } }
             .sheet(item: gate(\.proposal)) { ProposalSheet(model: model, proposal: $0) }
             .sheet(item: gate(\.editingRestriction)) { RestrictionSheet(model: model, group: $0.items) }
@@ -38,12 +40,12 @@ struct ModelSheets: ViewModifier {
             .sheet(item: gate(\.cliPlan)) { CLIPlanSheet(model: model, plan: $0) }
             .sheet(item: gate(\.cliReport)) { CLIReportSheet(report: $0) }
             .sheet(isPresented: gate(\.installing)) { InstallSheet(model: model) }
-            .confirmationDialog("Restaurar cópias verificadas?", isPresented: Binding(get: { model.activeUI == ui && model.confirmingRestore != nil }, set: { if !$0 { model.confirmingRestore = nil } }),
+            .confirmationDialog("Restaurar cópias verificadas?", isPresented: Binding(get: { model.activeUI == ui && model.confirmingRestore != nil }, set: { if !$0 && model.activeUI == ui { model.confirmingRestore = nil } }),
                                 titleVisibility: .visible, presenting: model.confirmingRestore) { g in
                 Button("Restaurar \(g.items.count)") { model.restoreVerified(g.items) }
                 Button("Cancelar", role: .cancel) { model.confirmingRestore = nil }
             } message: { g in Text("Copia, de uma pasta que bate com o hash do lock, \(g.items.count) skill(s) para a pasta global. Nunca sobrescreve.") }
-            .confirmationDialog("Restaurar uma cópia que não confere com o lock?", isPresented: Binding(get: { model.activeUI == ui && model.restoring != nil }, set: { if !$0 { model.restoring = nil } }),
+            .confirmationDialog("Restaurar uma cópia que não confere com o lock?", isPresented: Binding(get: { model.activeUI == ui && model.restoring != nil }, set: { if !$0 && model.activeUI == ui { model.restoring = nil } }),
                                 titleVisibility: .visible, presenting: model.restoring) { c in
                 Button("Restaurar mesmo assim", role: .destructive) { model.restore(c, confirmedUnverified: true) }
                 Button("Cancelar", role: .cancel) { model.restoring = nil }

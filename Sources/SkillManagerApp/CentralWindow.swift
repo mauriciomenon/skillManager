@@ -16,7 +16,7 @@ struct CentralWindow: View {
             TabView(selection: $tab) {
                 NewSkillsTab(model: model, picked: $picked, openEditor: { tab = "editor" }).tabItem { Text("Skills") }.tag("skills")
                 // Saude: sugestoes (proposta de atalhos com aprovacao) + problemas por tipo, num lugar so
-                VStack(spacing: 0) { SuggestionsBanner(model: model); ProblemsPanel(model: model) }.tabItem { Text("Saúde") }.tag("saude")
+                VStack(spacing: 0) { SuggestionsBanner(model: model); ProblemsPanel(model: model, source: model.items) }.tabItem { Text("Saúde") }.tag("saude")
                 tools.tabItem { Text("Ferramentas") }.tag("ferramentas")
                 PluginsSheet(model: model).tabItem { Text("Plugins") }.tag("plugins")
                 RecoveryView(model: model).tabItem { Text("Recuperação") }.tag("recuperacao")
@@ -30,6 +30,8 @@ struct CentralWindow: View {
         }
         .frame(minWidth: 980, minHeight: 640)
         .modifier(ModelSheets(model: model, ui: .new))   // mesmas folhas da classica, abertas AQUI quando esta e a janela ativa
+        // a grade tambem abre a partir daqui (antes so a janela classica abria: com ela fechada, "Na grade…" nao fazia nada)
+        .onChange(of: model.gridItems?.id) { _, id in if id != nil { openWindow(id: "grid") } }
     }
 
     // MARK: Ferramentas

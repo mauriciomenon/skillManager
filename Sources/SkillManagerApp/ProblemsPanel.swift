@@ -6,18 +6,21 @@ import SkillCore
 /// impacto, o que o app faz e o botao da acao (lote so quando e seguro; o resto abre a skill ou seleciona o grupo).
 struct ProblemsPanel: View {
     let model: Model
+    /// De onde vem a lista: nil = a lista atual da interface classica (filtros dela); a interface nova passa TODAS as skills.
+    var source: [CatalogItem]? = nil
     @Environment(\.skin) private var skin
     @State private var confirmingNames: [CatalogItem]?
 
     var body: some View {
-        let groups = IssueGuide.groups(model.visible)
+        let list = source ?? model.visible
+        let groups = IssueGuide.groups(list)
         if groups.isEmpty {
             ContentUnavailableView("Selecione uma skill", systemImage: "sidebar.right", description: Text("Nenhum problema nas skills da lista. Origem, onde aparece e avisos ficam aqui."))
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Problemas por tipo").font(.title3.weight(.semibold))
-                    Text("Das \(model.visible.count) skills da lista, \(groups.reduce(0) { $0 + $1.items.count }) têm problema (conta o mais grave de cada uma). Selecione uma skill para ver todos os avisos dela.")
+                    Text("Das \(list.count) skills da lista, \(groups.reduce(0) { $0 + $1.items.count }) têm problema (conta o mais grave de cada uma). Selecione uma skill para ver todos os avisos dela.")
                         .font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
                     budgetCard
                     conflictsCard

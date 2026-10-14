@@ -19,9 +19,15 @@ extension Model {
     var claudeOff: Set<String> { Set(configRefs.filter { $0.kind == .claudeOverride && $0.value == "off" }.map(\.key)) }
 
     /// Desliga/religa SO no Claude (settings.json, com backup). Nao mexe em pasta, link, lock nem outras ferramentas.
-    func setClaudeOff(_ targets: [CatalogItem], off: Bool) { Task { _ = await applyConfigOff(targets, family: "claude-code", off: off) } }
+    func setClaudeOff(_ targets: [CatalogItem], off: Bool) { Task { recordDirect(await applyConfigOff(targets, family: "claude-code", off: off), claude: true, off: off) } }
+    /// Acao DIRETA (painel, aba Skills, menu): desligar vira a "ultima acao" que o Desfazer religa; religar tira do lote o que religou.
+    private func recordDirect(_ changed: [CatalogItem], claude: Bool, off: Bool) {
+        guard !changed.isEmpty else { return }
+        if off { lastConfigBatch = claude ? ConfigBatch(claude: Set(changed.map(\.name)), configOnly: true) : ConfigBatch(codex: Set(changed.map(\.key)), configOnly: true) }
+        else if claude { lastBatchClaudeOff.subtract(changed.map(\.name)) } else { lastBatchCodexOff.subtract(changed.map(\.key)) }
+    }
     /// Desliga/religa SO no Codex (`~/.codex/config.toml`, com backup). Grava o caminho real do SKILL.md.
-    func setCodexOff(_ targets: [CatalogItem], off: Bool) { Task { _ = await applyConfigOff(targets, family: "codex", off: off) } }
+    func setCodexOff(_ targets: [CatalogItem], off: Bool) { Task { recordDirect(await applyConfigOff(targets, family: "codex", off: off), claude: false, off: off) } }
 
     /// Porta UNICA de edicao de config por skill. Serializada (`configWriter`): duas edicoes do mesmo arquivo nunca se atropelam.
     /// Devolve as skills que DE FATO mudaram (vazio = nada mudou), para o desfazer e a grade so registrarem o que aconteceu.

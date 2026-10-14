@@ -35,16 +35,25 @@ public enum ConfigRestore {
     /// (o app nao cria config de ferramenta que nao existe mais). Devolve quantos foram restaurados.
     @discardableResult
     public static func apply(_ entries: [Entry], home: URL, backup: Backup) throws -> Int {
-        var n = 0
+        // 1) valida TUDO antes de gravar qualquer um: um arquivo ruim nao pode deixar as ferramentas meio restauradas
+        var ready: [(target: URL, data: Data)] = []
         for e in entries {
             guard ToolConfig.mainConfigPaths.contains(e.rel) else { throw ToolConfig.EditError.unexpectedFormat(e.rel) }
             let target = home.appendingPathComponent(e.rel)
             guard FileManager.default.fileExists(atPath: target.path) else { throw ToolConfig.EditError.unexpectedFormat("\(e.rel) não existe mais") }
             let new = try Data(contentsOf: e.snapshotFile)
+            guard String(data: new, encoding: .utf8) != nil else { throw ToolConfig.EditError.verifyFailed("\(e.rel) (não é texto UTF-8)") }
             if e.rel.hasSuffix(".json") {   // nunca gravar JSON quebrado numa ferramenta
                 guard (try? JSONSerialization.jsonObject(with: new)) != nil else { throw ToolConfig.EditError.verifyFailed(e.rel) }
             }
-            try backup.safeEdit(target, reason: "config-restore") { _ in new }
+            ready.append((target, new))
+        }
+        // 2) grava (backup do atual antes de cada um; ponytail: sem transacao entre arquivos -- falha de disco no meio ainda deixa
+        //    parte restaurada, mas cada arquivo tem backup e o erro diz onde parou)
+        var n = 0
+        for r in ready {
+            do { try backup.safeEdit(r.target, reason: "config-restore") { _ in r.data } }
+            catch { throw ToolConfig.EditError.verifyFailed("\(r.target.lastPathComponent): parou depois de \(n) de \(ready.count): \(error)") }
             n += 1
         }
         return n

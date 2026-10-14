@@ -213,7 +213,10 @@ import SkillCore
     var lastBatchCodexOff: Set<String> { get { lastConfigBatch.codex } set { lastConfigBatch.codex = newValue } }
     var lastBatchConfigOnly: Bool { get { lastConfigBatch.configOnly } set { lastConfigBatch.configOnly = newValue } }
     private func persistConfigBatch() {
-        guard let db, let data = try? JSONEncoder().encode(lastConfigBatch), let s = String(data: data, encoding: .utf8) else { return }
+        guard let db else { return }
+        let s: String
+        do { s = String(decoding: try JSONEncoder().encode(lastConfigBatch), as: UTF8.self) }
+        catch { note("desfazer da config não gravado: \(error)"); return }
         Task { do { try await db.set("last_config_batch", s) } catch { note("desfazer da config não gravado: \(error)") } }
     }
     func loadConfigBatch() async {
