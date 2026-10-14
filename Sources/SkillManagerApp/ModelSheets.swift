@@ -27,8 +27,9 @@ struct ModelSheets: ViewModifier {
             // para a frente nao faz a folha pular de janela no meio da decisao.
             .onAppear { if active == .key && !model.anySheetOpen { model.activeUI = ui } }
             .onChange(of: active) { _, s in if s == .key && !model.anySheetOpen { model.activeUI = ui } }
-            // PEDIDO novo (ou folha fechada) feito na janela da frente: ela vira a dona. Trocar de janela sem pedir nada nao muda.
-            .onChange(of: model.sheetKey) { _, _ in if active == .key { model.activeUI = ui } }
+            // PEDIDO novo feito na janela da frente: ela vira a dona. Trocar de janela sem pedir nada nao muda. Com folha JA aberta
+            // (talvez na outra janela, com texto digitado), um pedido que chega em segundo plano (ex.: cliReport) nao rouba a dona.
+            .onChange(of: model.sheetKey) { old, _ in if active == .key && Model.noSheet(old) { model.activeUI = ui } }
             .sheet(item: gate(\.proposal)) { ProposalSheet(model: model, proposal: $0) }
             .sheet(item: gate(\.editingRestriction)) { RestrictionSheet(model: model, group: $0.items) }
             .sheet(item: gate(\.editingTheme)) { ThemeSheet(model: model, group: $0.items) }
@@ -81,6 +82,8 @@ extension Model {
                 s(restoringConfigs), s(comparing), s(openDoc), s(rebuilding), s(removingFromTool), s(cliPlan), s(cliReport), "\(installing)",
                 s(confirmingRestore), restoring.map { "\($0.name)|\($0.source)" } ?? "-", s(confirmingLockRestore), s(copyToLink)].joined(separator: "|")
     }
+    /// `sheetKey` sem nenhuma folha aberta (todo componente "-" ou "false").
+    static func noSheet(_ key: String) -> Bool { key.split(separator: "|", omittingEmptySubsequences: false).allSatisfy { $0 == "-" || $0 == "false" } }
     /// `reviewingConfig` e uma String; a folha precisa de um item identificavel.
     struct ToolBox: Identifiable { var id: String { tool }; let tool: String }
     var reviewingConfigBox: ToolBox? {
