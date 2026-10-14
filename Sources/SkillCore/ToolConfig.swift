@@ -37,7 +37,7 @@ public enum ToolConfig {
         ".config/opencode/opencode.json", ".factory/settings.json", ".qwen/settings.json", ".kimi/config.toml", ".config/goose/config.yaml",
         ".pi/agent/settings.json", ".omp/agent/settings.json", ".continue/config.yaml", ".config/crush/crush.json",
         ".copilot/settings.json", ".config/kilo/kilo.jsonc", ".omp/agent/config.yml",
-        ".vibe/config.toml",
+        ".vibe/config.toml", ".openclaw/openclaw.json",
     ]
     /// Restaurar: YAML/TOML so se o leitor minimo entende o arquivo inteiro (com as chaves da familia, se for de uma). Outros: sim.
     static func readable(_ rel: String, _ b: [UInt8]) -> Bool {

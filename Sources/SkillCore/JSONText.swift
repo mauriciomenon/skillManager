@@ -19,9 +19,11 @@ struct JSONText {
     let root: Node
     /// Comentario de linha e `#` (TOML/YAML) em vez de `//`.
     var hash = false
-    init(_ b: [UInt8]) throws {
+    /// `json5`: aceita tambem chave sem aspas (identificador ASCII), string com aspas simples e numero JSON5 (hex, `+`, `.5`,
+    /// Infinity/NaN). O resto do JSON5 (escape `\x`, string em varias linhas, identificador unicode) continua RECUSADO.
+    init(_ b: [UInt8], json5: Bool = false) throws {
         self.b = b
-        var p = Parser(b: b)
+        var p = Parser(b: b, json5: json5)
         root = try p.document()
     }
     /// Lista ja localizada por outro leitor (TOML/YAML): so para reaproveitar `inserting`/`removing`.
@@ -106,8 +108,13 @@ struct JSONText {
 
 private struct Parser {
     let b: [UInt8]
+    var json5 = false
     var i = 0
     typealias Node = JSONText.Node
+    static let quote = UInt8(ascii: "'")
+    static func isIdent(_ c: UInt8, first: Bool) -> Bool {
+        (c >= 0x61 && c <= 0x7A) || (c >= 0x41 && c <= 0x5A) || c == 0x5F || c == 0x24 || (!first && c >= 0x30 && c <= 0x39)
+    }
 
     mutating func document() throws -> Node {
         if b.starts(with: [0xEF, 0xBB, 0xBF]) { i = 3 }
@@ -134,22 +141,36 @@ private struct Parser {
         }
     }
 
-    /// Pula uma string (com escapes) e devolve o fim.
+    /// Pula uma string (com escapes; aspas duplas, ou simples no JSON5) e devolve o fim.
     mutating func string() throws -> Int {
+        let q = b[i]
         i += 1
         while i < b.count {
             if b[i] == 0x5C { i += 2; continue }
             i += 1
-            if b[i - 1] == 0x22 { return i }
+            if b[i - 1] == q { return i }
         }
         throw JSONText.Unreadable()
     }
 
     /// Escalar decodificado pelo proprio JSONSerialization (numero, string com escapes, true/false/null).
+    /// JSON5: string com aspas simples vira aspas duplas antes (`\'` -> `'`, `"` -> `\"`); numero que o JSON recusa vai por `Double`.
     func decode(_ s: Int, _ e: Int) throws -> Any {
-        guard e > s, e <= b.count,
-              let v = try? JSONSerialization.jsonObject(with: Data(b[s..<e]), options: .fragmentsAllowed) else { throw JSONText.Unreadable() }
-        return v
+        guard e > s, e <= b.count else { throw JSONText.Unreadable() }
+        var t = Array(b[s..<e])
+        if json5, t.first == Self.quote {
+            var out: [UInt8] = [0x22], k = 1
+            while k < t.count - 1 {
+                if t[k] == 0x5C, t[k + 1] == Self.quote { out.append(Self.quote); k += 2; continue }
+                if t[k] == 0x5C { out += t[k...(k + 1)]; k += 2; continue }
+                if t[k] == 0x22 { out += [0x5C, 0x22] } else { out.append(t[k]) }
+                k += 1
+            }
+            t = out + [0x22]
+        }
+        if let v = try? JSONSerialization.jsonObject(with: Data(t), options: .fragmentsAllowed) { return v }
+        if json5, t.first != 0x22, let d = Double(String(decoding: t, as: UTF8.self)) { return d }
+        throw JSONText.Unreadable()
     }
 
     mutating func value() throws -> Node {
@@ -169,10 +190,15 @@ private struct Parser {
                 let s = i
                 var key: String?
                 if c == JSONText.objectOpen {
-                    guard b[i] == 0x22 else { throw JSONText.Unreadable() }
-                    let e = try string()
-                    guard let k = try decode(s, e) as? String else { throw JSONText.Unreadable() }
-                    key = k
+                    if json5, Self.isIdent(b[i], first: true) {
+                        while i < b.count, Self.isIdent(b[i], first: false) { i += 1 }
+                        key = String(decoding: b[s..<i], as: UTF8.self)
+                    } else {
+                        guard b[i] == 0x22 || (json5 && b[i] == Self.quote) else { throw JSONText.Unreadable() }
+                        let e = try string()
+                        guard let k = try decode(s, e) as? String else { throw JSONText.Unreadable() }
+                        key = k
+                    }
                     try trivia()
                     guard i < b.count, b[i] == 0x3A else { throw JSONText.Unreadable() }
                     i += 1
@@ -185,7 +211,7 @@ private struct Parser {
                 n.items.append(.init(key: key, start: s, value: v, comma: comma))
             }
             i += 1
-        } else if c == 0x22 {
+        } else if c == 0x22 || (json5 && c == Self.quote) {
             let e = try string()
             n.scalar = try decode(n.start, e)
         } else {

@@ -315,3 +315,34 @@ import Testing
     #expect(try edit("{\n  \"theme\": \"x\"\n}\n", true) == "{\n  \"theme\": \"x\",\n  \"skills\": [\"-/h/.agents/skills/pdf\"]\n}\n")
     #expect(throws: (any Error).self) { try edit(#"{"skills": {"a": 1}}"#, true) }
 }
+
+/// OpenClaw (JSON5): `skills.entries.<nome>.enabled = false`. Desligar e religar volta ao texto exato; os outros membros da entrada
+/// ficam; o que o leitor nao entende e recusado sem gravar.
+@Test func openclawJSON5EntryEnabled() throws {
+    let oc = ToolConfig.jsonFamily("openclaw")!
+    func edit(_ s: String, _ off: Bool) throws -> String {
+        String(decoding: try ToolConfig.editJSONOff(Data(s.utf8), names: ["pdf"], off: off, family: oc), as: UTF8.self)
+    }
+    let src = "// openclaw\n{\n  gateway: { port: 0x1F90, r: +.5, t: 'a\"b\\'c', },\n  skills: {\n    entries: {\n      keep: { apiKey: 'k' }\n    },\n  },\n}\n"
+    let off = try edit(src, true)
+    #expect(off == "// openclaw\n{\n  gateway: { port: 0x1F90, r: +.5, t: 'a\"b\\'c', },\n  skills: {\n    entries: {\n      keep: { apiKey: 'k' },\n      \"pdf\": { enabled: false }\n    },\n  },\n}\n")
+    #expect(try edit(off, false) == src)
+    // entrada com outros membros: so `enabled` entra/sai (ou troca de true para false)
+    let other = "{ skills: { entries: { pdf: { apiKey: 'k' } } } }"
+    #expect(try edit(other, true) == "{ skills: { entries: { pdf: { apiKey: 'k', enabled: false } } } }")
+    #expect(try edit(try edit(other, true), false) == other)
+    #expect(try edit("{ skills: { entries: { pdf: { enabled: true, env: {} } } } }", true) == "{ skills: { entries: { pdf: { enabled: false, env: {} } } } }")
+    #expect(try edit("{ skills: { entries: { pdf: { enabled: false, env: {} } } } }", false) == "{ skills: { entries: { pdf: { env: {} } } } }")
+    #expect(try ToolConfig.offList(Data(try edit("{\n  a: 1\n}\n", true).utf8), oc) == ["pdf"])
+    for bad in ["{ skills: { entries: { pdf: { enabled: 'no' } } } }", "{ skills: { entries: { pdf: true } } }", "{ a: '\\x41' }", "{ a: b }"] {
+        #expect(throws: (any Error).self) { try edit(bad, true) }
+    }
+    // ilegivel: o arquivo fica byte a byte
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent("oc-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: home) }
+    let file = home.appendingPathComponent(oc.file), broken = "{ skills: { entries: { pdf: { enabled: false } } }\n"
+    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try broken.write(to: file, atomically: true, encoding: .utf8)
+    #expect(throws: (any Error).self) { try ToolConfig.setJSONOff(["pdf"], off: false, family: oc, home: home, backup: Backup(root: home.appendingPathComponent("bk"))) }
+    #expect(try String(contentsOf: file, encoding: .utf8) == broken)
+}

@@ -49,7 +49,8 @@ public enum ConfigRestore {
             // backup VAZIO nunca e restaurado (nem quando o atual nao pode ser lido para comparar)
             if new.isEmpty { throw ToolConfig.EditError.verifyFailed("\(e.rel) (backup vazio)") }
             if e.rel.hasSuffix(".json") || e.rel.hasSuffix(".jsonc") {   // nunca gravar JSON quebrado numa ferramenta (JSONC vale)
-                guard (try? JSONText([UInt8](new))) != nil else { throw ToolConfig.EditError.verifyFailed(e.rel) }
+                let json5 = ToolConfig.jsonFamilies.first { $0.file == e.rel }?.format == .json5   // OpenClaw
+                guard (try? JSONText([UInt8](new), json5: json5)) != nil else { throw ToolConfig.EditError.verifyFailed(e.rel) }
             }
             guard ToolConfig.readable(e.rel, [UInt8](new)) else { throw ToolConfig.EditError.verifyFailed("\(e.rel) (formato que o app não entende)") }
             // a previa mostrou o diff contra o arquivo DAQUELE momento: se a ferramenta mexeu nele depois, refazer a previa

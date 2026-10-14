@@ -9,14 +9,21 @@ import Foundation
 /// Estrutura que o leitor nao entende e RECUSADA: o app nunca grava um arquivo que nao entende por inteiro.
 /// `format` `.yaml`: `path` = [pai, chave]; `.toml`: [chave de raiz] (ambos via `ListText`); edicao textual com o mesmo cuidado (so as linhas da lista mudam).
 public struct JSONSkillConfig: Sendable, Equatable {
-    public enum Kind: Sendable, Equatable { case nameArray, permissionDeny, excludePaths(root: String) }
-    public enum Format: Sendable, Equatable { case json, yaml, toml }
+    /// `.entryEnabled` (OpenClaw): objeto nome -> objeto da skill; desligada = membro `enabled: false`. Os outros membros da entrada
+    /// (apiKey, env...) nunca mudam; religar tira SO `enabled` (e a entrada inteira se ela so tinha isso).
+    public enum Kind: Sendable, Equatable { case nameArray, permissionDeny, excludePaths(root: String), entryEnabled }
+    public enum Format: Sendable, Equatable { case json, json5, yaml, toml }
     public let family: String     // id do catalogo (HarnessCatalogData) = familia de config
     public let name: String       // nome para a interface
     public let file: String       // relativo ao HOME
     public let path: [String]     // chaves ate o valor
     public let kind: Kind
     public var format: Format = .json
+    var isList: Bool { format == .yaml || format == .toml }
+    /// Valor no fim de `path` e lista (senao objeto).
+    var isArray: Bool { kind == .nameArray || byPath }
+    /// Desliga por caminho (pi), nao pelo nome.
+    var byPath: Bool { if case .excludePaths = kind { true } else { false } }
 }
 
 extension ToolConfig {
@@ -35,6 +42,10 @@ extension ToolConfig {
         .init(family: "mistral-vibe", name: "Mistral Vibe", file: ".vibe/config.toml", path: ["disabled_skills"], kind: .nameArray, format: .toml),
         // pi desliga por CAMINHO (`-<caminho>`); a pasta global dele e ~/.agents/skills (catalogo)
         .init(family: "pi", name: "pi", file: ".pi/agent/settings.json", path: ["skills"], kind: .excludePaths(root: ".agents/skills")),
+        // OpenClaw le SO ~/.openclaw/openclaw.json (src/config/state-dir.ts: ~/.clawdbot e "legado", so o doctor migra); por isso o
+        // arquivo nao segue o "primeiro que existir" de GlobalDir.openclaw (que vale para a pasta de skills do upstream).
+        // ponytail: OPENCLAW_CONFIG_PATH/OPENCLAW_STATE_DIR/perfis e `metadata.openclaw.skillKey` nao contam; so o nome
+        .init(family: "openclaw", name: "OpenClaw", file: ".openclaw/openclaw.json", path: ["skills", "entries"], kind: .entryEnabled, format: .json5),
     ]
     public static func jsonFamily(_ family: String) -> JSONSkillConfig? { jsonFamilies.first { $0.family == family } }
 
@@ -42,7 +53,7 @@ extension ToolConfig {
 
     /// Texto JSON/JSONC lido ou erro claro (nunca "vazio" por engano).
     static func jsonText(_ b: [UInt8], _ f: JSONSkillConfig) throws -> JSONText {
-        do { return try JSONText(b) } catch { throw EditError.unexpectedFormat("\(label(f)) (JSON que o app não entende)") }
+        do { return try JSONText(b, json5: f.format == .json5) } catch { throw EditError.unexpectedFormat("\(label(f)) (JSON que o app não entende)") }
     }
     static func jsonObject(_ data: Data, _ f: JSONSkillConfig) throws -> [String: Any] {
         JSONText.any(try jsonText([UInt8](data), f).root) as? [String: Any] ?? [:]   // raiz e sempre objeto (o leitor recusa outra)
@@ -78,13 +89,21 @@ extension ToolConfig {
         case .permissionDeny:
             guard let d = v as? [String: Any] else { throw EditError.unexpectedFormat("\(label(f)) (\(f.path.joined(separator: ".")) não é objeto)") }
             return d.filter { ($0.value as? String) == "deny" }.keys.sorted()
+        case .entryEnabled:
+            guard let d = v as? [String: Any] else { throw EditError.unexpectedFormat("\(label(f)) (\(f.path.joined(separator: ".")) não é objeto)") }
+            return try d.filter { k, e in
+                guard let e = e as? [String: Any] else { throw EditError.unexpectedFormat("\(label(f)) (\(k) não é objeto)") }
+                return isFalse(e["enabled"])
+            }.keys.sorted()
         }
     }
+    /// `false` booleano de verdade (o 0 numerico nao conta).
+    static func isFalse(_ v: Any?) -> Bool { (v as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() && !$0.boolValue } ?? false }
 
     /// Conteudo novo do arquivo (`old == nil`: arquivo ainda nao existe). Nada muda = devolve `old` intacto.
     /// Conferido relendo: tudo menos o campo-alvo continua semanticamente igual ao antigo.
     public static func editJSONOff(_ old: Data?, names: Set<String>, off: Bool, family f: JSONSkillConfig) throws -> Data {
-        if f.format != .json { return try editListOff(old, names: names, off: off, family: f) }
+        if f.isList { return try editListOff(old, names: names, off: off, family: f) }
         var names = names
         if case .excludePaths = f.kind { names = Set(names.map { "-" + $0 }) }   // pi: entrada = `-<caminho>`
         let start = old.map { [UInt8]($0) } ?? Array("{}\n".utf8)
@@ -100,6 +119,14 @@ extension ToolConfig {
         case .permissionDeny:
             var d = cur as? [String: Any] ?? [:]
             for n in names { if off { d[n] = "deny" } else if (d[n] as? String) == "deny" { d[n] = nil } }
+            new = d
+        case .entryEnabled:
+            var d = cur as? [String: Any] ?? [:]
+            for n in names {
+                var e = d[n] as? [String: Any] ?? [:]
+                if off { e["enabled"] = false; d[n] = e }
+                else if isFalse(e["enabled"]) { e["enabled"] = nil; d[n] = e.isEmpty ? nil : e }
+            }
             new = d
         }
         if let old, cur == nil ? !off : (cur as? NSObject)?.isEqual(new) == true { return old }
@@ -128,7 +155,7 @@ extension ToolConfig {
     }
     /// Nomes desligados no arquivo desta familia (qualquer formato).
     static func offList(_ data: Data, _ f: JSONSkillConfig) throws -> [String] {
-        if f.format != .json { return try listText([UInt8](data), f).items ?? [] }
+        if f.isList { return try listText([UInt8](data), f).items ?? [] }
         return try offNames(try leaf(try jsonObject(data, f), f.path[...], f), f)
     }
 
@@ -182,7 +209,7 @@ extension ToolConfig {
             let last = n == f.path.count - 1
             guard let v = hits.first?.value else {
                 if !off { return nil }   // religar: nada a tirar
-                return t.inserting(lit(k) + colon + Array((last && f.kind != .permissionDeny ? "[]" : "{}").utf8), into: c, multiIfEmpty: multi)
+                return t.inserting(lit(k) + colon + Array((last && f.isArray ? "[]" : "{}").utf8), into: c, multiIfEmpty: multi)
             }
             multi = t.isMulti(c) ?? multi
             guard last else {
@@ -214,6 +241,28 @@ extension ToolConfig {
                     if !off, deny, let i = idx.first { return t.removing(i, from: v) }
                 }
                 return nil
+            case .entryEnabled:
+                guard v.open == JSONText.objectOpen else { throw bad("\(f.path.joined(separator: ".")) não é objeto") }
+                for name in names.sorted() {
+                    let idx = v.items.indices.filter { v.items[$0].key == name }
+                    guard idx.count <= 1 else { throw bad("\(name) repetida") }
+                    guard let i = idx.first else {
+                        if off { return t.inserting(lit(name) + colon + Array("{ enabled: false }".utf8), into: v, multiIfEmpty: multi) }
+                        continue
+                    }
+                    let e = v.items[i].value
+                    guard e.open == JSONText.objectOpen else { throw bad("\(name) não é objeto") }
+                    let en = e.items.indices.filter { e.items[$0].key == "enabled" }
+                    guard en.count <= 1 else { throw bad("\(name).enabled repetida") }
+                    // so troca booleano (`true` -> `false`); outro tipo e configuracao do usuario: recusa
+                    let text = en.first.map { String(decoding: t.b[e.items[$0].value.start..<e.items[$0].value.end], as: UTF8.self) }
+                    if let text, text != "true" && text != "false" { throw bad("\(name).enabled não é booleano (o app não sobrescreve)") }
+                    if off, let k = en.first, text == "true" { return t.replacing(e.items[k].value.start..<e.items[k].value.end, Array("false".utf8)) }
+                    if off, en.isEmpty { return t.inserting(Array("enabled: false".utf8), into: e, multiIfEmpty: false) }
+                    // religar: tira SO `enabled`; a entrada inteira so se ela nao tem mais nada
+                    if !off, let k = en.first, text == "false" { return e.items.count == 1 ? t.removing(i, from: v) : t.removing(k, from: e) }
+                }
+                return nil
             }
         }
         return nil
@@ -241,7 +290,7 @@ extension ToolConfig {
             do {
                 for n in try offList(try Data(contentsOf: file), f) {
                     refs.append(ConfigRef(kind: .jsonOff, file: file.path, key: n, value: f.kind == .permissionDeny ? "deny" : "disabled",
-                                          orphan: f.kind == .nameArray || f.kind == .permissionDeny ? !(seen[f.family]?.contains(n) ?? false)
+                                          orphan: !f.byPath ? !(seen[f.family]?.contains(n) ?? false)
                                               : !FileManager.default.fileExists(atPath: expand(n, home: home.path + "/")), family: f.family))
                 }
             } catch { failed[f.family] = "\(error)" }
