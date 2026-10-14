@@ -32,6 +32,7 @@ struct CentralWindow: View {
         .modifier(ModelSheets(model: model, ui: .new))   // mesmas folhas da classica, abertas AQUI quando esta e a janela ativa
         // a grade tambem abre a partir daqui (antes so a janela classica abria: com ela fechada, "Na grade…" nao fazia nada)
         .onChange(of: model.gridItems?.id) { _, id in if id != nil { openWindow(id: "grid") } }
+        .onDisappear { model.editorDraftKey = nil }   // janela fechada: o rascunho do Editor foi junto (troca de aba nao dispara isto)
     }
 
     // MARK: Ferramentas
@@ -125,6 +126,7 @@ extension CentralWindow {
         } else {
             ContentUnavailableView("Escolha uma skill na aba Skills", systemImage: "doc.text",
                                    description: Text("O editor abre aqui o SKILL.md dela. A janela da interface clássica continua disponível."))
+                .onAppear { model.editorDraftKey = nil }   // sem editor = rascunho descartado
         }
     }
 }
