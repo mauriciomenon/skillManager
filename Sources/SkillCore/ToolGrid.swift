@@ -19,46 +19,53 @@ public enum ToolGrid {
 
     public static func isOn(_ i: CatalogItem, _ tool: String) -> Bool { [.active, .misplaced].contains(cell(i, tool)) }
 
+    /// Estado que o usuario MARCA numa celula. Clique: ligada -> desligada na config -> removida -> ligada (pedido do usuario em 14/10:
+    /// desligar antes, remover so no clique seguinte).
+    public enum Want: String, Sendable, Equatable { case on, off, removed }
+    public static func want(_ c: Cell) -> Want { switch c { case .active, .misplaced: .on; case .configOff: .off; case .absent: .removed } }
+    public static func next(_ w: Want) -> Want { w == .on ? .off : w == .off ? .removed : .on }
+
     public struct Plan: Equatable, Sendable {
-        /// Por item (chave = `CatalogItem.key`): ferramentas para criar/remover atalho.
-        public var links: [String: (add: Set<String>, remove: Set<String>)] = [:]
-        /// Por familia de config: chaves de itens para desligar / religar.
+        /// Por item (chave = `CatalogItem.key`): ferramentas para CRIAR atalho.
+        public var links: [String: Set<String>] = [:]
+        /// Por familia de config: chaves de itens para desligar / religar (religar tambem limpa a linha quando a skill e removida).
         public var configOff: [String: Set<String>] = [:], configOn: [String: Set<String>] = [:]
+        /// Por ferramenta: pastas de skill a REMOVER dela (atalho sai; copia/pasta propria vai para o lixo do app, com diario e desfazer).
+        public var removals: [String: Set<String>] = [:]
         public var refused: [String] = []
         public init() {}
-        public var isEmpty: Bool { links.isEmpty && configOff.isEmpty && configOn.isEmpty }
-        public var count: Int { links.values.reduce(0) { $0 + $1.add.count + $1.remove.count } + configOff.values.reduce(0) { $0 + $1.count } + configOn.values.reduce(0) { $0 + $1.count } }
-        public static func == (a: Plan, b: Plan) -> Bool {
-            a.configOff == b.configOff && a.configOn == b.configOn && a.refused == b.refused
-                && a.links.mapValues { [$0.add, $0.remove] } == b.links.mapValues { [$0.add, $0.remove] }
-        }
+        public var isEmpty: Bool { links.isEmpty && configOff.isEmpty && configOn.isEmpty && removals.isEmpty }
+        public var count: Int { [links, configOff, configOn, removals].reduce(0) { $0 + $1.values.reduce(0) { $0 + $1.count } } }
     }
 
     /// `wanted[itemKey][tool]` = estado marcado. `direct` = ferramentas que leem a pasta global direto (nao ha atalho delas).
-    public static func plan(_ items: [CatalogItem], wanted: [String: [String: Bool]], direct: Set<String>) -> Plan {
+    public static func plan(_ items: [CatalogItem], wanted: [String: [String: Want]], direct: Set<String>) -> Plan {
         var p = Plan()
         for i in items {
             guard let w = wanted[i.key] else { continue }
-            for (t, on) in w.sorted(by: { $0.key < $1.key }) where on != isOn(i, t) {
+            for (t, to) in w.sorted(by: { $0.key < $1.key }) {
+                let from = want(cell(i, t))
+                guard to != from else { continue }
                 let fam = configFamily(t)
-                if on {
+                func refuse(_ why: String) { p.refused.append("\(i.name) → \(t): \(why)") }
+                switch to {
+                case .on:
                     // restricao vale ANTES de tudo, inclusive para religar na config
-                    if let only = i.restrictedTo, !only.contains(String(t.split(separator: ":").first ?? Substring(t))) {
-                        p.refused.append("\(i.name) → \(t): fora da restrição"); continue
-                    }
-                    if i.configOff.contains(t), let fam { p.configOn[fam, default: []].insert(i.key); continue }
-                    if direct.contains(t) || !i.inDepot || i.broken {
-                        p.refused.append("\(i.name) → \(t): só dá para ligar skills da pasta global, em ferramentas com pasta própria"); continue
-                    }
-                    p.links[i.key, default: ([], [])].add.insert(t)
-                } else {
-                    if i.isProtected { p.refused.append("\(i.name) → \(t): protegida"); continue }
-                    if direct.contains(t) || i.kind == .plugin {
-                        if let fam { p.configOff[fam, default: []].insert(i.key) }
-                        else { p.refused.append("\(i.name) → \(t): a ferramenta lê a pasta global direto e não tem config por skill") }
-                        continue
-                    }
-                    p.links[i.key, default: ([], [])].remove.insert(t)
+                    if let only = i.restrictedTo, !only.contains(String(t.split(separator: ":").first ?? Substring(t))) { refuse("fora da restrição"); continue }
+                    if from == .off { if let fam { p.configOn[fam, default: []].insert(i.key) }; continue }
+                    if direct.contains(t) || !i.inDepot || i.broken { refuse("só dá para ligar skills da pasta global, em ferramentas com pasta própria"); continue }
+                    p.links[i.key, default: []].insert(t)
+                case .off:
+                    if i.isProtected { refuse("protegida"); continue }
+                    if from == .removed { refuse("a ferramenta não vê a skill: ligue antes"); continue }
+                    guard let fam else { refuse("o app ainda não edita a config desta ferramenta (remova no próximo clique)"); continue }
+                    p.configOff[fam, default: []].insert(i.key)
+                case .removed:
+                    if i.isProtected { refuse("protegida"); continue }
+                    if direct.contains(t) { refuse("lê a pasta global direto: tirar só dela é impossível, só desligar na config"); continue }
+                    if i.kind == .plugin { refuse("skill de plugin: a pasta é do plugin (desligue na config ou o plugin)"); continue }
+                    p.removals[t, default: []].insert(i.dir)
+                    if from == .off, let fam { p.configOn[fam, default: []].insert(i.key) }   // a linha de "desligada" fica sem objeto: sai
                 }
             }
         }

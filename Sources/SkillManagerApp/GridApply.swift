@@ -20,11 +20,11 @@ extension Model {
             var merged = LinkPlan(), changes: [(dir: String, kind: SkillKind, add: Set<String>, remove: Set<String>)] = [], its: [CatalogItem] = []
             if !p.links.isEmpty, let db {
                 do {
-                    for (key, c) in p.links.sorted(by: { $0.key < $1.key }) {
+                    for (key, add) in p.links.sorted(by: { $0.key < $1.key }) {
                         guard let i = byKey[key] else { continue }
-                        let lp = try await db.planToolLinks(i, add: c.add, remove: c.remove)
+                        let lp = try await db.planToolLinks(i, add: add, remove: [])
                         merged.steps += lp.steps; merged.refused += lp.refused
-                        changes.append((i.dir, i.kind, c.add, c.remove)); its.append(i)
+                        changes.append((i.dir, i.kind, add, [])); its.append(i)
                     }
                 } catch { note("grade não aplicada (nada mudou): não foi possível planejar os atalhos: \(error)"); return }
             }
@@ -40,6 +40,26 @@ extension Model {
             // sem atalhos nesta leva: o desfazer religa e NAO volta a leva anterior. Com atalhos: a proposta (keepsConfigBatch) vira a
             // leva e o desfazer volta os atalhos E religa esta config. Se a proposta for CANCELADA, o desfazer so religa a config.
             lastBatchConfigOnly = true   // ate a proposta ser APLICADA (applyProposal tira); cancelada = desfazer so religa a config
+            // REMOVIDAS (segundo clique): o mesmo caminho de "Tirar de ferramentas" -- atalho sai; copia/pasta propria vai para o lixo do
+            // app (diario + desfazer). Um lote so para todas as ferramentas: o "Desfazer ultimo" devolve tudo e religa a config acima.
+            if !p.removals.isEmpty, let db {
+                let include: Set<ToolRemovalPlan.Action> = [.removeLink, .removeBrokenLink, .trashCopy, .trashOwnFolder]
+                let batch = UUID().uuidString
+                var links = 0, trashed = 0, refused: [String] = []
+                for (tool, dirs) in p.removals.sorted(by: { $0.key < $1.key }) {
+                    do {
+                        let rp = try await db.toolRemovalPlan(tool: tool, dirs: dirs)
+                        refused += rp.entries(.cannot).map { "\($0.dir) → \(tool): \($0.detail)" }
+                        let r = try await db.applyToolRemoval(rp, include: include, batch: batch)
+                        links += r.linksRemoved; trashed += r.trashed; refused += r.refused
+                        try await rememberRemoval(rp, include: include)
+                    } catch { refused.append("\(tool): \(error)") }
+                }
+                if links + trashed > 0 { lastBatchConfigOnly = false }
+                note("grade: \(links) atalho(s) removido(s), \(trashed) pasta(s) no lixo do app" + (refused.isEmpty ? "" : "; \(refused.count) recusada(s): \(refused.prefix(3).joined(separator: "; "))"))
+                await logSafely("info", "grade removeu: \(links) atalhos, \(trashed) pastas" + (refused.isEmpty ? "" : "; recusas: \(refused.joined(separator: "; "))"))
+                await rescan(); await refreshActions()
+            }
             if !its.isEmpty {
                 proposal = Proposal(kind: .removeMisplaced, items: its, plan: merged,
                                     customTitle: "Grade: atalhos em \(its.count) skill(s) — \(merged.steps.count) passo(s)", toolChanges: changes,

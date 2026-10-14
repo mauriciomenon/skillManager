@@ -11,7 +11,7 @@ struct GridWindow: View {
     let items: [CatalogItem]
     @Environment(\.skin) private var skin
     @Environment(\.dismissWindow) private var dismissWindow
-    @State private var wanted: [String: [String: Bool]] = [:]
+    @State private var wanted: [String: [String: ToolGrid.Want]] = [:]
     @State private var direct: Set<String> = []
     @State private var search = ""
     @State private var tools: [String] = []
@@ -38,17 +38,16 @@ struct GridWindow: View {
     private var labelOverhang: CGFloat { headerHeight / tan(.pi / 3) + 8 }
     private var contentWidth: CGFloat { nameWidth + gridWidth + labelOverhang }
 
-    private func isOn(_ c: ToolGrid.Cell) -> Bool { c == .active || c == .misplaced }
-    private func set(_ i: CatalogItem, _ col: Int, _ on: Bool) {
+    private func set(_ i: CatalogItem, _ col: Int, _ w: ToolGrid.Want) {
         guard let c = now[i.key]?[col] else { return }
         let t = tools[col]
-        if on == isOn(c) { wanted[i.key]?[t] = nil; if wanted[i.key]?.isEmpty == true { wanted[i.key] = nil } }
-        else { wanted[i.key, default: [:]][t] = on }
+        if w == ToolGrid.want(c) { wanted[i.key]?[t] = nil; if wanted[i.key]?.isEmpty == true { wanted[i.key] = nil } }
+        else { wanted[i.key, default: [:]][t] = w }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Clique numa célula para ligar ou desligar. Onde a ferramenta tem pasta própria, o app cria ou remove o atalho (com aprovação e “Desfazer último” na janela principal). Onde ela lê a pasta global direto (Claude, Codex), desliga na config dela, com backup. Clique direito no nome da skill ou da ferramenta: linha ou coluna inteira.")
+            Text("Cada clique avança: ligada → desligada na config (com backup) → removida → ligada. Remover tira o atalho; cópia ou pasta própria vai para o lixo do app (Application Support/SkillManager/trash, com diário) — dá para devolver com “Desfazer último”. Onde a ferramenta lê a pasta global direto, só dá para desligar na config. Nada muda até “Aplicar”. Clique direito no nome da skill ou da ferramenta: linha ou coluna inteira.")
                 .font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 14) {
                 TextField("Filtrar skills", text: $search).textFieldStyle(.roundedBorder).frame(width: 240)
@@ -56,7 +55,9 @@ struct GridWindow: View {
                 legend("power", skin.warn, "desligada na config")
                 legend("exclamationmark.triangle.fill", skin.bad, "fora da restrição")
                 legend("circle", skin.muted, "não vê")
-                legend("circle.dashed", skin.accent, "mudança marcada")
+                legend("checkmark.circle", skin.accent, "ligar")
+                legend("power.circle", skin.accent, "desligar")
+                legend("trash.circle", skin.accent, "remover")
                 Spacer()
                 Text("\(rows.count) skills · \(tools.count) ferramentas").font(.caption).foregroundStyle(skin.muted)
             }.controlSize(.small)
@@ -103,7 +104,7 @@ struct GridWindow: View {
                     .font(.caption).foregroundStyle(skin.warn).lineLimit(2)
             }
             Spacer()
-            Text("Atalhos: \(plan.links.values.reduce(0) { $0 + $1.add.count + $1.remove.count }) · config: \(plan.configOff.values.reduce(0) { $0 + $1.count }) desligar, \(plan.configOn.values.reduce(0) { $0 + $1.count }) religar")
+            Text("Ligar: \(plan.links.values.reduce(0) { $0 + $1.count }) · config: \(plan.configOff.values.reduce(0) { $0 + $1.count }) desligar, \(plan.configOn.values.reduce(0) { $0 + $1.count }) religar · remover: \(plan.removals.values.reduce(0) { $0 + $1.count })")
                 .font(.callout.monospacedDigit())
             Button("Limpar marcações") { wanted = [:] }.disabled(wanted.isEmpty)
             Button("Fechar") { dismissWindow(id: "grid") }.keyboardShortcut(.cancelAction)
@@ -172,9 +173,10 @@ struct GridWindow: View {
                 let t = tools[col]
                 Color.clear.frame(width: cellWidth, height: headerHeight).contentShape(Rectangle())
                     .contextMenu {
-                        Button("Ligar \(t) nas \(rows.count) skills mostradas") { for i in rows { set(i, col, true) } }
-                        Button("Desligar \(t) nas \(rows.count) skills mostradas") { for i in rows { set(i, col, false) } }
-                        Button("Voltar a coluna ao estado atual") { for i in rows { set(i, col, isOn(now[i.key]?[col] ?? .absent)) } }
+                        Button("Ligar \(t) nas \(rows.count) skills mostradas") { for i in rows { set(i, col, .on) } }
+                        Button("Desligar na config de \(t) nas \(rows.count) skills mostradas") { for i in rows { set(i, col, .off) } }
+                        Button("Remover de \(t) nas \(rows.count) skills mostradas") { for i in rows { set(i, col, .removed) } }
+                        Button("Voltar a coluna ao estado atual") { for i in rows { wanted[i.key]?[t] = nil } }
                     }
             }
         }
@@ -202,15 +204,16 @@ struct GridWindow: View {
             }
             .padding(.leading, 8).frame(width: nameWidth, alignment: .leading).contentShape(Rectangle())
             .contextMenu {
-                Button("Ligar em todas as ferramentas mostradas (onde dá)") { for c in cols { set(i, c, true) } }
-                Button("Desligar em todas as ferramentas mostradas") { for c in cols { set(i, c, false) } }
+                Button("Ligar em todas as ferramentas mostradas (onde dá)") { for c in cols { set(i, c, .on) } }
+                Button("Desligar na config em todas as mostradas") { for c in cols { set(i, c, .off) } }
+                Button("Remover de todas as mostradas") { for c in cols { set(i, c, .removed) } }
                 Button("Voltar a linha ao estado atual") { wanted[i.key] = nil }
             }
             Canvas { ctx, _ in
                 for (pos, col) in cols.enumerated() where cells.indices.contains(col) {
                     let c = cells[col]
-                    let changed = w[tools[col]].map { $0 != isOn(c) } ?? false
-                    let (name, color) = changed ? ((w[tools[col]] ?? false) ? "checkmark.circle" : "circle.slash", skin.accent) : look(c)
+                    let mark = w[tools[col]], changed = mark.map { $0 != ToolGrid.want(c) } ?? false
+                    let (name, color) = changed ? (mark == .on ? "checkmark.circle" : mark == .off ? "power.circle" : "trash.circle", skin.accent) : look(c)
                     let center = CGPoint(x: CGFloat(pos) * cellWidth + cellWidth / 2, y: rowHeight / 2)
                     var img = ctx.resolve(Image(systemName: name))
                     img.shading = .color(c == .absent && !changed ? color.opacity(0.35) : color)
@@ -224,7 +227,7 @@ struct GridWindow: View {
                     let pos = Int(x / cellWidth)
                     guard cols.indices.contains(pos), cells.indices.contains(cols[pos]) else { return }
                     let col = cols[pos]
-                    set(i, col, !(w[tools[col]] ?? isOn(cells[col])))
+                    set(i, col, ToolGrid.next(w[tools[col]] ?? ToolGrid.want(cells[col])))   // ligada -> desligada -> removida -> ligada
                 }
             }
         }
