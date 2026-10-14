@@ -57,7 +57,12 @@ public enum GridExport {
         }
     }
 
-    static func guardFormula(_ s: String) -> String { s.first.map { "=+-@".contains($0) } == true ? "'" + s : s }
+    /// OWASP (CSV injection): celula que comeca com = + - @ TAB ou CR vira formula em Excel/Numbers/LibreOffice. Espacos na frente
+    /// nao protegem (alguns leitores aparam). Prefixa apostrofo.
+    static func guardFormula(_ s: String) -> String {
+        guard let first = s.drop(while: { $0 == " " }).first else { return s }
+        return "=+-@\t\r".contains(first) ? "'" + s : s
+    }
 
     static func xmlEscape(_ s: String) -> String {
         s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")

@@ -20,6 +20,10 @@ private func item(_ n: String, tools: [String]) -> CatalogItem {
     #expect(csv.contains("\"a, \"\"b\"\"\",origem desconhecida,ligada,\r\n"))
     #expect(csv.contains("'=cmd|calc,origem desconhecida,ligada,desligada na config"))
 
+    // OWASP: TAB, CR e espaco antes do sinal tambem viram formula
+    for bad in ["\t=1+1", "\r=1+1", "  =cmd", "+1", "-1", "@SUM(A1)"] { #expect(GridExport.guardFormula(bad).hasPrefix("'"), "\(bad.debugDescription)") }
+    #expect(GridExport.guardFormula("normal-skill") == "normal-skill" && GridExport.guardFormula("") == "")
+
     let txt = String(decoding: try GridExport.render(items, tools: tools, as: .txt), as: UTF8.self)
     #expect(txt.contains("=cmd|calc: bob, claude-code (desligada na config)"))
 
