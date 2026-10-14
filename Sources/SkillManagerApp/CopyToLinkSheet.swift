@@ -48,6 +48,23 @@ extension Model {
         }
     }
 
+    /// STATUS 10: plano de ligar/tirar `item` num projeto aprovado, na folha de aprovacao de atalhos de sempre (com desfazer).
+    func proposeProjectLinks(_ item: CatalogItem, project: String, add: Bool) {
+        guard let db else { return }
+        Task {
+            do {
+                let p = try await db.projectLinkPlan(dir: item.dir, project: project, add: add, restrictedTo: item.restrictedTo)
+                let name = URL(fileURLWithPath: project).lastPathComponent
+                if p.steps.isEmpty {
+                    note("nada a \(add ? "ligar" : "tirar") em \(name)" + (p.refused.isEmpty ? (add ? " (o projeto não tem pasta de skills de nenhuma ferramenta)" : "") : ": " + p.refused.prefix(3).map { "\(URL(fileURLWithPath: $0.path).lastPathComponent): \($0.why.explanation)" }.joined(separator: "; ")))
+                    return
+                }
+                proposal = Proposal(kind: .removeMisplaced, items: [item], plan: p,
+                                    customTitle: "\(add ? "Ligar" : "Tirar") “\(item.name)” \(add ? "no" : "do") projeto \(name) — \(p.steps.count) atalho(s)")
+            } catch { note("projeto: \(error)") }
+        }
+    }
+
     func applyCopyToLink(_ plan: CopyToLinkPlan) {
         guard let db else { return }
         copyToLink = nil

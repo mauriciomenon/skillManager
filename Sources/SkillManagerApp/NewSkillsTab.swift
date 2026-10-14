@@ -105,6 +105,16 @@ struct NewSkillsTab: View {
                     Button("Tema…") { model.editingTheme = Model.ItemGroup(items: [i]) }
                     Button("Mostrar no Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: i.key)]) }
                 }
+                let projects = model.approvedFolders.filter { $0.kind == .project }
+                if i.inDepot && i.kind == .pure && !projects.isEmpty {
+                    ForEach(projects) { p in
+                        HStack {
+                            Text(URL(fileURLWithPath: p.path).lastPathComponent).font(.callout)
+                            Button("Ligar neste projeto…") { model.proposeProjectLinks(i, project: p.path, add: true) }
+                            if i.projects.contains(p.path) { Button("Tirar deste projeto…") { model.proposeProjectLinks(i, project: p.path, add: false) } }
+                        }.controlSize(.small)
+                    }
+                }
                 if i.inDepot && i.realCopies > 1 && i.kind == .pure {
                     HStack {
                         Button("Trocar cópias por atalho…") { model.openCopyToLink([i]) }
