@@ -18,7 +18,12 @@ public enum AppTrash {
         try fm.createDirectory(at: slot, withIntermediateDirectories: true)
         let dest = slot.appendingPathComponent(item.lastPathComponent)
         try fm.moveItem(at: item, to: dest)
-        try journal(Entry(at: isoStamp(), op: "move", from: item.path, to: dest.path, reason: reason), root: root)
+        do { try journal(Entry(at: isoStamp(), op: "move", from: item.path, to: dest.path, reason: reason), root: root) }
+        catch {
+            // Sem linha no diario a pasta ficaria no lixo sem caminho de volta: devolve e propaga.
+            try fm.moveItem(at: dest, to: item)
+            throw error
+        }
         return dest
     }
 
