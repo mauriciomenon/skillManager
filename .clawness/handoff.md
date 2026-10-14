@@ -1,11 +1,17 @@
-# Handoff — SkillManager (2026-10-14 09:45)
+# Handoff — SkillManager (2026-10-14 14:05)
 
-Tudo commitado em main (último b637588); 123 testes passam. Relatório completo e texto de passagem: docs/REPORT-2026-10-14.md (seções 4 e 6).
+Tudo commitado em main; 131 testes passam, 0 avisos. Detalhe por commit: docs/REPORT-2026-10-14.md, seção 4 (atualizações tarde/noite,
+revisão 6, P-11).
 
-**Próxima ação**: corrigir P-1..P-4 do relatório (Codex r5), um commit e um teste por item; depois P-5..P-10; depois P-12 na tela com o usuário.
+**Feito nesta sessão:** P-1..P-10 (P-5 só aviso, decisão do usuário), grade sem corte, revisão externa 6 (Codex + Cursor) aplicada,
+P-11: desatualizadas via GitHub (aba Atualizações na interface nova + `skillctl outdated`; 3 desatualizadas hoje, nada atualizado).
 
-Regras-chave: trabalhar na interface NOVA (⇧⌘C), clássica só compatibilidade; nada de layout sem desenho aprovado; medir com footprint/sample.
+**Próxima ação:** P-12 com o usuário na tela (o clique automático kimi-cu estava desconectado): grade com "só favoritas" (último nome
+inteiro?), aba Atualizações, folhas na janela nova (e trocar de janela com folha aberta), Aplicar da grade, plugins, restaurar config,
+desligar no Codex reiniciando o Codex; conferir também P-3, P-4, P-5.
 
-Perguntas em aberto: desatualizadas (P-11 a/b/c)? semente v9?
+**Limite conhecido (P-13):** estado/desfazer da config do Codex é por item, não por cópia (cópias idênticas em estados diferentes).
+
+Perguntas em aberto: nenhuma (P-11: opção b; semente v9 fica).
 
 **Autostart:** no
