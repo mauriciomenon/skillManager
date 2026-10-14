@@ -40,6 +40,14 @@ struct NewSkillsTab: View {
         cache.key = key
         return cache.rows
     }
+    /// Tons pastel, amenos (nao cansam numa lista de 670 linhas): verde saudavel, amarelo aviso, laranja desligada na config ou fora
+    /// da regra, vermelho problema ou atalho quebrado.
+    static func dot(_ i: CatalogItem) -> Color {
+        if i.broken || i.health == .bad { return Color(red: 0.90, green: 0.60, blue: 0.60) }
+        if !i.configOff.isEmpty || !i.misplacedTools.isEmpty { return Color(red: 0.95, green: 0.74, blue: 0.55) }
+        if i.health == .warn { return Color(red: 0.93, green: 0.86, blue: 0.58) }
+        return Color(red: 0.64, green: 0.81, blue: 0.67)
+    }
     private var item: CatalogItem? { picked.flatMap { id in model.items.first { $0.id == id } } }
 
     var body: some View {
@@ -52,13 +60,15 @@ struct NewSkillsTab: View {
                 Text("\(rows.count) de \(model.items.count) skills").font(.caption).foregroundStyle(skin.muted)
                 Table(rows, selection: $picked) {
                     TableColumn("Nome") { i in
-                        HStack(spacing: 4) {
-                            if i.favorite { Image(systemName: "star.fill").foregroundStyle(.yellow).font(.caption2) }
+                        HStack(spacing: 6) {
+                            // bolinha de estado em coluna fixa no comeco (alinhada na vertical); texto da linha sem cor (pedido do usuario)
+                            Circle().fill(Self.dot(i)).frame(width: 8, height: 8).frame(width: 10).help(i.healthTitle)
+                            if i.favorite { Image(systemName: "star.fill").foregroundStyle(skin.muted).font(.caption2) }
                             if i.isProtected { Image(systemName: "lock.shield").font(.caption2).foregroundStyle(skin.muted) }
                             Text(i.name)
                         }
                     }
-                    TableColumn("Estado") { i in Text(i.healthTitle).foregroundStyle(i.health == .bad ? skin.bad : i.health == .warn ? skin.warn : skin.muted) }.width(170)
+                    TableColumn("Estado") { i in Text(i.healthTitle).foregroundStyle(skin.muted) }.width(170)
                     TableColumn("Ferramentas") { i in ToolChips(tools: i.harnesses, off: i.configOff) }
                 }
             }.frame(minWidth: 480, maxHeight: .infinity, alignment: .top).padding(.trailing, 6)
