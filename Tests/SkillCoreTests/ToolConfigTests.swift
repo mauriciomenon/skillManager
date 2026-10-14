@@ -104,6 +104,17 @@ import Testing
     #expect(ToolConfig.codexRefs(try String(contentsOf: ToolConfig.codexFile(home: home), encoding: .utf8)).isEmpty)
 }
 
+/// P-7: config nova nasce com o conteudo final (sem arquivo vazio intermediario) e nunca sobrescreve uma que surgiu no meio.
+@Test func createNewNeverOverwritesAndLeavesNoTemp() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("cn-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let f = dir.appendingPathComponent("config.toml")
+    try Backup.createNew(f, Data("a".utf8))
+    #expect(throws: (any Error).self) { try Backup.createNew(f, Data("b".utf8)) }
+    #expect(try String(contentsOf: f, encoding: .utf8) == "a")
+    #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path) == ["config.toml"])
+}
+
 /// Desligada na config = a ferramenta ve, mas nao carrega: sai de `activeHarnesses` e nao conta como "fora da regra".
 @Test func configOffMarksClaudeByNameAndCodexByResolvedPath() {
     func item(_ n: String) -> CatalogItem {

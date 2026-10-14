@@ -129,15 +129,11 @@ public enum ToolConfig {
     public static func setCodexOff(_ skillFiles: Set<String>, off: Bool, home: URL, backup: Backup) throws {
         let file = codexFile(home: home)
         if !off && !FileManager.default.fileExists(atPath: file.path) { return }      // sem config: nada desligado
-        var created = false
+        // Sem config ainda: nasce JA com o conteudo final, atomico e sem sobrescrever (se o Codex criar no meio, falha e nada muda).
         if off && !FileManager.default.fileExists(atPath: file.path) {
-            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Data().write(to: file, options: .withoutOverwriting)                   // arquivo novo e vazio; a escrita real passa pelo safeEdit
-            created = true
+            return try Backup.createNew(file, Data(try addCodexOff("", paths: skillFiles).utf8))
         }
-        // Se a edicao falhar, o arquivo vazio que ESTA chamada criou sai (nada no disco diferente do que o status diz).
-        do { try edit() } catch { if created { try? FileManager.default.removeItem(at: file) }; throw error }
-        func edit() throws { try backup.safeEdit(file, reason: off ? "codex-off" : "codex-on") { old in
+        try backup.safeEdit(file, reason: off ? "codex-off" : "codex-on") { old in
             guard let s = String(data: old, encoding: .utf8) else { throw EditError.unexpectedFormat("config.toml do Codex") }
             if off { return Data(try addCodexOff(s, paths: skillFiles).utf8) }
             // compara pela PASTA resolvida: resolvingSymlinksInPath nao resolve nada se o SKILL.md em si nao existir
@@ -145,7 +141,7 @@ public enum ToolConfig {
             let real = Set(skillFiles.map(dir))
             let drop = Set(codexRefs(s).map(\.path).filter { real.contains(dir($0)) })
             return Data(try removeCodexRefs(s, paths: drop.union(skillFiles)).utf8)
-        } }
+        }
     }
 
     // MARK: Claude Code (JSON; edicao por linha dentro de "skillOverrides", conferida com JSONSerialization)

@@ -81,6 +81,21 @@ public struct Backup: Sendable {
         if let mode { try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: target.path) }
     }
 
+    /// Cria um arquivo de terceiros que AINDA NAO EXISTE (nao ha o que guardar em backup): escreve num temporario ao lado e publica
+    /// com `renamex_np(RENAME_EXCL)`, atomico e sem sobrescrever. Se outro processo criou o arquivo no meio, falha com EEXIST e nada
+    /// muda; nunca fica um arquivo vazio ou parcial no lugar do real.
+    public static func createNew(_ file: URL, _ data: Data) throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let tmp = file.deletingLastPathComponent().appendingPathComponent(".\(file.lastPathComponent).tmp-\(UUID().uuidString)")
+        try data.write(to: tmp, options: .withoutOverwriting)
+        guard renamex_np(tmp.path, file.path, UInt32(RENAME_EXCL)) == 0 else {
+            let err = POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            try? fm.removeItem(at: tmp)   // limpeza do NOSSO temporario; o erro real e o do rename
+            throw err
+        }
+    }
+
     public func list() throws -> [(url: URL, date: Date)] {
         let fm = FileManager.default
         guard fm.fileExists(atPath: root.path) else { return [] }
