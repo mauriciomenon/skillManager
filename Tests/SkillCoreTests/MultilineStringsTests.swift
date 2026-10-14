@@ -13,6 +13,22 @@ import Testing
     #expect(throws: (any Error).self) { try ToolConfig.addCodexOff("a = '''\n[[skills.config]]\n", paths: ["/x/SKILL.md"]) }
 }
 
+/// YAML (Hermes): texto de `|`/`>` e de string entre aspas de varias linhas nao e chave/item/comentario; o que falta entra DEPOIS dele.
+@Test func yamlBlockAndMultilineQuotedScalarsAreText() throws {
+    let hermes = ToolConfig.jsonFamily("hermes-agent")!
+    func off(_ s: String) throws -> String {
+        String(decoding: try ToolConfig.editJSONOff(Data(s.utf8), names: ["pdf"], off: true, family: hermes), as: UTF8.self)
+    }
+    let add = "  disabled:\n  - pdf\n"
+    let block = "skills:\n  custom: |-\n    disabled:\n    - fake\n\n    # nao e comentario\nother: 1\n"
+    #expect(try off(block) == "skills:\n  custom: |-\n    disabled:\n    - fake\n\n    # nao e comentario\n" + add + "other: 1\n")
+    let quoted = "skills:\n  note: \"um\n  disabled: [fake]\n  # dois\"\n  x: 'a\n  b'''\nother: 1\n"
+    #expect(try off(quoted) == quoted.replacingOccurrences(of: "other: 1\n", with: add + "other: 1\n"))
+    for bad in ["skills:\n  note: \"aberta\n", "skills:\n  custom: |x\n    a\n", "skills:\n  note: 'a\n  b' c\n"] {
+        #expect(throws: (any Error).self) { try off(bad) }
+    }
+}
+
 /// TOML (Vibe): chave entre aspas que e o alvo vale como alvo; com escape recusa; `disabled_skills` dentro de `"""` e texto.
 @Test func tomlQuotedKeyAndMultilineString() throws {
     let vibe = ToolConfig.jsonFamily("mistral-vibe")!

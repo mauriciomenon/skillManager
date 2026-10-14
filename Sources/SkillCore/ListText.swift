@@ -58,7 +58,7 @@ struct ListText {
     static func yaml(_ b: [UInt8], parent: String, key: String) throws -> ListText {
         var t = ListText(b: b, yaml: true)
         guard !b.contains(cr) else { throw bad("quebra de linha \\r") }
-        var started = false, inParent = false, parentSeen = false, scalarIndent: Int?, kidIndent: Int?, kid: String?
+        var started = false, inParent = false, parentSeen = false, scalarIndent: Int?, kidIndent: Int?, kid: String?, openQ: UInt8 = 0
         var tops = Set<String>(), kids = Set<String>(), parentEnd = 0
         var s = b.starts(with: [0xEF, 0xBB, 0xBF]) ? 3 : 0
         while s < b.count {
@@ -68,11 +68,26 @@ struct ListText {
             defer { s = next }
             var ind = s
             while ind < e && b[ind] == space { ind += 1 }
+            // Texto de string entre aspas de varias linhas ou de `|`/`>`: nada ali e chave, item ou comentario. O fim do pai
+            // avanca por cima (inserir nunca cai entre `custom: |` e o texto dele).
+            if openQ != 0 {
+                if inParent { parentEnd = next }
+                guard let close = closeQuote(b, s, e, openQ) else { continue }
+                openQ = 0
+                guard contentEnd(b, close, e) == close else { throw bad("algo depois de string de várias linhas") }
+                continue
+            }
+            if let si = scalarIndent {
+                if b[s..<e].allSatisfy({ $0 == space || $0 == tab }) || ind - s > si { if inParent { parentEnd = next }; continue }
+                scalarIndent = nil
+            }
             let end = contentEnd(b, ind, e)
             if ind == end { continue }                                   // vazia ou so comentario
             let indent = ind - s
-            if let si = scalarIndent { if indent > si { continue }; scalarIndent = nil }   // texto de `|`/`>`
             if b[ind] == tab { throw bad("tab no recuo") }
+            let tail = try lineTail(b, ind, e)
+            openQ = tail.openQuote
+            if let n = tail.blockNode { scalarIndent = n - s }
             let c = Array(b[ind..<end])
             if c.first == UInt8(ascii: "%") { throw bad("diretiva YAML") }
             if c.starts(with: Array("---".utf8)) || c.starts(with: Array("...".utf8)) {
@@ -90,7 +105,6 @@ struct ListText {
             if indent > 0, indent < kidIndent! { throw bad("recuo inconsistente em \(parent)") }
             if indent == 0 || (indent == kidIndent && !isItem) {
                 guard let kv = try keyValue(b, ind, end) else { throw bad(indent == 0 ? "raiz não é mapa" : "\(parent) não é mapa") }
-                if kv.v.first.map({ b[$0] == UInt8(ascii: "|") || b[$0] == UInt8(ascii: ">") }) == true { scalarIndent = indent }
                 if indent == 0 {
                     guard tops.insert(kv.key).inserted else { throw bad("\(kv.key) repetida") }
                     t.keys.append(kv.key)
@@ -126,6 +140,7 @@ struct ListText {
             guard ve == end else { throw bad("item de \(parent).\(key) não é um nome") }
             t.items!.append(val); t.block.append(s..<next); t.insertAt = next
         }
+        if openQ != 0 { throw bad("aspas sem fechar") }
         if parentSeen && kidIndent == nil { throw bad("\(parent) vazio (null), não é mapa") }
         if t.items == nil {
             if parentSeen {
@@ -153,6 +168,50 @@ struct ListText {
         var end = min(i, e)
         while end > s && (b[end - 1] == space || b[end - 1] == tab) { end -= 1 }
         return end
+    }
+
+    /// Como a linha `ind..<e` TERMINA: aspas ainda abertas (string de varias linhas continua) e/ou cabecalho de bloco `|`/`>`
+    /// (`blockNode` = coluna do no dono: a chave, ou o `-` do item; o texto e o que vier mais recuado). Aspas so abrem onde
+    /// comeca um valor (inicio, depois de `- `, `: `, `[`, `{`, `,`); no meio de um valor simples sao texto. Inseguro: erro.
+    static func lineTail(_ b: [UInt8], _ ind: Int, _ e: Int) throws -> (openQuote: UInt8, blockNode: Int?) {
+        let dq = UInt8(ascii: "\""), sq = UInt8(ascii: "'")
+        var i = ind, q: UInt8 = 0, start = true, node = ind, colon = false, depth = 0
+        func spaceAfter(_ k: Int) -> Bool { k + 1 == e || b[k + 1] == space || b[k + 1] == tab }
+        while i < e {
+            let ch = b[i]
+            if q == dq { if ch == 0x5C { i += 2; continue }; if ch == q { q = 0 }; i += 1; continue }
+            if q == sq { if ch == q { if i + 1 < e && b[i + 1] == q { i += 2; continue }; q = 0 }; i += 1; continue }
+            if ch == space || ch == tab { i += 1; continue }
+            if ch == 0x23 && (i == ind || b[i - 1] == space || b[i - 1] == tab) { break }
+            if start && depth == 0 && (ch == UInt8(ascii: "|") || ch == UInt8(ascii: ">")) {
+                var j = i + 1
+                while j < e, j - i <= 2, "-+123456789".utf8.contains(b[j]) { j += 1 }
+                guard contentEnd(b, j, e) == j else { throw bad("cabeçalho de bloco | ou > que o app não entende") }
+                return (0, node)
+            }
+            if start && (ch == dq || ch == sq) { if !colon && depth == 0 { node = i }; q = ch; start = false; i += 1; continue }
+            if start && depth == 0 && (ch == UInt8(ascii: "-") || ch == UInt8(ascii: "?")) && spaceAfter(i) { node = i; i += 1; continue }
+            if ch == UInt8(ascii: ":") && (spaceAfter(i) || depth > 0) { colon = true; start = true; i += 1; continue }
+            if ch == UInt8(ascii: "[") || ch == UInt8(ascii: "{") { if start { depth += 1 }; i += 1; continue }
+            if depth > 0 && (ch == UInt8(ascii: ",") || ch == UInt8(ascii: "]") || ch == UInt8(ascii: "}")) {
+                if ch != UInt8(ascii: ",") { depth -= 1 }
+                start = ch == UInt8(ascii: ","); i += 1; continue
+            }
+            if start && !colon && depth == 0 { node = i }
+            start = false; i += 1
+        }
+        return (q, nil)
+    }
+
+    /// Fim (logo depois) das aspas que fecham uma string de varias linhas nesta linha; nil = continua aberta.
+    static func closeQuote(_ b: [UInt8], _ s: Int, _ e: Int, _ q: UInt8) -> Int? {
+        var i = s
+        while i < e {
+            if q == UInt8(ascii: "\"") && b[i] == 0x5C { i += 2; continue }
+            if b[i] == q { if q == UInt8(ascii: "'") && i + 1 < e && b[i + 1] == q { i += 2; continue }; return i + 1 }
+            i += 1
+        }
+        return nil
     }
 
     /// `chave: valor` (valor sem espacos nas pontas). nil = a linha nao e chave. Ancora/alias/tag, chave complexa e `<<` recusam.
