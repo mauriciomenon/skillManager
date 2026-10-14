@@ -1,0 +1,59 @@
+import SwiftUI
+import SkillCore
+
+/// Aplicar a grade skill x ferramenta (a tela fica em GridWindow.swift).
+extension Model {
+    /// Ferramentas cuja pasta global E a pasta global de skills (ou um atalho para ela): nao ha atalho por skill a criar/remover.
+    func directTools() async -> Set<String> {
+        await Task.detached {
+            let lock = LockFile.standard()
+            let depot = lock.skillsDir.resolvingSymlinksInPath().path
+            return Set(StandardRoots.all(lock: lock).filter { $0.scope == "global" && $0.tool != "agents" && $0.url.resolvingSymlinksInPath().path == depot }.map(\.tool))
+        }.value
+    }
+
+    /// Ordem: 1) PLANEJA os atalhos (so leitura) -- se falhar, nada e gravado; 2) config, uma edicao por vez, cada falha dita
+    /// (as que deram certo continuam valendo e o "Desfazer ultimo" sabe religar); 3) abre UMA proposta de atalhos.
+    func applyGrid(_ p: ToolGrid.Plan) {
+        let byKey = Dictionary(items.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+        Task {
+            var merged = LinkPlan(), changes: [(dir: String, kind: SkillKind, add: Set<String>, remove: Set<String>)] = [], its: [CatalogItem] = []
+            if !p.links.isEmpty, let db {
+                do {
+                    for (key, c) in p.links.sorted(by: { $0.key < $1.key }) {
+                        guard let i = byKey[key] else { continue }
+                        let lp = try await db.planToolLinks(i, add: c.add, remove: c.remove)
+                        merged.steps += lp.steps; merged.refused += lp.refused
+                        changes.append((i.dir, i.kind, c.add, c.remove)); its.append(i)
+                    }
+                } catch { note("grade não aplicada (nada mudou): não foi possível planejar os atalhos: \(error)"); return }
+            }
+            lastBatchClaudeOff = []; lastBatchCodexOff = []; lastBatchConfigOnly = false
+            func pick(_ keys: Set<String>?) -> [CatalogItem] { (keys ?? []).compactMap { byKey[$0] } }
+            let cOff = await applyConfigOff(pick(p.configOff["claude-code"]), family: "claude-code", off: true)
+            await applyConfigOff(pick(p.configOn["claude-code"]), family: "claude-code", off: false)
+            let xOff = await applyConfigOff(pick(p.configOff["codex"]), family: "codex", off: true)
+            await applyConfigOff(pick(p.configOn["codex"]), family: "codex", off: false)
+            // so o que DE FATO desligou entra no desfazer (falha nao vira "religar" algo que ja estava desligado antes)
+            lastBatchClaudeOff = Set(cOff.map(\.name)); lastBatchCodexOff = Set(xOff.map(\.key))
+            // sem atalhos nesta leva: o desfazer religa e NAO volta a leva anterior. Com atalhos: a proposta (keepsConfigBatch) vira a
+            // leva e o desfazer volta os atalhos E religa esta config. Se a proposta for CANCELADA, o desfazer so religa a config.
+            lastBatchConfigOnly = true   // ate a proposta ser APLICADA (applyProposal tira); cancelada = desfazer so religa a config
+            if !its.isEmpty {
+                proposal = Proposal(kind: .removeMisplaced, items: its, plan: merged,
+                                    customTitle: "Grade: atalhos em \(its.count) skill(s) — \(merged.steps.count) passo(s)", toolChanges: changes,
+                                    keepsConfigBatch: true)
+            }
+        }
+    }
+}
+
+/// O que a ultima leva desligou na config: Claude por nome, Codex pelo caminho real. `configOnly` = a leva nao mexeu em atalhos.
+struct ConfigBatch: Codable, Equatable {
+    var claude: Set<String> = [], codex: Set<String> = [], configOnly = false
+}
+
+/// Executa as edicoes de config UMA de cada vez, fora da main thread (o corpo e sincrono: sem reentrada no meio de uma edicao).
+actor ConfigWriter {
+    func run(_ body: @Sendable () throws -> Void) throws { try body() }
+}
