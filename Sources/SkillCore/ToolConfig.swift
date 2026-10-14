@@ -79,17 +79,50 @@ public enum ToolConfig {
         return out.trimmingCharacters(in: .whitespaces)
     }
 
+    /// Aspas da string TOML de varias linhas (`"""`/`'''`) aberta no INICIO de cada linha (0 = fora) e no fim do texto.
+    /// Cabecalho e chave so valem em linha que comeca fora de string (`[[skills.config]]` dentro de `"""` e texto, nao tabela).
+    static func tomlStringStates(_ lines: [String]) -> (starts: [UInt8], end: UInt8) {
+        var q: UInt8 = 0, starts: [UInt8] = []
+        for l in lines {
+            starts.append(q)
+            let c = Array(l.utf8)
+            var i = 0
+            func triple(_ x: UInt8) -> Bool { i + 2 < c.count && c[i] == x && c[i + 1] == x && c[i + 2] == x }
+            while i < c.count {
+                if q != 0 {
+                    if q == 0x22 && c[i] == 0x5C { i += 2; continue }
+                    guard triple(q) else { i += 1; continue }
+                    i += 3
+                    var extra = 0                                     // `""""` fecha com uma aspa de conteudo antes
+                    while extra < 2, i < c.count, c[i] == q { i += 1; extra += 1 }
+                    q = 0
+                    continue
+                }
+                let ch = c[i]
+                if ch == 0x23 { break }
+                guard ch == 0x22 || ch == 0x27 else { i += 1; continue }
+                if triple(ch) { q = ch; i += 3; continue }
+                i += 1                                                // string de uma linha
+                while i < c.count && c[i] != ch { if ch == 0x22 && c[i] == 0x5C { i += 1 }; i += 1 }
+                i += 1
+            }
+        }
+        return (starts, q)
+    }
+
     private struct Block { var range: Range<Int>; var path: String?; var enabled: String }
     private static func codexBlocks(_ lines: [String]) -> [Block] {
         var out: [Block] = [], i = 0
+        let st = tomlStringStates(lines).starts
         while i < lines.count {
-            guard tomlHeader(lines[i]) == "[[skills.config]]" else { i += 1; continue }
+            guard st[i] == 0, tomlHeader(lines[i]) == "[[skills.config]]" else { i += 1; continue }
             var j = i + 1, path: String?, enabled = ""
-            while j < lines.count, !lines[j].trimmingCharacters(in: .whitespaces).hasPrefix("[") {
+            while j < lines.count, !(st[j] == 0 && lines[j].trimmingCharacters(in: .whitespaces).hasPrefix("[")) {
+                defer { j += 1 }
+                guard st[j] == 0 else { continue }
                 let t = lines[j].trimmingCharacters(in: .whitespaces)
                 if t.hasPrefix("path"), let q1 = t.firstIndex(of: "\""), let q2 = t.lastIndex(of: "\""), q1 < q2 { path = String(t[t.index(after: q1)..<q2]) }
                 if t.hasPrefix("enabled") { enabled = stripTomlComment(t) }   // `enabled = false # nota` tambem e desligado
-                j += 1
             }
             out.append(Block(range: i..<j, path: path, enabled: enabled))
             i = j
@@ -99,12 +132,21 @@ public enum ToolConfig {
 
     /// Remove os blocos cujo `path` esta em `paths` (com as linhas em branco que os seguem ate o proximo cabecalho).
     public static func removeCodexRefs(_ text: String, paths: Set<String>) throws -> String {
-        var lines = text.components(separatedBy: "\n")
+        let orig = text.components(separatedBy: "\n")
+        let st0 = tomlStringStates(orig)
+        guard st0.end == 0 else { throw EditError.unexpectedFormat("config.toml do Codex (string de várias linhas sem fechar)") }
+        var lines = orig
         let drop = codexBlocks(lines).filter { $0.path.map(paths.contains) == true }
         for b in drop.reversed() { lines.removeSubrange(b.range) }
         let out = lines.joined(separator: "\n")
         let before = codexRefs(text).map(\.path).filter { !paths.contains($0) }
         guard codexRefs(out).map(\.path) == before else { throw EditError.verifyFailed("config.toml do Codex") }
+        // Conferencia estrutural: fora dos blocos tirados, cada linha igual byte a byte e no MESMO estado de string; nada aberto.
+        let kept = orig.indices.filter { k in !drop.contains { $0.range.contains(k) } }
+        let st1 = tomlStringStates(out.components(separatedBy: "\n"))
+        guard out.components(separatedBy: "\n") == kept.map({ orig[$0] }), st1.starts == kept.map({ st0.starts[$0] }), st1.end == 0 else {
+            throw EditError.verifyFailed("config.toml do Codex")
+        }
         return out
     }
 
@@ -116,7 +158,8 @@ public enum ToolConfig {
         // `skills.config` ja definido de OUTRO jeito (`config = [...]` em [skills], `skills.config = ...` ou `skills = {...}`):
         // acrescentar [[skills.config]] deixaria o TOML invalido. O editor textual so preserva a forma de blocos: recusa.
         var table = ""
-        for raw in text.components(separatedBy: "\n") {
+        let rawLines = text.components(separatedBy: "\n"), st = tomlStringStates(rawLines).starts
+        for (n, raw) in rawLines.enumerated() where st[n] == 0 {      // dentro de `"""`/`'''` e texto
             let l = raw.trimmingCharacters(in: .whitespaces)
             if let h = tomlHeader(raw) { table = h; continue }   // `[skills] # comentario` tambem e a tabela [skills]
             let key = l.split(separator: "=", maxSplits: 1).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
@@ -125,11 +168,12 @@ public enum ToolConfig {
             }
         }
         var out = try removeCodexRefs(text, paths: paths)
-        let before = codexRefs(out).map(\.path)
+        let base = out, before = codexRefs(out).map(\.path)
         if !out.isEmpty, !out.hasSuffix("\n") { out += "\n" }
         for p in paths.sorted() { out += "\n[[skills.config]]\nenabled = false\npath = \"\(p)\"\n" }
         let after = codexRefs(out)
-        guard after.map(\.path) == before + paths.sorted(),
+        guard out.hasPrefix(base), tomlStringStates(out.components(separatedBy: "\n")).end == 0,   // so acrescentou, fora de string
+              after.map(\.path) == before + paths.sorted(),
               after.suffix(paths.count).allSatisfy({ $0.enabled == "enabled = false" }) else { throw EditError.verifyFailed("config.toml do Codex") }
         return out
     }
