@@ -31,9 +31,10 @@ extension Model {
             lastBatchClaudeOff = []; lastBatchCodexOff = []; lastBatchConfigOnly = false
             func pick(_ keys: Set<String>?) -> [CatalogItem] { (keys ?? []).compactMap { byKey[$0] } }
             let cOff = await applyConfigOff(pick(p.configOff["claude-code"]), family: "claude-code", off: true)
-            await applyConfigOff(pick(p.configOn["claude-code"]), family: "claude-code", off: false)
+            let cOn = await applyConfigOff(pick(p.configOn["claude-code"]), family: "claude-code", off: false)
             let xOff = await applyConfigOff(pick(p.configOff["codex"]), family: "codex", off: true)
-            await applyConfigOff(pick(p.configOn["codex"]), family: "codex", off: false)
+            let xOn = await applyConfigOff(pick(p.configOn["codex"]), family: "codex", off: false)
+            let configChanged = cOff.count + cOn.count + xOff.count + xOn.count
             // so o que DE FATO desligou entra no desfazer (falha nao vira "religar" algo que ja estava desligado antes)
             lastBatchClaudeOff = Set(cOff.map(\.name)); lastBatchCodexOff = Set(xOff.map(\.key))
             // sem atalhos nesta leva: o desfazer religa e NAO volta a leva anterior. Com atalhos: a proposta (keepsConfigBatch) vira a
@@ -42,7 +43,7 @@ extension Model {
             if !its.isEmpty {
                 proposal = Proposal(kind: .removeMisplaced, items: its, plan: merged,
                                     customTitle: "Grade: atalhos em \(its.count) skill(s) — \(merged.steps.count) passo(s)", toolChanges: changes,
-                                    keepsConfigBatch: true)
+                                    keepsConfigBatch: true, configAlreadyChanged: configChanged)
             }
         }
     }

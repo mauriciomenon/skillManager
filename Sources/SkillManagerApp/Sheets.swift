@@ -35,9 +35,16 @@ struct ProposalSheet: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.frame(minHeight: 120, maxHeight: 320)
             Text("Só links são alterados. Pastas reais nunca. Dá para desfazer logo depois.").font(.caption).foregroundStyle(skin.muted)
+            if proposal.configAlreadyChanged > 0 {
+                Text("A config de \(proposal.configAlreadyChanged) skill(s) já foi gravada pela grade. Cancelar aqui não volta a config: use Desfazer para isso.")
+                    .font(.caption).foregroundStyle(skin.warn).fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 Spacer()
-                Button("Cancelar", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Cancelar", role: .cancel) {
+                    if proposal.configAlreadyChanged > 0 { model.note("atalhos da grade cancelados; a config já gravada continua (Desfazer religa)") }
+                    dismiss()
+                }.keyboardShortcut(.cancelAction)
                 Button("Aplicar") { model.applyProposal(proposal); dismiss() }
                     .keyboardShortcut(.defaultAction).disabled(proposal.plan.steps.isEmpty)
             }

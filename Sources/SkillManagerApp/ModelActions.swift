@@ -13,6 +13,8 @@ extension Model {
         var toolChanges: [(dir: String, kind: SkillKind, add: Set<String>, remove: Set<String>)] = []
         /// Proposta da grade: a config desligada junto com ela entra no MESMO desfazer.
         var keepsConfigBatch = false
+        /// Quantas skills a grade JA mudou na config antes desta proposta: cancelar nao volta isso (o Desfazer religa). A folha avisa.
+        var configAlreadyChanged = 0
         var title: String {
             if let customTitle { return customTitle }
             if items.count == 1, let i = items.first {
