@@ -58,8 +58,8 @@ struct MultiToolRemovalSheet: View {
             }
             HStack(spacing: 14) {
                 Toggle("Atalhos", isOn: bind(.removeLink))
-                Toggle("Cópias idênticas → Lixeira", isOn: bind(.trashCopy))
-                Toggle("Pastas próprias → Lixeira", isOn: bind(.trashOwnFolder))
+                Toggle("Cópias idênticas → lixo do app", isOn: bind(.trashCopy))
+                Toggle("Pastas próprias → lixo do app", isOn: bind(.trashOwnFolder))
                 if !claudeCannot.isEmpty { Toggle("Desligar \(claudeCannot.count) no Claude", isOn: $claudeOff) }
                 if !codexCannot.isEmpty { Toggle("Desligar \(codexCannot.count) no Codex", isOn: $codexOff) }
             }.toggleStyle(.checkbox).controlSize(.small)

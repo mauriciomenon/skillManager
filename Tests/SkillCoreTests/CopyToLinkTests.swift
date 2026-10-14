@@ -25,21 +25,22 @@ import Testing
     let plan = try await db.copyToLinkPlan()
     #expect(plan.entries.map(\.path) == [aug.appendingPathComponent("b").path])
 
-    let res = try await db.applyCopyToLink(plan, lock: lock, home: home)
+    let res = try await db.applyCopyToLink(plan, lock: lock, home: home, trash: home.appendingPathComponent("app-trash"))
     #expect(res.converted == 1 && res.refused.isEmpty)
     let link = try fm.destinationOfSymbolicLink(atPath: aug.appendingPathComponent("b").path)
     #expect(!link.hasPrefix("/"))                                                                                    // relativo, como o CLI faz
     #expect(aug.appendingPathComponent("b").resolvingSymlinksInPath().path == depot.appendingPathComponent("b").resolvingSymlinksInPath().path)
     #expect(fm.fileExists(atPath: depot.appendingPathComponent("b/SKILL.md").path))                                // global intacta
 
-    let undo = try await db.undoLastBatch(lock: lock, home: home)
+    let undo = try await db.undoLastBatch(lock: lock, home: home, trash: home.appendingPathComponent("app-trash"))
     #expect(undo.links == 1 && undo.trash == 1 && undo.refused == 0)
     #expect((try? fm.destinationOfSymbolicLink(atPath: aug.appendingPathComponent("b").path)) == nil)              // voltou a ser pasta
     #expect(fm.fileExists(atPath: aug.appendingPathComponent("b/SKILL.md").path))
+    #expect(try AppTrash.entries(root: home.appendingPathComponent("app-trash")).map(\.op) == ["move", "restore"])   // diario fora do banco
 
     // mudou depois do plano: nao e mais identica -> recusa, nada se move
     try Data("---\nname: b\ndescription: d\n---\nEDITADA\n".utf8).write(to: aug.appendingPathComponent("b/SKILL.md"))
-    let r2 = try await db.applyCopyToLink(plan, lock: lock, home: home)
+    let r2 = try await db.applyCopyToLink(plan, lock: lock, home: home, trash: home.appendingPathComponent("app-trash"))
     #expect(r2.converted == 0 && r2.refused.count == 1)
     #expect((try? fm.destinationOfSymbolicLink(atPath: aug.appendingPathComponent("b").path)) == nil)
 }

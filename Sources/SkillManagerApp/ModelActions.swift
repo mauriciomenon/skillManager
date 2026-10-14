@@ -142,7 +142,7 @@ extension Model {
                 if configOnly { status = "desfeito: só a config (a última ação não mexeu em atalhos)" }   // NAO voltar a leva de atalhos ANTERIOR
                 else {
                     let r = try await db.undoLastBatch()
-                    status = "desfeito: \(r.links) atalho(s)" + (r.trash > 0 ? ", \(r.trash) pasta(s) voltaram da Lixeira" : "") + (r.refused == 0 ? "" : ", \(r.refused) recusado(s)")
+                    status = "desfeito: \(r.links) atalho(s)" + (r.trash > 0 ? ", \(r.trash) pasta(s) voltaram do lixo" : "") + (r.refused == 0 ? "" : ", \(r.refused) recusado(s)")
                     await rescan(); await refreshActions()
                 }
             } catch {
@@ -206,7 +206,7 @@ extension Model {
             }
             do { try await reloadCatalog() } catch { errors.append("lista não recarregada: \(error)") }
             await refreshActions()
-            status = "\(plans.count) ferramenta(s): \(links) atalho(s) removido(s), \(trashed) pasta(s) na Lixeira" + (refused == 0 ? "" : ", \(refused) recusado(s)")
+            status = "\(plans.count) ferramenta(s): \(links) atalho(s) removido(s), \(trashed) pasta(s) no lixo do app" + (refused == 0 ? "" : ", \(refused) recusado(s)")
                 + (errors.isEmpty ? "" : " — " + errors.joined(separator: "; "))
             if !errors.isEmpty { await logSafely("error", "tirar de ferramentas: " + errors.joined(separator: "; ")) }
             // config em SEQUENCIA e so o que de fato mudou entra no desfazer
@@ -224,7 +224,7 @@ extension Model {
             do {
                 let r = try await db.applyToolRemoval(plan, include: include)
                 lastBatchClaudeOff = []; lastBatchCodexOff = []; lastBatchConfigOnly = false          // leva nova: o desfazer nao religa nada no Claude
-                status = "\(plan.tool): \(r.linksRemoved) atalho(s) removido(s), \(r.trashed) pasta(s) na Lixeira" + (r.refused.isEmpty ? "" : ", \(r.refused.count) recusado(s)")
+                status = "\(plan.tool): \(r.linksRemoved) atalho(s) removido(s), \(r.trashed) pasta(s) no lixo do app" + (r.refused.isEmpty ? "" : ", \(r.refused.count) recusado(s)")
                 await rescan()
                 try await rememberRemoval(plan, include: include)
                 try await reloadCatalog()

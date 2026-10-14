@@ -32,7 +32,7 @@ public extension Database {
     /// Aplica revalidando CADA copia no disco. Recusa (e nao toca) o que nao for mais pasta real identica dentro de uma raiz permitida.
     @discardableResult
     func applyCopyToLink(_ plan: CopyToLinkPlan, lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser,
-                         batch: String = UUID().uuidString) throws -> CopyToLinkResult {
+                         batch: String = UUID().uuidString, trash: URL = AppTrash.root) throws -> CopyToLinkResult {
         let allowed = try allowedRoots(lock: lock, home: home)
         let fm = FileManager.default
         let depot = lock.skillsDir
@@ -50,14 +50,13 @@ public extension Database {
             let a: String?, b: String?
             do { a = try GitTree.sha(of: u); b = try GitTree.sha(of: global) } catch { refuse("não foi possível comparar o conteúdo: \(error)"); continue }
             guard let a, let b, a == b else { refuse("deixou de ser idêntica à da pasta global"); continue }
-            var trashed: NSURL?
-            do { try fm.trashItem(at: u, resultingItemURL: &trashed) } catch { refuse(error.localizedDescription); continue }
-            guard let inTrash = trashed as URL? else { refuse("a Lixeira não devolveu o caminho"); continue }
+            let inTrash: URL
+            do { inTrash = try AppTrash.move(u, reason: "cópia de \(e.dir) trocada por atalho", root: trash) } catch { refuse(error.localizedDescription); continue }
             let step = LinkStep(kind: .create, path: e.path, target: LinkOps.relative(from: parent, to: global), expectedOld: nil)
             let r = LinkOps.apply(LinkPlan(steps: [step]), allowed: allowed, depot: depot)
             guard r.applied == [step] else {
                 // atalho nao criado: a pasta volta AGORA (nada fica sem a skill)
-                do { try fm.moveItem(at: inTrash, to: u) } catch { refuse("atalho não criado E a pasta ficou na Lixeira (\(inTrash.path)): \(error)"); continue }
+                do { try fm.moveItem(at: inTrash, to: u) } catch { refuse("atalho não criado E a pasta ficou no lixo do app (\(inTrash.path)): \(error)"); continue }
                 refuse("atalho não criado (\(r.refused.first?.why.explanation ?? "?")); a pasta foi devolvida"); continue
             }
             try recordRecovery(kind: "trash-copy", skill: e.dir, source: e.path, dest: inTrash.path, result: "applied", batch: batch)

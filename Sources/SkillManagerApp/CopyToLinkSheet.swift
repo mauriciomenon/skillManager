@@ -11,7 +11,7 @@ struct CopyToLinkSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Trocar \(plan.entries.count) cópia(s) idêntica(s) por atalho").font(.title3.weight(.semibold))
-            Text("Cada pasta abaixo é uma cópia real, idêntica à da pasta global (~/.agents/skills). Ela vai para a Lixeira e, no lugar, fica um atalho para a pasta global: a ferramenta continua vendo a mesma skill, e a próxima atualização passa a valer para ela também. Antes de mover, o app confere de novo se a cópia ainda é idêntica; se mudou, ela fica. “Desfazer último” devolve as pastas.")
+            Text("Cada pasta abaixo é uma cópia real, idêntica à da pasta global (~/.agents/skills). Ela vai para o lixo do app (Application Support/SkillManager/trash, com diário) e, no lugar, fica um atalho para a pasta global: a ferramenta continua vendo a mesma skill, e a próxima atualização passa a valer para ela também. Antes de mover, o app confere de novo se a cópia ainda é idêntica; se mudou, ela fica. “Desfazer último” devolve as pastas.")
                 .font(.callout).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
             List(plan.entries) { e in
                 VStack(alignment: .leading, spacing: 2) {
@@ -72,7 +72,7 @@ extension Model {
             do {
                 let r = try await db.applyCopyToLink(plan)
                 lastBatchClaudeOff = []; lastBatchCodexOff = []; lastBatchConfigOnly = false   // leva nova de atalhos/Lixeira: o desfazer volta ela
-                note("\(r.converted) cópia(s) trocada(s) por atalho (pastas na Lixeira)" + (r.refused.isEmpty ? "" : "; \(r.refused.count) recusada(s): \(r.refused.prefix(3).joined(separator: "; "))"))
+                note("\(r.converted) cópia(s) trocada(s) por atalho (pastas no lixo do app)" + (r.refused.isEmpty ? "" : "; \(r.refused.count) recusada(s): \(r.refused.prefix(3).joined(separator: "; "))"))
                 await logSafely("info", "copia->atalho: \(r.converted) feitas, \(r.refused.count) recusadas")
                 await rescan(); await refreshActions()
             } catch { note("troca por atalho parou: \(error)") }

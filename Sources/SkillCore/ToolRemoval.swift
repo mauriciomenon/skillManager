@@ -13,8 +13,8 @@ public struct ToolRemovalPlan: Sendable {
             switch self {
             case .removeLink: "Remover o atalho (a skill continua instalada para as outras ferramentas)"
             case .removeBrokenLink: "Remover atalho quebrado"
-            case .trashCopy: "Mover a cópia para a Lixeira (é idêntica à da pasta global)"
-            case .trashOwnFolder: "Mover a pasta própria da ferramenta para a Lixeira"
+            case .trashCopy: "Mover a cópia para o lixo do app (é idêntica à da pasta global; dá para devolver)"
+            case .trashOwnFolder: "Mover a pasta própria da ferramenta para o lixo do app (dá para devolver)"
             case .cannot: "Não dá para tirar só desta ferramenta"
             }
         }
@@ -69,7 +69,8 @@ public extension Database {
     /// real (nunca symlink), dentro de uma raiz permitida; a COPIA tem de continuar identica a da pasta global (hash) -- se mudou, recusa.
     @discardableResult
     func applyToolRemoval(_ plan: ToolRemovalPlan, include: Set<ToolRemovalPlan.Action>, lock: LockFile = .standard(),
-                          home: URL = FileManager.default.homeDirectoryForCurrentUser, batch: String = UUID().uuidString) throws -> ToolRemovalResult {
+                          home: URL = FileManager.default.homeDirectoryForCurrentUser, batch: String = UUID().uuidString,
+                          trash: URL = AppTrash.root) throws -> ToolRemovalResult {
         // `batch` compartilhado = tirar de VARIAS ferramentas numa acao so, desfeita de uma vez.
         let allowed = try allowedRoots(lock: lock, home: home)
         var res = ToolRemovalResult()
@@ -94,9 +95,9 @@ public extension Database {
                 let global = lock.skillsDir.appendingPathComponent(e.dir)
                 guard let a = (try? GitTree.sha(of: u)) ?? nil, let b = (try? GitTree.sha(of: global)) ?? nil, a == b else { res.refused.append("\(e.path): deixou de ser idêntica à da pasta global"); continue }
             }
-            var trashed: NSURL?
-            do { try fm.trashItem(at: u, resultingItemURL: &trashed) } catch { res.refused.append("\(e.path): \(error.localizedDescription)"); continue }
-            try recordRecovery(kind: "trash-\(e.action == .trashCopy ? "copy" : "own")", skill: e.dir, source: e.path, dest: (trashed as URL?)?.path, result: "applied", batch: batch)
+            let trashed: URL
+            do { trashed = try AppTrash.move(u, reason: "tirar \(e.dir) de \(plan.tool)", root: trash) } catch { res.refused.append("\(e.path): \(error.localizedDescription)"); continue }
+            try recordRecovery(kind: "trash-\(e.action == .trashCopy ? "copy" : "own")", skill: e.dir, source: e.path, dest: trashed.path, result: "applied", batch: batch)
             res.trashed += 1
         }
         return res
@@ -113,7 +114,8 @@ public extension Database {
     }
 
     /// Desfaz a ultima leva INTEIRA: links (como antes) e itens da Lixeira (volta so se o lugar de origem continua livre).
-    func undoLastBatch(lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> (links: Int, trash: Int, refused: Int) {
+    func undoLastBatch(lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                       trash appTrash: URL = AppTrash.root) throws -> (links: Int, trash: Int, refused: Int) {
         let trash = try lastTrashBatch()
         let lr = try undoLastLinkBatch(lock: lock, home: home)
         var back = 0, refused = lr.refused.count
@@ -122,10 +124,15 @@ public extension Database {
         let allowed = try allowedRoots(lock: lock, home: home)
         let trashRoot = (fm.urls(for: .trashDirectory, in: .userDomainMask).first ?? home.appendingPathComponent(".Trash")).resolvingSymlinksInPath().path
         for t in trash.reversed() {
-            let fromTrash = URL(fileURLWithPath: t.to).resolvingSymlinksInPath().path.hasPrefix(trashRoot + "/")
+            // lixo do app (atual) ou Lixeira do macOS (lotes gravados antes de 14/10)
+            let inApp = AppTrash.contains(t.to, root: appTrash)
+            let fromTrash = inApp || URL(fileURLWithPath: t.to).resolvingSymlinksInPath().path.hasPrefix(trashRoot + "/")
             guard fromTrash, LinkOps.inside(t.from, allowed),
                   fm.fileExists(atPath: t.to), (try? fm.attributesOfItem(atPath: t.from)) == nil else { refused += 1; continue }
-            do { try fm.moveItem(atPath: t.to, toPath: t.from); try markLinkSteps([t.id], result: "undone"); back += 1 } catch { refused += 1 }
+            do {
+                if inApp { try AppTrash.restore(from: t.from, dest: t.to, root: appTrash) } else { try fm.moveItem(atPath: t.to, toPath: t.from) }
+                try markLinkSteps([t.id], result: "undone"); back += 1
+            } catch { refused += 1 }
         }
         return (lr.applied.count, back, refused)
     }

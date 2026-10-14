@@ -13,7 +13,7 @@ import Testing
     let db = try Database(path: ":memory:")
     // linha `applied` gravada (como se fosse do app) com destino FORA da Lixeira
     try await db.recordRecovery(kind: "trash-copy", skill: "x", source: aug.appendingPathComponent("x").path, dest: notTrash.path, result: "applied", batch: "b1")
-    let u = try await db.undoLastBatch(lock: lock, home: home)
+    let u = try await db.undoLastBatch(lock: lock, home: home, trash: home.appendingPathComponent("app-trash"))
     #expect(u.trash == 0 && u.refused == 1)
     #expect(fm.fileExists(atPath: notTrash.path) && !fm.fileExists(atPath: aug.appendingPathComponent("x").path))   // nada foi movido
 }
@@ -73,19 +73,19 @@ import Testing
     #expect(!codex.entries.isEmpty && codex.entries.allSatisfy { $0.action == .cannot })
 
     // aplica SEM a pasta propria; ela fica
-    let res = try await db.applyToolRemoval(plan, include: [.removeLink, .removeBrokenLink, .trashCopy], lock: lock, home: home)
+    let res = try await db.applyToolRemoval(plan, include: [.removeLink, .removeBrokenLink, .trashCopy], lock: lock, home: home, trash: home.appendingPathComponent("app-trash"))
     #expect(res.linksRemoved == 2 && res.trashed == 1 && res.refused.isEmpty)
     #expect((try? fm.destinationOfSymbolicLink(atPath: aug.appendingPathComponent("a").path)) == nil)
     #expect(!fm.fileExists(atPath: aug.appendingPathComponent("b").path) && fm.fileExists(atPath: aug.appendingPathComponent("own/SKILL.md").path))
     #expect(fm.fileExists(atPath: depot.appendingPathComponent("a/SKILL.md").path) && fm.fileExists(atPath: depot.appendingPathComponent("b/SKILL.md").path))   // global intacta
 
     // desfazer a leva inteira: atalhos e copia voltam
-    let undo = try await db.undoLastBatch(lock: lock, home: home)
+    let undo = try await db.undoLastBatch(lock: lock, home: home, trash: home.appendingPathComponent("app-trash"))
     #expect(undo.links == 2 && undo.trash == 1 && undo.refused == 0)
     #expect((try? fm.destinationOfSymbolicLink(atPath: aug.appendingPathComponent("a").path)) != nil && fm.fileExists(atPath: aug.appendingPathComponent("b/SKILL.md").path))
 
     // a copia mudou DEPOIS do plano: nao e mais identica -> recusa e nao move nada
     try Data("---\nname: b\ndescription: d\n---\nEDITADA\n".utf8).write(to: aug.appendingPathComponent("b/SKILL.md"))
-    let r2 = try await db.applyToolRemoval(plan, include: [.trashCopy], lock: lock, home: home)
+    let r2 = try await db.applyToolRemoval(plan, include: [.trashCopy], lock: lock, home: home, trash: home.appendingPathComponent("app-trash"))
     #expect(r2.trashed == 0 && r2.refused.count == 1 && fm.fileExists(atPath: aug.appendingPathComponent("b/SKILL.md").path))
 }
