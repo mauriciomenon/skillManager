@@ -293,6 +293,9 @@ public extension Database {
     func skillCount() throws -> Int { Int(try query("SELECT COUNT(*) AS n FROM skill").first?["n"]?.int ?? 0) }
 
     /// Exposicoes de skills RESTRITAS em ferramentas fora da lista permitida (instalacao indevida; candidata a remocao de link).
+    /// Exposicoes (por CAMINHO, inclui projetos) fora da regra "so estas ferramentas". A UI usa `CatalogItem.misplacedTools`
+    /// (por ITEM, e ignora a ferramenta que DESLIGA a skill na config); o teste `exposuresKeepScopeModeAndFlagIncompatibleTools`
+    /// prende as duas a concordarem sobre quem esta fora. Esta ignora config: e o que o disco expoe.
     func incompatibleExposures() throws -> [Row] {
         try query("""
             SELECT e.* FROM exposure e JOIN skill_compat c ON c.skill_name = e.target_dir AND c.kind = e.kind

@@ -53,6 +53,53 @@ public struct IssueGuide: Sendable, Equatable {
         }
     }
 
+    /// O que o APP faz por este tipo de problema (o `fix` acima diz o que VOCE pode fazer).
+    public enum AppFix: String, Sendable { case useFolderName, editDescription, links, manual }
+    public static func appFix(_ code: String) -> AppFix {
+        switch code {
+        case "NAME_MISMATCH": .useFolderName
+        case "HEAVY_DESC", "LONG_DESC", "NO_DESCRIPTION": .editDescription
+        case "BROKEN_LINK": .links
+        default: .manual
+        }
+    }
+    /// Frase curta para a tela: o que acontece ao clicar (ou por que o app nao corrige sozinho).
+    public static func appDoes(_ code: String) -> String {
+        switch appFix(code) {
+        case .useFolderName: "O app grava name = nome da pasta no SKILL.md (backup antes, em todas as cópias idênticas). Só em lote quando o nome da pasta já está no padrão e a skill não é de plugin (a atualização do plugin desfaria)."
+        case .editDescription: "O app abre o SKILL.md para você reescrever a descrição (texto é decisão sua: o app não resume sozinho). Grava com backup."
+        case .links: "O app propõe reapontar o atalho para a pasta global (se a skill existe lá) ou removê-lo (se não existe em lugar nenhum). Você revisa e aprova; dá para desfazer."
+        case .manual:
+            switch code {
+            case "CONTAINER": "Nada a fazer: não é uma skill."
+            case "NO_SKILL_MD": "O app não apaga nem cria arquivos aqui: mostra a pasta no Finder para você decidir (pode ser pasta interna da ferramenta)."
+            case "YAML_INVALID", "SKILL_MD_UNREADABLE": "O app não reescreve um cabeçalho que não consegue ler: abre o SKILL.md para você corrigir."
+            default: "O app só mostra; a correção é manual (nome do arquivo e pasta)."
+            }
+        }
+    }
+
+    /// Nome da pasta pode virar o `name` em LOTE: no padrao (minusculas-com-hifen, ate 64) e skill que nao e de plugin.
+    public static func folderNameFixable(_ i: CatalogItem) -> Bool {
+        i.kind != .plugin && !i.broken && i.dir.count <= 64 && i.dir.range(of: #"^[a-z0-9]+(-[a-z0-9]+)*$"#, options: .regularExpression) != nil
+    }
+
+    /// MESMO nome de pasta com CONTEUDO diferente (hashes distintos) entre itens do inventario: cada ferramenta pode estar usando
+    /// uma versao diferente da "mesma" skill. Plugins ficam de fora (nome repetido entre plugins e normal). Itens sem hash nao contam.
+    public static func sameNameDifferentContent(_ items: [CatalogItem]) -> [(name: String, items: [CatalogItem])] {
+        Dictionary(grouping: items.filter { $0.kind != .plugin && !$0.broken && $0.contentHash != nil }, by: \.dir)
+            .filter { Set($0.value.compactMap(\.contentHash)).count > 1 }
+            .map { (name: $0.key, items: $0.value) }
+            .sorted { $0.name < $1.name }
+    }
+
+    /// Skills agrupadas pelo problema PRINCIPAL (o mais grave), do grupo maior ao menor; grupos "bad" primeiro.
+    public static func groups(_ items: [CatalogItem]) -> [(code: String, items: [CatalogItem])] {
+        Dictionary(grouping: items.filter { $0.topIssue != nil }, by: { $0.topIssue! })
+            .map { (code: $0.key, items: $0.value) }
+            .sorted { ($0.items.first?.health == .bad ? 0 : 1, -$0.items.count, $0.code) < ($1.items.first?.health == .bad ? 0 : 1, -$1.items.count, $1.code) }
+    }
+
     /// O que a cor/severidade significa.
     public static func severityText(_ s: String) -> String { s == "bad" ? "Problema: a ferramenta pode ignorar ou quebrar a skill." : "Aviso: funciona, mas foge do padrão ou custa contexto." }
 }
@@ -61,4 +108,19 @@ public struct IssueGuide: Sendable, Equatable {
 public enum Budget {
     /// Estimativa grosseira (~4 chars/token). Troque por tokenizer real se precisar de precisao.
     public static func tokens(name: String, description: String) -> Int { (name.count + description.count + 8) / 4 }
+
+    /// Peso de UMA ferramenta: so as skills que ela carrega de fato (`activeHarnesses`; desligada na config nao pesa; atalho
+    /// quebrado nao carrega). `contextTokens` ja e por skill.
+    public static func total(_ items: [CatalogItem], tool: String) -> Int {
+        items.reduce(0) { $0 + (($1.activeHarnesses.contains(tool) && !$1.broken) ? tokens(name: $1.name, description: $1.description) : 0) }
+    }
+
+    /// Ferramentas acima do limite que o usuario definiu (limite <= 0 = sem limite), da que mais passa para a que menos.
+    public static func overLimit(_ items: [CatalogItem], limits: [String: Int]) -> [(tool: String, total: Int, limit: Int)] {
+        limits.compactMap { t, l in
+            guard l > 0 else { return nil }
+            let tot = total(items, tool: t)
+            return tot > l ? (t, tot, l) : nil
+        }.sorted { ($0.total - $0.limit, $0.tool) > ($1.total - $1.limit, $1.tool) }
+    }
 }

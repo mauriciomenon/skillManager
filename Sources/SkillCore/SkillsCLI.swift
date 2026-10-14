@@ -243,6 +243,7 @@ public enum GuardedRun {
         public let backup: URL?                 // lock de ANTES (validado)
         public let suspect: Bool                // algo fora do esperado aconteceu com o lock
         public let restored: Bool               // assinatura de destruicao (invalido/ausente/zerado): o app JA devolveu o backup
+        public var historyError: String? = nil  // o comando rodou, mas o historico duravel nao foi gravado (dizer, nunca virar "falhou")
     }
 
     /// Todo executavel absoluto do prefixo do lancador (`skills`, ou `socket` + `npx`) precisa existir e ser confiavel NA HORA de
@@ -302,16 +303,21 @@ public extension Database {
     func runSkills(_ command: SkillsCommands.Command, launcher: SkillsLauncher, allowDownloading: Bool = false, trustProjectLocal: Bool = false,
                    lock: LockFile, backup: Backup, autoRestore: Bool = true, timeout: TimeInterval = 600) async throws -> GuardedRun.Report {
         let baseline = try lastKnownLockCount()
+        var r: GuardedRun.Report
         do {
-            let r = try await GuardedRun.run(command, launcher: launcher, allowDownloading: allowDownloading, trustProjectLocal: trustProjectLocal,
-                                             lock: lock, backup: backup, baseline: baseline, autoRestore: autoRestore, timeout: timeout)
+            r = try await GuardedRun.run(command, launcher: launcher, allowDownloading: allowDownloading, trustProjectLocal: trustProjectLocal,
+                                         lock: lock, backup: backup, baseline: baseline, autoRestore: autoRestore, timeout: timeout)
+        } catch {
+            do { try recordRecovery(kind: "skills-cli", skill: command.argv.first ?? "?", source: launcher.argv.joined(separator: " "), result: "refused", error: "\(error)") }
+            catch let h { throw HistoryNotRecorded(done: "comando recusado (\(error))", underlying: h) }
+            throw error
+        }
+        // O comando JA rodou (o lock pode ter mudado ou sido restaurado): falha ao registrar nao pode apagar o relatorio.
+        do {
             try recordRecovery(kind: "skills-cli", skill: command.argv.first ?? "?", source: launcher.argv.joined(separator: " "),
                                evidence: launcher.version, backup: r.backup?.path, before: "\(r.before)", after: "\(r.after.integrity)",
                                result: r.restored ? "restored" : (r.suspect ? "suspect" : "ok"), error: r.output.exit == 0 ? nil : "exit \(r.output.exit)")
-            return r
-        } catch {
-            try? recordRecovery(kind: "skills-cli", skill: command.argv.first ?? "?", source: launcher.argv.joined(separator: " "), result: "refused", error: "\(error)")
-            throw error
-        }
+        } catch { r.historyError = "\(error)" }
+        return r
     }
 }

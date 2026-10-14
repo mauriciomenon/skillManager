@@ -57,3 +57,21 @@ import Testing
     for d in dirs { #expect(try SkillDoc.read(dir: d.path).contains("description: \"nova\"")) }
     #expect(try backup.list().count == 2)
 }
+
+/// Editar o arquivo inteiro: grava em todas as copias com backup; cabecalho que o skills rejeitaria (ou sem name/description) e recusado ANTES.
+@Test func saveWholeWritesAllCopiesAndRefusesBrokenHeader() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("sw-" + UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let a = root.appendingPathComponent("a/x"), b = root.appendingPathComponent("b/x")
+    for d in [a, b] {
+        try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        try "---\nname: x\ndescription: old\n---\nbody\n".write(to: d.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+    }
+    let bk = Backup(root: root.appendingPathComponent("bk"))
+    let good = "---\nname: x\ndescription: nova\n---\ncorpo novo\n"
+    #expect(try SkillDoc.saveWhole(dirs: [a.path, b.path], text: good, backup: bk) == 2)
+    #expect(try SkillDoc.read(dir: b.path) == good)
+    #expect(throws: SkillDoc.EditError.self) { try SkillDoc.saveWhole(dirs: [a.path], text: "---\nname: x\n---\n", backup: bk) }
+    #expect(throws: SkillDoc.EditError.self) { try SkillDoc.saveWhole(dirs: [a.path], text: "---\nname: x\ndescription: a: b: c\n---\n", backup: bk) }
+    #expect(try SkillDoc.read(dir: a.path) == good)                   // recusado = nada gravado
+}

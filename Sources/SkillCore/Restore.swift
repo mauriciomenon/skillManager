@@ -12,10 +12,16 @@ public struct RestoreCandidate: Equatable, Sendable {
     public let localHash: String?
 }
 
+/// A acao (`done`) aconteceu ou foi decidida, mas o historico duravel nao foi gravado. Nunca confundir com "a acao falhou".
+public struct HistoryNotRecorded: Error, CustomStringConvertible {
+    public let done: String, underlying: Error
+    public var description: String { "\(done) — mas o histórico não foi gravado: \(underlying)" }
+}
+
 public enum Restore {
     public enum Refused: Error, Equatable {
         case unverifiedNeedsConfirmation, exists(String), hashMismatchAfterCopy(expected: String, got: String?), sourceMissing(String), badName(String),
-             sourceInsideDepot(String), tooLarge(String), containsSymlink(String)
+             sourceInsideDepot(String), tooLarge(String), containsSymlink(String), unreadable(String)
     }
 
     /// Valida o nome como UMA pasta do deposito: o mesmo alfabeto que `SkillsCommands` aceita (assim o que o app restaura tambem pode ser
@@ -45,14 +51,18 @@ public enum Restore {
 
     /// Percorre a origem SEM seguir links: nil = estourou o limite; qualquer symlink interno e reportado (o instalador desreferencia,
     /// o app nao planta link que pode sair das raizes).
-    static func inspectSource(_ root: URL, limit: Int) -> (size: Int?, symlink: String?) {
-        var total = 0
-        guard let en = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]) else { return (nil, nil) }
+    /// Pasta ilegivel no meio PROPAGA (`Refused.unreadable`): pular em silencio subestimaria o tamanho e esconderia um link la dentro.
+    static func inspectSource(_ root: URL, limit: Int) throws -> (size: Int?, symlink: String?) {
+        var total = 0, unreadable: String?
+        guard let en = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey],
+                                                      errorHandler: { u, _ in unreadable = u.path; return false }) else { throw Refused.unreadable(root.path) }
         for case let u as URL in en {
-            let v = try? u.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
-            if v?.isSymbolicLink == true { return (total, u.path) }
-            if v?.isRegularFile == true { total += v?.fileSize ?? 0; if total > limit { return (nil, nil) } }
+            let v: URLResourceValues
+            do { v = try u.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]) } catch { throw Refused.unreadable(u.path) }
+            if v.isSymbolicLink == true { return (total, u.path) }
+            if v.isRegularFile == true { total += v.fileSize ?? 0; if total > limit { return (nil, nil) } }
         }
+        if let unreadable { throw Refused.unreadable(unreadable) }
         return (total, nil)
     }
 
@@ -70,7 +80,7 @@ public enum Restore {
         // A origem nao pode ser o proprio deposito, estar dentro dele nem conter ele (alias do deposito != copia independente).
         let src = URL(fileURLWithPath: c.source).resolvingSymlinksInPath().path, dep = depot.resolvingSymlinksInPath().path
         guard src != dep, !src.hasPrefix(dep + "/"), !dep.hasPrefix(src + "/") else { throw Refused.sourceInsideDepot(c.source) }
-        let probe = Restore.inspectSource(URL(fileURLWithPath: src), limit: maxUnverifiedBytes)
+        let probe = try Restore.inspectSource(URL(fileURLWithPath: src), limit: maxUnverifiedBytes)
         if let link = probe.symlink { throw Refused.containsSymlink(link) }
         if !verified, probe.size == nil { throw Refused.tooLarge(c.source) }
         let dest = depot.appendingPathComponent(c.name)
@@ -82,12 +92,12 @@ public enum Restore {
             try fm.copyItem(at: URL(fileURLWithPath: src), to: staging)   // clone APFS quando possivel
             // A inspecao da ORIGEM acima e so recusa rapida: um link plantado entre ela e a copia entraria no deposito. O que vale e o
             // que foi realmente COPIADO (staging, que ninguem mais conhece) -- inspecionado antes de publicar.
-            let copied = Restore.inspectSource(staging, limit: maxUnverifiedBytes)
+            let copied = try Restore.inspectSource(staging, limit: maxUnverifiedBytes)
             if let link = copied.symlink { throw Refused.containsSymlink(link) }
             if !verified, copied.size == nil { throw Refused.tooLarge(c.source) }
             if verified, let want = c.expectedHash {
-                let got = try? GitTree.sha(of: staging)
-                guard got == want else { throw Refused.hashMismatchAfterCopy(expected: want, got: got ?? nil) }
+                let got = try GitTree.sha(of: staging)   // erro de leitura PROPAGA: nao vira "copia diferente do lock"
+                guard got == want else { throw Refused.hashMismatchAfterCopy(expected: want, got: got) }
             }
             // moveItem falha se o destino apareceu entre a checagem e agora: nunca sobrescreve
             try fm.moveItem(at: staging, to: dest)
@@ -125,14 +135,17 @@ public extension Database {
     /// Restaura E registra no historico duravel (sucesso ou falha). Esta e a porta que a UI usa.
     @discardableResult
     func restore(_ c: RestoreCandidate, depot: URL, allowUnverified: Bool = false) throws -> URL {
-        do {
-            let dest = try Restore.apply(c, depot: depot, allowUnverified: allowUnverified)
-            try recordRecovery(kind: "restore", skill: c.name, source: c.source, dest: dest.path, evidence: c.expectedHash, after: c.verified ? "verified" : "unverified-confirmed", result: "ok")
-            return dest
-        } catch {
-            try? recordRecovery(kind: "restore", skill: c.name, source: c.source, evidence: c.expectedHash, result: "refused", error: "\(error)")
+        let dest: URL
+        do { dest = try Restore.apply(c, depot: depot, allowUnverified: allowUnverified) }
+        catch {
+            do { try recordRecovery(kind: "restore", skill: c.name, source: c.source, evidence: c.expectedHash, result: "refused", error: "\(error)") }
+            catch let h { throw HistoryNotRecorded(done: "restauração recusada (\(error))", underlying: h) }
             throw error
         }
+        // A copia JA aconteceu: falha ao registrar nao pode virar "restauracao falhou" (o usuario tentaria de novo e daria `exists`).
+        do { try recordRecovery(kind: "restore", skill: c.name, source: c.source, dest: dest.path, evidence: c.expectedHash, after: c.verified ? "verified" : "unverified-confirmed", result: "ok") }
+        catch { throw HistoryNotRecorded(done: "“\(c.name)” restaurada em \(dest.path)", underlying: error) }
+        return dest
     }
 
     // MARK: Diario dos links aplicados (sobrevive ao app: desfazer depois de um crash)

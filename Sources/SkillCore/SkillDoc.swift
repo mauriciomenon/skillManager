@@ -101,6 +101,24 @@ public enum SkillDoc {
     }
 
     /// Texto do SKILL.md para leitura na tela. Erro propaga (ilegivel != vazio).
+    /// Grava o SKILL.md INTEIRO (editado pelo usuario) em todas as copias identicas, backup antes de cada uma. Recusa ANTES de gravar
+    /// se o cabecalho ficaria invalido para o leitor estrito do `skills` (a skill sumiria dele) ou sem name/description.
+    @discardableResult
+    public static func saveWhole(dirs: [String], text: String, backup: Backup) throws -> Int {
+        let p = Frontmatter.parse(text)
+        if let bad = p.problems.first { throw EditError.verifyFailed("cabeçalho YAML (\(bad))") }
+        guard !(p.fields["name"] ?? "").isEmpty else { throw EditError.verifyFailed("name") }
+        guard !(p.fields["description"] ?? "").isEmpty else { throw EditError.verifyFailed("description") }
+        var done = 0
+        for d in dirs {
+            let md = URL(fileURLWithPath: d).appendingPathComponent("SKILL.md")
+            do { try backup.safeEdit(md, reason: "skill-md-whole") { _ in Data(text.utf8) } }
+            catch { throw EditError.partial(done: done, total: dirs.count, path: md.path, error: "\(error)") }
+            done += 1
+        }
+        return done
+    }
+
     public static func read(dir: String) throws -> String {
         let data = try Data(contentsOf: URL(fileURLWithPath: dir).appendingPathComponent("SKILL.md"))
         guard let s = String(data: data, encoding: .utf8) else { throw CocoaError(.fileReadInapplicableStringEncoding) }

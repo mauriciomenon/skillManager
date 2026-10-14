@@ -933,6 +933,9 @@ private func fakeExe(_ dir: URL, _ name: String, _ body: String) throws -> URL {
     let bad = try await db.incompatibleExposures()
     #expect(bad.map { $0["tool"]?.string } == ["codex"])                                  // clawness no codex = indevido
     #expect(bad.first?["mode"]?.string == "symlink")
+    // As duas regras (por caminho no banco; por item na UI) tem de concordar sobre QUEM esta fora
+    let item = try #require(try await db.catalog().first { $0.dir == "clawness" })
+    #expect(item.misplacedTools == bad.compactMap { $0["tool"]?.string })
     let proj1 = try await db.exposures(of: "plain", scope: "project")
     #expect(proj1.count == 1 && proj1[0]["mode"]?.string == "real" && proj1[0]["project_root"]?.string != nil)
     #expect(try await db.exposures(of: "plain", scope: "global").count == 2)               // agents(real) + claude(symlink)
