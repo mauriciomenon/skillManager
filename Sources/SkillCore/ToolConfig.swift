@@ -6,15 +6,17 @@ import Foundation
 /// - Claude Code `~/.claude/settings.json`: `"skillOverrides": { "<skill>": "off" }`.
 /// A edicao e textual (preserva o resto do arquivo como o usuario o escreveu) e CONFERIDA relendo; escrita so via `Backup.safeEdit`.
 public struct ConfigRef: Identifiable, Equatable, Sendable {
-    public enum Kind: String, Sendable { case codexSkillPath, claudeOverride
-        public var tool: String { self == .codexSkillPath ? "codex" : "claude-code" }
-    }
-    public var id: String { "\(kind.rawValue)|\(key)" }
+    /// `jsonOff`: nome desligado num settings JSON de outra ferramenta (`ToolConfig.jsonFamilies`; qual = `family`).
+    public enum Kind: String, Sendable { case codexSkillPath, claudeOverride, jsonOff }
+    public var id: String { "\(kind.rawValue)|\(tool)|\(key)" }
     public let kind: Kind
     public let file: String
-    public let key: String        // caminho do SKILL.md (Codex) ou nome da skill (Claude)
-    public let value: String      // "enabled = false" / "off"
+    public let key: String        // caminho do SKILL.md (Codex) ou nome da skill (Claude e JSON)
+    public let value: String      // "enabled = false" / "off" / "disabled" / "deny"
     public let orphan: Bool       // a skill a que se refere nao existe mais para essa ferramenta
+    public var family: String? = nil
+    /// Familia de config (= id da ferramenta) dona da entrada.
+    public var tool: String { family ?? (kind == .codexSkillPath ? "codex" : "claude-code") }
 }
 
 public enum ToolConfig {
@@ -34,6 +36,7 @@ public enum ToolConfig {
         ".claude/settings.json", ".codex/config.toml", ".hermes/config.yaml", ".gemini/settings.json", ".cursor/cli-config.json",
         ".config/opencode/opencode.json", ".factory/settings.json", ".qwen/settings.json", ".kimi/config.toml", ".config/goose/config.yaml",
         ".pi/agent/settings.json", ".omp/agent/settings.json", ".continue/config.yaml", ".config/crush/crush.json",
+        ".copilot/settings.json",
     ]
     public static func mainConfigs(home: URL) -> [URL] {
         mainConfigPaths.map { home.appendingPathComponent($0) }.filter {
@@ -267,6 +270,10 @@ public enum ToolConfig {
             if !codex.isEmpty, i.codexCopies.allSatisfy({ codex.contains(URL(fileURLWithPath: $0).resolvingSymlinksInPath().path) }) {
                 off.formUnion(i.harnesses.filter { $0.hasPrefix("codex") })
             }
+            // JSON por nome (Gemini, Qwen, Droid, Copilot, Crush, OpenCode)
+            for f in jsonFamilies where !jsonOffCause(i, family: f.family, refs: refs).isEmpty {
+                off.formUnion(i.harnesses.filter { $0.hasPrefix(f.family) })
+            }
             i.configOff = off
             return i
         }
@@ -376,6 +383,11 @@ public enum ToolConfig {
         var n = 0
         for (file, rs) in Dictionary(grouping: refs, by: \.file) {
             let keys = Set(rs.map(\.key))
+            if rs[0].kind == .jsonOff, let f = rs[0].family.flatMap(jsonFamily) {   // tirar da lista = religar
+                try backup.safeEdit(URL(fileURLWithPath: file), reason: "tool-config") { old in try editJSONOff(old, names: keys, off: false, family: f) }
+                n += rs.count
+                continue
+            }
             try backup.safeEdit(URL(fileURLWithPath: file), reason: "tool-config") { old in
                 guard let s = String(data: old, encoding: .utf8) else { throw EditError.unexpectedFormat(file) }
                 return Data((rs[0].kind == .codexSkillPath ? try removeCodexRefs(s, paths: keys) : try removeClaudeOverrides(s, names: keys)).utf8)

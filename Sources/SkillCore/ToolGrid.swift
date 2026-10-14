@@ -6,10 +6,15 @@ import Foundation
 public enum ToolGrid {
     public enum Cell: String, Sendable { case active, configOff, absent, misplaced }
 
-    /// Familia de config que o app sabe editar: "claude-code" (settings.json) ou "codex" (config.toml; vale para codex e codex-home).
+    /// Familia de config que o app sabe editar: "claude-code" (settings.json), "codex" (config.toml; vale para codex e codex-home)
+    /// ou uma de `ToolConfig.jsonFamilies` (settings JSON por nome).
     public static func configFamily(_ tool: String) -> String? {
-        tool.hasPrefix("claude-code") ? "claude-code" : tool.hasPrefix("codex") ? "codex" : nil
+        if tool.hasPrefix("claude-code") { return "claude-code" }
+        if tool.hasPrefix("codex") { return "codex" }
+        return ToolConfig.jsonFamilies.first { tool.hasPrefix($0.family) }?.family
     }
+    /// Todas as familias, na ordem da interface.
+    public static var configFamilies: [String] { ["claude-code", "codex"] + ToolConfig.jsonFamilies.map(\.family) }
 
     public static func cell(_ i: CatalogItem, _ tool: String) -> Cell {
         guard i.harnesses.contains(tool) else { return .absent }

@@ -189,3 +189,40 @@ import Testing
     #expect(try ToolConfig.refs(home: home, claudeSkills: ["vive"]).count == 2)
     #expect(try backup.list().count == 2)
 }
+
+/// JSON por nome: desliga/religa sem tocar no resto; OpenCode so mexe na propria chave; JSONC e recusado intacto.
+@Test func jsonFamiliesDisableReenableAndRefuseJSONC() throws {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent("js-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: home) }
+    let backup = Backup(root: home.appendingPathComponent("bk"))
+    let gemini = ToolConfig.jsonFamily("gemini-cli")!, oc = ToolConfig.jsonFamily("opencode")!, crush = ToolConfig.jsonFamily("crush")!
+    func write(_ rel: String, _ s: String) throws {
+        let u = home.appendingPathComponent(rel)
+        try FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try s.write(to: u, atomically: true, encoding: .utf8)
+    }
+    func obj(_ rel: String) throws -> NSDictionary { try JSONSerialization.jsonObject(with: Data(contentsOf: home.appendingPathComponent(rel))) as! NSDictionary }
+
+    try write(gemini.file, #"{"theme": "x", "skills": {"enabled": true, "disabled": ["old"]}}"#)
+    try ToolConfig.setJSONOff(["pdf"], off: true, family: gemini, home: home, backup: backup)
+    #expect(try obj(gemini.file).isEqual(to: ["theme": "x", "skills": ["enabled": true, "disabled": ["old", "pdf"]]]))
+    let refs = ToolConfig.jsonRefs(home: home, seen: ["gemini-cli": ["pdf"]])
+    #expect(refs.failed.isEmpty && refs.refs.map(\.key) == ["old", "pdf"] && refs.refs.map(\.orphan) == [true, false])
+    try ToolConfig.setJSONOff(["pdf"], off: false, family: gemini, home: home, backup: backup)
+    #expect(try obj(gemini.file).isEqual(to: ["theme": "x", "skills": ["enabled": true, "disabled": ["old"]]]))
+
+    try write(oc.file, #"{"permission": {"edit": "ask", "skill": {"*": "allow", "keep": "ask"}}}"#)
+    try ToolConfig.setJSONOff(["pdf"], off: true, family: oc, home: home, backup: backup)
+    #expect(try obj(oc.file).isEqual(to: ["permission": ["edit": "ask", "skill": ["*": "allow", "keep": "ask", "pdf": "deny"]]]))
+    try ToolConfig.setJSONOff(["pdf", "keep"], off: false, family: oc, home: home, backup: backup)   // "keep" nao e deny: fica
+    #expect(try obj(oc.file).isEqual(to: ["permission": ["edit": "ask", "skill": ["*": "allow", "keep": "ask"]]]))
+
+    try ToolConfig.setJSONOff(["a"], off: true, family: crush, home: home, backup: backup)   // arquivo ausente: nasce so com o necessario
+    #expect(try obj(crush.file).isEqual(to: ["options": ["disabled_skills": ["a"]]]))
+
+    let jsonc = "{\n  // comentario\n  \"skills\": {\"disabled\": []},\n}\n"
+    try write(gemini.file, jsonc)
+    #expect(throws: (any Error).self) { try ToolConfig.setJSONOff(["pdf"], off: true, family: gemini, home: home, backup: backup) }
+    #expect(try String(contentsOf: home.appendingPathComponent(gemini.file), encoding: .utf8) == jsonc)
+    #expect(ToolConfig.jsonRefs(home: home, seen: [:]).failed.keys.sorted() == ["gemini-cli"])
+}
