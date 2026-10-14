@@ -35,6 +35,23 @@ public enum AppTrash {
         try journal(Entry(at: isoStamp(), op: "restore", from: dest, to: from, reason: "desfazer"), root: root)
     }
 
+    /// O que AINDA esta no lixo: movimentos sem devolucao registrada cuja pasta continua la (mais novos primeiro).
+    public static func pending(root: URL = root) throws -> [Entry] {
+        let all = try entries(root: root)
+        let back = Set(all.filter { $0.op == "restore" }.map(\.from))   // restore grava from = onde estava no lixo
+        return all.filter { $0.op == "move" && !back.contains($0.to) && FileManager.default.fileExists(atPath: $0.to) }.reversed()
+    }
+
+    public enum RestoreRefused: Error, Equatable { case notInTrash, destinationNotAllowed, occupied }
+    /// Devolve um item do diario. O diario e um arquivo em disco: so devolve de DENTRO deste lixo e para uma pasta de skills conhecida
+    /// (`allowed`), e nunca sobrescreve (lugar ocupado, ex.: virou atalho -> use o "Desfazer ultimo").
+    public static func restore(_ e: Entry, allowed: [Root], root: URL = root) throws {
+        guard contains(e.to, root: root) else { throw RestoreRefused.notInTrash }
+        guard LinkOps.inside(e.from, allowed) else { throw RestoreRefused.destinationNotAllowed }
+        guard (try? FileManager.default.attributesOfItem(atPath: e.from)) == nil else { throw RestoreRefused.occupied }
+        try restore(from: e.from, dest: e.to, root: root)
+    }
+
     /// `path` esta DENTRO deste lixo (resolvendo atalhos)?
     public static func contains(_ path: String, root: URL = root) -> Bool {
         URL(fileURLWithPath: path).resolvingSymlinksInPath().path.hasPrefix(root.resolvingSymlinksInPath().path + "/")

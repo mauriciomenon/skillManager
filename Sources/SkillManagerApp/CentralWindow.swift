@@ -25,7 +25,7 @@ struct CentralWindow: View {
                 VStack(spacing: 0) { LintRulesBar(model: model); IdenticalCopiesBar(model: model); SuggestionsBanner(model: model); ProblemsPanel(model: model, source: model.items, ui: .new) }.tabItem { Text("Saúde") }.tag("saude")
                 tools.tabItem { Text("Ferramentas") }.tag("ferramentas")
                 PluginsSheet(model: model).tabItem { Text("Plugins") }.tag("plugins")
-                RecoveryView(model: model).tabItem { Text("Recuperação") }.tag("recuperacao")
+                VStack(spacing: 0) { AppTrashView(model: model); Divider(); RecoveryView(model: model) }.tabItem { Text("Recuperação") }.tag("recuperacao")
                 NewUpdatesTab(model: model).tabItem { Text("Atualizações") }.tag("atualizacoes")
                 FoldersView(model: model).tabItem { Text("Pastas e projetos") }.tag("pastas")
                 inventory.tabItem { Text("Inventário") }.tag("inventario")
