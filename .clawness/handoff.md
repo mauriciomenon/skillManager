@@ -1,19 +1,20 @@
-# Handoff — SkillManager (2026-10-14 16:15)
+# Handoff — SkillManager (2026-10-14 18:50)
 
-Main commitado. Hoje: grade em 3 estados (ligada → desligada na config → removida), lixo do app com diário
-(`AppTrash`, Application Support/SkillManager/trash/journal.jsonl), revisão externa 7 (Codex/Cursor/Devin) aplicada em 10 commits,
-pesquisa de config por ferramenta em `docs/tool-skill-configs.md`.
+Main commitado; app empacotado em build/SkillManager.app. Config por ferramenta em `docs/tool-skill-configs.md`.
 
-**Feito e visto na tela:** desligar por config em Gemini, Qwen, droid, Copilot CLI, Crush, opencode (`ToolConfigJSON.swift`; grade
-aceita "desligar" no crush). Limite: reescreve o JSON com chaves ordenadas (perde a ordem/formatação do usuário; backup ISO antes) —
-próximo passo: edição que preserva o texto do arquivo e só mexe no campo da skill.
+**Feito hoje (visto na tela via kimi-cu):** grade 3 estados + seleção múltipla (clique no nome da skill/ferramenta, ⌘/⇧,
+clique direito e barra de lote; botão "Grade" no topo da interface nova); bolinha pastel de estado na aba Skills; lixo do app com
+diário + "Devolver" (aba Recuperação); desligar na config de Claude, Codex, Gemini, Qwen, droid, Copilot CLI, Crush, opencode,
+Kilo, Hermes, omp, Vibe, pi (edição textual mínima: só a linha da skill muda).
 
-**Tela:** `python3 -I .scratch/kcu.py batch '[["get_window_state",{...}],["click",{... "screenshot_id":"$SHOT","x":..,"y":..}]]'`
-(kimi-cu por MCP, sem roubar o foco). Visto hoje: grade 3 estados, aba Atualizações, Saúde (regras + 519 cópias idênticas).
+**Próximo:** revisão externa 8 (Codex/Cursor/Devin, `docs/review-prompt-7.md` como base) sobre `git diff 236fd88..HEAD`;
+depois OpenClaw (JSON5), Copilot `ignoredSkillsLocations`, arquivos de projeto (`.vibe/`, `.omp/`, `.pi/`, `.kilo/`).
 
-**Próximo:** YAML/TOML/JSONC (Hermes, Vibe, Kilo, OpenClaw, omp); Aplicar real da grade, cópia→atalho e update do CLI na máquina
-do usuário (ele pediu para fazer, não deixar para ele) — com backup e desfazer, conferindo na tela.
+**Não verificado:** ⌘/⇧ na grade (clique automático não manda modificador); aplicar de verdade na máquina do usuário (grade,
+cópia→atalho 519, update das 3 desatualizadas) — só quando ele pedir.
 
-**Pendente do usuário:** regra de testes no ~/.claude/CLAUDE.md bloqueada pelo guard de projeto (texto no último relato).
+**Tela:** `python3 -I .scratch/kcu.py batch '[[tool,{args}],...]' 'filtro|da|arvore'` ($SHOT/$SNAP). Se "user_intervened": parar.
+
+**Pendente do usuário:** regra de testes no ~/.claude/CLAUDE.md (guard bloqueia escrita fora do repo).
 
 **Autostart:** no
