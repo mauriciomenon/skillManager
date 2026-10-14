@@ -61,7 +61,11 @@ public enum ConfigRestore {
         // 2) grava (backup do atual antes de cada um). Falhou no meio: devolve os ja gravados ao conteudo de antes (tudo ou nada).
         //    ponytail: compensacao, nao transacao -- se a propria volta falhar, o erro lista quais ficaram restaurados (cada um tem backup).
         for (n, r) in ready.enumerated() {
-            do { try backup.safeEdit(r.target, reason: "config-restore") { _ in r.data } }
+            // mudou entre a validacao e a escrita = conflito: a mudanca da ferramenta fica
+            do { try backup.safeEdit(r.target, reason: "config-restore") { cur in
+                guard cur == r.old else { throw ToolConfig.EditError.verifyFailed("\(r.target.lastPathComponent) mudou durante a restauração") }
+                return r.data
+            } }
             catch {
                 let stuck = rollBack(ready[..<n].reversed().map { (target: $0.target, wrote: $0.data, old: $0.old) }, backup: backup)
                 let tail = stuck.isEmpty ? "nada foi alterado" : "ficaram restaurados (desfaça pelos backups): \(stuck.joined(separator: ", "))"
