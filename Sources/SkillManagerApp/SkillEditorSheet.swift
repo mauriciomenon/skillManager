@@ -36,6 +36,10 @@ struct SkillEditorSheet: View {
                     .font(.caption.monospaced()).foregroundStyle(skin.muted).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
             }
             if let w = overwriteWarning { Label(w, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(skin.warn) }
+            if model.openDoc?.items.first?.key == item.key {
+                Label("A folha SKILL.md desta skill está aberta na outra janela. Se ela salvar antes, este Salvar será recusado (o arquivo mudou) e será preciso recarregar.", systemImage: "rectangle.on.rectangle")
+                    .font(.callout).foregroundStyle(skin.warn)
+            }
             if let readError { Label("Não foi possível ler o arquivo: \(readError)", systemImage: "xmark.octagon").foregroundStyle(skin.bad) }
 
             HStack(alignment: .top, spacing: 14) {
@@ -62,6 +66,8 @@ struct SkillEditorSheet: View {
         .frame(minWidth: 960, idealWidth: 1060, minHeight: 620, idealHeight: 720)
         // carrega UMA vez por skill: voltar para a aba nao recarrega por cima do rascunho (antes o onAppear apagava a edicao)
         .task(id: item.id) { if original.isEmpty && text.isEmpty { reload() } }
+        // so existe um editor: ele e o dono do campo (abrir outra skill zera o rascunho da anterior, que se perde junto com a view)
+        .onChange(of: text != original, initial: true) { _, dirty in model.editorDraftKey = dirty ? item.key : nil }
     }
 
     // MARK: correcoes rapidas (mudam o texto do editor; gravar e so no Salvar)

@@ -96,6 +96,8 @@ import SkillCore
     var gridItems: ItemGroup?                        // grade global skill x ferramenta (linhas = lista atual ou selecao)
     var editingTools: ItemGroup?                     // folha "Ferramentas desta skill" (ligar/desligar por atalho)
     var openDoc: ItemGroup?                        // folha do SKILL.md: ler o arquivo e corrigir description/name
+    /// Skill (key) com rascunho NAO salvo no Editor da interface nova (so ha um editor). A folha SKILL.md avisa antes de gravar por cima.
+    var editorDraftKey: String?
     var confirmingRestore: ItemGroup?                // restaurar em lote (so copias VERIFICADAS) aguardando confirmacao
     var restoring: RestoreCandidate?                 // candidata NAO verificada aguardando confirmacao explicita
     /// Ordem da tabela (clique no cabecalho da coluna); varios criterios se empilham.

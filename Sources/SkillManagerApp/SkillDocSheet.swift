@@ -28,6 +28,10 @@ struct SkillDocSheet: View {
                     .font(.caption.monospaced()).foregroundStyle(skin.muted).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
             }
             if let w = overwriteWarning { Label(w, systemImage: "arrow.uturn.backward.circle").font(.caption).foregroundStyle(skin.warn) }
+            if model.editorDraftKey == item.key {
+                Label("Esta skill tem edição NÃO salva no Editor da interface nova. Salvar aqui faz o Editor recusar o salvamento dele (o arquivo mudou).", systemImage: "rectangle.on.rectangle")
+                    .font(.caption).foregroundStyle(skin.warn)
+            }
             if item.realCopies > 1 { Label("Há \(item.realCopies) cópias idênticas desta skill: as \(item.realCopies) serão alteradas juntas.", systemImage: "doc.on.doc").font(.caption).foregroundStyle(skin.muted) }
 
             descriptionEditor
