@@ -154,7 +154,7 @@ extension Model {
             // so os SKILL.md que a leva desligou: uma copia que ja estava desligada antes continua desligada
             let x = await applyConfigOff(items.filter { relinkCodex.contains($0.key) }, family: "codex", off: false, onlyCodexFiles: codexFiles)
             // o que NAO religou continua no lote (o "Desfazer ultimo" pode tentar de novo); o resto saiu
-            let leftC = relink.subtracting(c.map(\.name)), leftX = relinkCodex.subtracting(x.map(\.key))
+            let leftC = relink.subtracting(c.items.map(\.name)), leftX = relinkCodex.subtracting(x.items.map(\.key))
             if !leftC.isEmpty || !leftX.isEmpty {
                 lastConfigBatch = ConfigBatch(claude: leftC, codex: leftX, configOnly: true, codexFiles: codexFiles)
                 note("\(leftC.count + leftX.count) skill(s) não religaram: use “Desfazer último” de novo")
@@ -212,7 +212,7 @@ extension Model {
             // config em SEQUENCIA e so o que de fato mudou entra no desfazer
             let cOff = await applyConfigOff(items.filter { claudeOffNames.contains($0.name) }, family: "claude-code", off: true)
             let xOff = await applyConfigOff(items.filter { codexOffKeys.contains($0.key) }, family: "codex", off: true)
-            lastBatchClaudeOff = Set(cOff.map(\.name)); lastBatchCodexOff = Set(xOff.map(\.key)); lastConfigBatch.codexFiles = lastCodexOffFiles
+            lastBatchClaudeOff = Set(cOff.items.map(\.name)); lastBatchCodexOff = Set(xOff.items.map(\.key)); lastConfigBatch.codexFiles = xOff.codexFiles
             lastBatchConfigOnly = links + trashed == 0   // sem atalho/pasta nesta leva: o desfazer NAO pode voltar a leva anterior
         }
     }

@@ -34,9 +34,9 @@ extension Model {
             let cOn = await applyConfigOff(pick(p.configOn["claude-code"]), family: "claude-code", off: false)
             let xOff = await applyConfigOff(pick(p.configOff["codex"]), family: "codex", off: true)
             let xOn = await applyConfigOff(pick(p.configOn["codex"]), family: "codex", off: false)
-            let configChanged = cOff.count + cOn.count + xOff.count + xOn.count
+            let configChanged = cOff.items.count + cOn.items.count + xOff.items.count + xOn.items.count
             // so o que DE FATO desligou entra no desfazer (falha nao vira "religar" algo que ja estava desligado antes)
-            lastBatchClaudeOff = Set(cOff.map(\.name)); lastBatchCodexOff = Set(xOff.map(\.key)); lastConfigBatch.codexFiles = lastCodexOffFiles
+            lastBatchClaudeOff = Set(cOff.items.map(\.name)); lastBatchCodexOff = Set(xOff.items.map(\.key)); lastConfigBatch.codexFiles = xOff.codexFiles
             // sem atalhos nesta leva: o desfazer religa e NAO volta a leva anterior. Com atalhos: a proposta (keepsConfigBatch) vira a
             // leva e o desfazer volta os atalhos E religa esta config. Se a proposta for CANCELADA, o desfazer so religa a config.
             lastBatchConfigOnly = true   // ate a proposta ser APLICADA (applyProposal tira); cancelada = desfazer so religa a config

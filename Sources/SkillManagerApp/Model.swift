@@ -234,8 +234,6 @@ import SkillCore
     var lastConfigBatch = ConfigBatch() { didSet { if lastConfigBatch != oldValue { persistConfigBatch() } } }
     var lastBatchClaudeOff: Set<String> { get { lastConfigBatch.claude } set { lastConfigBatch.claude = newValue } }
     var lastBatchCodexOff: Set<String> { get { lastConfigBatch.codex } set { lastConfigBatch.codex = newValue; if newValue.isEmpty { lastConfigBatch.codexFiles = nil } } }
-    /// SKILL.md que o ULTIMO `applyConfigOff(codex, off: true)` gravou de fato (vai para `ConfigBatch.codexFiles`).
-    @ObservationIgnored var lastCodexOffFiles: Set<String> = []
     var lastBatchConfigOnly: Bool { get { lastConfigBatch.configOnly } set { lastConfigBatch.configOnly = newValue } }
     private func persistConfigBatch() {
         guard let db else { return }

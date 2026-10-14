@@ -21,21 +21,23 @@ extension Model {
     /// Desliga/religa SO no Claude (settings.json, com backup). Nao mexe em pasta, link, lock nem outras ferramentas.
     func setClaudeOff(_ targets: [CatalogItem], off: Bool) { Task { recordDirect(await applyConfigOff(targets, family: "claude-code", off: off), claude: true, off: off) } }
     /// Acao DIRETA (painel, aba Skills, menu): desligar vira a "ultima acao" que o Desfazer religa; religar tira do lote o que religou.
-    private func recordDirect(_ changed: [CatalogItem], claude: Bool, off: Bool) {
+    private func recordDirect(_ r: ConfigOffResult, claude: Bool, off: Bool) {
+        let changed = r.items
         guard !changed.isEmpty else { return }
-        if off { lastConfigBatch = claude ? ConfigBatch(claude: Set(changed.map(\.name)), configOnly: true) : ConfigBatch(codex: Set(changed.map(\.key)), configOnly: true, codexFiles: lastCodexOffFiles) }
+        if off { lastConfigBatch = claude ? ConfigBatch(claude: Set(changed.map(\.name)), configOnly: true) : ConfigBatch(codex: Set(changed.map(\.key)), configOnly: true, codexFiles: r.codexFiles) }
         else if claude { lastBatchClaudeOff.subtract(changed.map(\.name)) } else { lastBatchCodexOff.subtract(changed.map(\.key)) }
     }
     /// Desliga/religa SO no Codex (`~/.codex/config.toml`, com backup). Grava o caminho real do SKILL.md.
     func setCodexOff(_ targets: [CatalogItem], off: Bool) { Task { recordDirect(await applyConfigOff(targets, family: "codex", off: off), claude: false, off: off) } }
 
     /// Porta UNICA de edicao de config por skill. Serializada (`configWriter`): duas edicoes do mesmo arquivo nunca se atropelam.
-    /// Devolve as skills que DE FATO mudaram (vazio = nada mudou), para o desfazer e a grade so registrarem o que aconteceu.
+    /// Devolve as skills que DE FATO mudaram (vazio = nada mudou), para o desfazer e a grade so registrarem o que aconteceu, e os
+    /// SKILL.md que o Codex gravou (vao para `ConfigBatch.codexFiles`; no retorno, nao num campo compartilhado entre chamadas).
     /// Protegida nunca e desligada (religar continua livre). A mensagem e ACRESCENTADA a barra de estado (nao apaga a anterior).
+    typealias ConfigOffResult = (items: [CatalogItem], codexFiles: Set<String>)
     @discardableResult
-    func applyConfigOff(_ targets: [CatalogItem], family: String, off: Bool, onlyCodexFiles: Set<String>? = nil) async -> [CatalogItem] {
+    func applyConfigOff(_ targets: [CatalogItem], family: String, off: Bool, onlyCodexFiles: Set<String>? = nil) async -> ConfigOffResult {
         let codex = family == "codex", name = Self.configName(family), file = codex ? "config.toml" : "settings.json"
-        if codex && off { lastCodexOffFiles = [] }
         // so TRANSICOES reais (desligar o que esta ligado / religar o que esta desligado): o desfazer nao pode religar o que ja estava
         // desligado antes; religar respeita a restricao (skill so do Claude nao volta no Codex)
         let allowed: (CatalogItem) -> Bool = { i in i.restrictedTo.map { $0.contains(family) } ?? true }
@@ -49,7 +51,7 @@ extension Model {
         var msg: [String] = skipped > 0 ? ["\(skipped) skill(s) ficaram como estavam no \(name) (já estavam assim, protegidas, restritas ou sem pasta)"] : []
         if !byPlugin.isEmpty { msg.append("\(byPlugin.count) skill(s) seguem desligadas: o plugin delas está desligado (religue o plugin na aba Plugins)") }
         defer { if !msg.isEmpty { note(msg.joined(separator: "; ")) } }
-        guard !pick.isEmpty else { return [] }
+        guard !pick.isEmpty else { return ([], []) }
         let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
         let home = FileManager.default.homeDirectoryForCurrentUser
         // Codex: um bloco por COPIA que ele ve (item agrupa global + projeto); gravar so `key` deixaria a outra carregando, e
@@ -57,7 +59,7 @@ extension Model {
         // e so as copias que MUDAM (desligar pula a ja desligada a mao; o desfazer religa so o que a leva desligou)
         let names = off ? Set(pick.map(\.name)) : Set(pick.flatMap { [$0.name] + cause($0).keys })
         let files = ToolConfig.codexFiles(copies: pick.flatMap(\.codexCopies), off: off, refs: configRefs, only: onlyCodexFiles)
-        if codex && files.isEmpty { return [] }
+        if codex && files.isEmpty { return ([], []) }
         do {
             try await configWriter.run {
                 if codex { try ToolConfig.setCodexOff(files, off: off, home: home, backup: backup) }
@@ -66,13 +68,12 @@ extension Model {
         } catch {
             msg.append("\(file) do \(name) não alterado: \(error)")
             await loadConfigRefs()
-            return []
+            return ([], [])
         }
-        if codex && off { lastCodexOffFiles = files }
         msg.append("\(pick.count) skill(s) \(off ? "desligada(s)" : "religada(s)") no \(name) (\(file); backup feito antes). Reinicie o \(name) para valer.")
         await logSafely("info", "\(family) \(off ? "off" : "on"): \(names.sorted().joined(separator: ", "))")
         await loadConfigRefs()
-        return pick
+        return (pick, codex && off ? files : [])
     }
     /// Acrescenta a barra de estado sem apagar o que outra acao acabou de dizer.
     func note(_ s: String) { status = status.isEmpty || status == s ? s : status + " · " + s }
