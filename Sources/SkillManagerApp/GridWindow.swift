@@ -51,7 +51,7 @@ struct GridWindow: View {
             if sel.contains(v) { sel.remove(v) } else { sel.insert(v) }
             anchor = v
         } else {
-            sel = sel == [v] ? [] : [v]
+            sel = [v]   // como no Finder: clicar de novo no selecionado mantem (desmarcar = ⌘ ou "Limpar selecao")
             anchor = v
         }
     }
@@ -219,12 +219,12 @@ struct GridWindow: View {
             Text("Skill").font(.caption.weight(.semibold)).padding(.leading, 8).frame(width: nameWidth, height: headerHeight, alignment: .bottomLeading)
             // UM NSView para o cabecalho todo: a coluna sai do ponto clicado DESCONTANDO a inclinacao do nome (o nome inclinado fica
             // por cima da coluna vizinha: com um alvo retangular por coluna, clicar no nome selecionava a coluna ao lado)
-            Color.clear.frame(width: gridWidth + labelOverhang, height: headerHeight)
+            // contentShape: sem ele o SwiftUI nao entrega clique a uma area Color.clear (nem ao NSView por cima dela)
+            Color.clear.frame(width: gridWidth + labelOverhang, height: headerHeight).contentShape(Rectangle())
                 .overlay {
                     HeaderCatcher(column: headerColumn, onClick: { pos in pick(cols[pos], in: cols, sel: &selCols, anchor: &anchorCol) },
                                   menu: headerMenu)
-                }
-                .help("Clique no nome da ferramenta seleciona a coluna (⌘ alterna, ⇧ intervalo); clique direito: ações em lote")
+                }   // sem .help aqui: a camada de dica do SwiftUI ficava com o clique (dica vai no proprio NSView)
         }
         .frame(width: contentWidth, alignment: .leading)   // o Canvas do fundo ganha a folga dos nomes inclinados
         .background {
@@ -319,7 +319,11 @@ struct GridWindow: View {
         let column: (CGPoint) -> Int?
         let onClick: (Int) -> Void
         let menu: (Int) -> [(String, () -> Void)]
-        func makeNSView(context: Context) -> V { let v = V(); update(v); return v }
+        func makeNSView(context: Context) -> V {
+            let v = V(); update(v)
+            v.toolTip = "Clique no nome da ferramenta seleciona a coluna (⌘ alterna, ⇧ intervalo); clique direito: ações em lote"
+            return v
+        }
         func updateNSView(_ v: V, context: Context) { update(v) }
         private func update(_ v: V) { v.column = column; v.onClick = onClick; v.items = menu }
         final class V: NSView {
