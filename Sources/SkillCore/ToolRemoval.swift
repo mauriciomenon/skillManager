@@ -103,11 +103,9 @@ public extension Database {
         return res
     }
 
-    /// Passos de Lixeira da ULTIMA leva (mesmo `batch` que os links): `source_path` = onde estava, `dest_path` = onde esta na Lixeira.
+    /// Passos de Lixeira da ULTIMA leva (a mesma de `lastLinkBatch`): `source_path` = onde estava, `dest_path` = onde esta na Lixeira.
     func lastTrashBatch() throws -> [(id: Int64, from: String, to: String)] {
-        let rows = try query("SELECT id, batch, kind, source_path, dest_path FROM recovery_history WHERE (kind LIKE 'link-%' OR kind LIKE 'trash-%') AND result='applied' ORDER BY id DESC")
-        guard let b = rows.first?["batch"]?.string else { return [] }
-        return rows.filter { $0["batch"]?.string == b && ($0["kind"]?.string ?? "").hasPrefix("trash-") }.compactMap { r in
+        try lastBatchRows().filter { ($0["kind"]?.string ?? "").hasPrefix("trash-") }.compactMap { r in
             guard let id = r["id"]?.int, let f = r["source_path"]?.string, let t = r["dest_path"]?.string else { return nil }
             return (id, f, t)
         }
@@ -117,20 +115,24 @@ public extension Database {
     func undoLastBatch(lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser,
                        trash appTrash: URL = AppTrash.root) throws -> (links: Int, trash: Int, refused: Int) {
         let trash = try lastTrashBatch()
-        let lr = try undoLastLinkBatch(lock: lock, home: home)
-        var back = 0, refused = lr.refused.count
         let fm = FileManager.default
         // Defesa em profundidade (mesmo com o historico confiavel): so volta de DENTRO da Lixeira do usuario, e so para uma pasta permitida.
         let allowed = try allowedRoots(lock: lock, home: home)
         let trashRoot = (fm.urls(for: .trashDirectory, in: .userDomainMask).first ?? home.appendingPathComponent(".Trash")).resolvingSymlinksInPath().path
+        // recuperavel = esta no lixo do app (atual) ou na Lixeira do macOS (lotes gravados antes de 14/10), ainda existe, e volta para pasta permitida
+        var recoverable = Set<Int64>(), stuck = Set<String>()
+        for t in trash {
+            let inTrash = AppTrash.contains(t.to, root: appTrash) || URL(fileURLWithPath: t.to).resolvingSymlinksInPath().path.hasPrefix(trashRoot + "/")
+            if inTrash, LinkOps.inside(t.from, allowed), fm.fileExists(atPath: t.to) { recoverable.insert(t.id) } else { stuck.insert(t.from) }
+        }
+        // Par copia->atalho: o atalho so sai se a pasta pode voltar para o lugar dele; senao a ferramenta ficaria sem a skill.
+        let steps = try lastLinkBatch().filter { !($0.step.kind == .create && stuck.contains($0.step.path)) }
+        let lr = try undoLinkSteps(steps, lock: lock, home: home)
+        var back = 0, refused = lr.refused.count
         for t in trash.reversed() {
-            // lixo do app (atual) ou Lixeira do macOS (lotes gravados antes de 14/10)
-            let inApp = AppTrash.contains(t.to, root: appTrash)
-            let fromTrash = inApp || URL(fileURLWithPath: t.to).resolvingSymlinksInPath().path.hasPrefix(trashRoot + "/")
-            guard fromTrash, LinkOps.inside(t.from, allowed),
-                  fm.fileExists(atPath: t.to), (try? fm.attributesOfItem(atPath: t.from)) == nil else { refused += 1; continue }
+            guard recoverable.contains(t.id), (try? fm.attributesOfItem(atPath: t.from)) == nil else { refused += 1; continue }
             do {
-                if inApp { try AppTrash.restore(from: t.from, dest: t.to, root: appTrash) } else { try fm.moveItem(atPath: t.to, toPath: t.from) }
+                if AppTrash.contains(t.to, root: appTrash) { try AppTrash.restore(from: t.from, dest: t.to, root: appTrash) } else { try fm.moveItem(atPath: t.to, toPath: t.from) }
                 try markLinkSteps([t.id], result: "undone"); back += 1
             } catch { refused += 1 }
         }

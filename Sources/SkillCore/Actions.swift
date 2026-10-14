@@ -97,19 +97,28 @@ public extension Database {
         return res
     }
 
-    /// A ultima leva desfazivel: todos os passos com o MESMO `batch`. Linhas antigas (sem `batch`) caem no agrupamento por instante.
-    func lastLinkBatch() throws -> [(id: Int64, step: LinkStep)] {
-        let rows = try query("SELECT id, ts, batch FROM recovery_history WHERE kind LIKE 'link-%' AND result='applied' ORDER BY id DESC")
+    /// UMA leva so (links E lixo): as linhas `applied` com o MESMO `batch` da mais nova. Linhas antigas (sem `batch`) caem no
+    /// agrupamento por instante. Escolher a leva separadamente para links e lixo misturaria levas distintas.
+    func lastBatchRows() throws -> [Row] {
+        let rows = try query("SELECT id, ts, batch, kind, source_path, dest_path FROM recovery_history WHERE (kind LIKE 'link-%' OR kind LIKE 'trash-%') AND result='applied' ORDER BY id DESC")
         guard let first = rows.first else { return [] }
-        let ids: Set<Int64>
-        if let b = first["batch"]?.string { ids = Set(rows.filter { $0["batch"]?.string == b }.compactMap { $0["id"]?.int }) }
-        else { ids = Set(rows.filter { $0["batch"]?.string == nil && $0["ts"]?.string == first["ts"]?.string }.compactMap { $0["id"]?.int }) }
+        if let b = first["batch"]?.string { return rows.filter { $0["batch"]?.string == b } }
+        return rows.filter { $0["batch"]?.string == nil && $0["ts"]?.string == first["ts"]?.string }
+    }
+
+    /// Passos de link da ultima leva (vazio se a ultima leva so tem lixo).
+    func lastLinkBatch() throws -> [(id: Int64, step: LinkStep)] {
+        let ids = Set(try lastBatchRows().filter { ($0["kind"]?.string ?? "").hasPrefix("link-") }.compactMap { $0["id"]?.int })
+        guard !ids.isEmpty else { return [] }
         return try undoableLinkSteps().filter { ids.contains($0.id) }
     }
 
     @discardableResult
     func undoLastLinkBatch(lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> LinkOps.Result {
-        let batch = try lastLinkBatch()
+        try undoLinkSteps(try lastLinkBatch(), lock: lock, home: home)
+    }
+
+    func undoLinkSteps(_ batch: [(id: Int64, step: LinkStep)], lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> LinkOps.Result {
         guard !batch.isEmpty else { return LinkOps.Result() }
         let res = LinkOps.undo(batch.map(\.step), allowed: try allowedRoots(lock: lock, home: home), depot: lock.skillsDir)
         // So marca como desfeito o que realmente voltou; o que foi recusado continua desfazivel.

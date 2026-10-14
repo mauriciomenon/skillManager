@@ -32,6 +32,14 @@ import Testing
     #expect(aug.appendingPathComponent("b").resolvingSymlinksInPath().path == depot.appendingPathComponent("b").resolvingSymlinksInPath().path)
     #expect(fm.fileExists(atPath: depot.appendingPathComponent("b/SKILL.md").path))                                // global intacta
 
+    // pasta sumiu do lixo: o atalho NAO pode sair (a ferramenta ficaria sem a skill)
+    let inTrash = try #require(AppTrash.entries(root: home.appendingPathComponent("app-trash")).last).to
+    try fm.moveItem(atPath: inTrash, toPath: inTrash + ".x")
+    let stuck = try await db.undoLastBatch(lock: lock, home: home, trash: home.appendingPathComponent("app-trash"))
+    #expect(stuck.links == 0 && stuck.trash == 0 && stuck.refused == 1)
+    #expect((try? fm.destinationOfSymbolicLink(atPath: aug.appendingPathComponent("b").path)) != nil)
+    try fm.moveItem(atPath: inTrash + ".x", toPath: inTrash)
+
     let undo = try await db.undoLastBatch(lock: lock, home: home, trash: home.appendingPathComponent("app-trash"))
     #expect(undo.links == 1 && undo.trash == 1 && undo.refused == 0)
     #expect((try? fm.destinationOfSymbolicLink(atPath: aug.appendingPathComponent("b").path)) == nil)              // voltou a ser pasta
