@@ -112,6 +112,9 @@ struct NewUpdatesTab: View {
             lockHashes = Dictionary(check.map { ($0.name, $0.lockHash) }, uniquingKeysWith: { a, _ in a })
             result = await Outdated.check(check)
             checkedAt = Date()
+            // um `skills update` que rodou DURANTE a consulta teve o reconcile pulado: confere agora contra o lock atual
+            checking = false
+            await reconcile()
             let n = result.values.filter { if case .outdated = $0 { true } else { false } }.count
             model.note("GitHub: \(n) skill(s) com versão nova de \(check.count) verificada(s)")
             await model.logSafely("info", "desatualizadas: \(n) de \(check.count) (\(repos) repositórios)")
