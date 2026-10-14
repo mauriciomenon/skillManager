@@ -43,14 +43,7 @@ struct HistoryView: View {
                 }
             }
             .listStyle(.inset).scrollContentBackground(.hidden)
-            .confirmationDialog("Restaurar o lock deste backup?", isPresented: Binding(get: { model.confirmingLockRestore != nil }, set: { if !$0 { model.confirmingLockRestore = nil } }),
-                                titleVisibility: .visible, presenting: model.confirmingLockRestore) { row in
-                Button("Restaurar lock", role: .destructive) { model.restoreLock(from: row) }
-                Button("Cancelar", role: .cancel) { model.confirmingLockRestore = nil }
-            } message: { row in
-                Text("O lock atual é guardado antes (dá para voltar). Origem: \(row.url.lastPathComponent)"
-                     + (row.verification.hasManifest ? "" : "\n\nATENÇÃO: este backup é antigo e NÃO tem manifesto; não há prova de que esteja completo. Só restaure se você confia nele."))
-            }
+            // a confirmacao de restaurar o lock fica no `ModelSheets` (so na janela ativa; esta lista aparece nas duas interfaces)
             .overlay { if (model.historyTab == 0 ? actions.isEmpty : model.historyTab == 1 ? logs.isEmpty : model.backupRows.isEmpty) { ContentUnavailableView("Nada registrado", systemImage: "clock", description: Text(filter.isEmpty ? "Ações do app aparecem aqui." : "Nada combina com o filtro.")) } }
             }
             StatusBar(model: model)

@@ -23,8 +23,11 @@ struct ModelSheets: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onAppear { if active == .key { model.activeUI = ui } }   // so a janela da frente vira a ativa (reabrir a outra nao rouba)
-            .onChange(of: active) { _, s in if s == .key { model.activeUI = ui } }
+            // so a janela da frente vira a ativa (reabrir a outra nao rouba). Com folha aberta, a dona fica fixa: trazer a outra janela
+            // para a frente nao faz a folha pular de janela no meio da decisao.
+            .onAppear { if active == .key && !model.anySheetOpen { model.activeUI = ui } }
+            .onChange(of: active) { _, s in if s == .key && !model.anySheetOpen { model.activeUI = ui } }
+            .onChange(of: model.anySheetOpen) { _, open in if !open && active == .key { model.activeUI = ui } }   // fechou: vale a da frente
             .sheet(item: gate(\.proposal)) { ProposalSheet(model: model, proposal: $0) }
             .sheet(item: gate(\.editingRestriction)) { RestrictionSheet(model: model, group: $0.items) }
             .sheet(item: gate(\.editingTheme)) { ThemeSheet(model: model, group: $0.items) }
@@ -50,10 +53,25 @@ struct ModelSheets: ViewModifier {
                 Button("Restaurar mesmo assim", role: .destructive) { model.restore(c, confirmedUnverified: true) }
                 Button("Cancelar", role: .cancel) { model.restoring = nil }
             } message: { c in Text("Copia \(c.source) para a pasta global como “\(c.name)”. O conteúdo pode ser de outra versão.") }
+            .confirmationDialog("Restaurar o lock deste backup?", isPresented: Binding(get: { model.activeUI == ui && model.confirmingLockRestore != nil }, set: { if !$0 && model.activeUI == ui { model.confirmingLockRestore = nil } }),
+                                titleVisibility: .visible, presenting: model.confirmingLockRestore) { row in
+                Button("Restaurar lock", role: .destructive) { model.restoreLock(from: row) }
+                Button("Cancelar", role: .cancel) { model.confirmingLockRestore = nil }
+            } message: { row in
+                Text("O lock atual é guardado antes (dá para voltar). Origem: \(row.url.lastPathComponent)"
+                     + (row.verification.hasManifest ? "" : "\n\nATENÇÃO: este backup é antigo e NÃO tem manifesto; não há prova de que esteja completo. Só restaure se você confia nele."))
+            }
     }
 }
 
 extension Model {
+    /// Alguma folha/confirmacao do `ModelSheets` esta aberta (fixa a janela dona enquanto durar).
+    var anySheetOpen: Bool {
+        proposal != nil || editingRestriction != nil || editingTheme != nil || editingTools != nil || reviewingConfig != nil
+            || multiRemoval != nil || editingPlugins || restoringConfigs != nil || comparing != nil || openDoc != nil || rebuilding != nil
+            || removingFromTool != nil || cliPlan != nil || cliReport != nil || installing || confirmingRestore != nil || restoring != nil
+            || confirmingLockRestore != nil
+    }
     /// `reviewingConfig` e uma String; a folha precisa de um item identificavel.
     struct ToolBox: Identifiable { var id: String { tool }; let tool: String }
     var reviewingConfigBox: ToolBox? {
