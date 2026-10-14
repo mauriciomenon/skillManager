@@ -382,11 +382,10 @@ struct DetailView: View {
                     ForEach(Array(d.issues.enumerated()), id: \.offset) { _, i in
                         let g = IssueGuide.guide(i.code)
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Image(systemName: i.severity == "bad" ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
-                                .foregroundStyle(i.severity == "bad" ? skin.bad : skin.warn).font(.caption)
+                            NewSkillsTab.severityDot(i.severity)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(g.title).font(.callout.weight(.semibold))
-                                Text(IssueGuide.severityText(i.severity)).font(.caption2).foregroundStyle(i.severity == "bad" ? skin.bad : skin.warn)
+                                Text(IssueGuide.severityText(i.severity)).font(.caption2).foregroundStyle(skin.muted)
                                 Text(g.impact).font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
                                 Text("O que fazer: \(g.fix)").font(.caption).fixedSize(horizontal: false, vertical: true)
                                 if !i.detail.isEmpty { Text("Detalhe: \(i.detail)").font(.caption.monospaced()).foregroundStyle(skin.muted).textSelection(.enabled) }

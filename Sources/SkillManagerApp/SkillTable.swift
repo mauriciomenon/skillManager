@@ -22,7 +22,7 @@ struct SkillTable: View {
             TableColumn("Nome", value: \.name) { item in NameCell(item: item) { model.toggleFavorite([item]) } }
                 .width(min: 60, ideal: 240).customizationID("name").disabledCustomizationBehavior(.visibility)
             TableColumn("Estado", value: \.health) { item in
-                Text(item.healthTitle).font(.callout).tinted(health: item.health).lineLimit(1)
+                Text(item.healthTitle).font(.callout).tinted(.muted).lineLimit(1)
                     .help(item.topIssue.map { IssueGuide.guide($0).impact } ?? "Sem avisos")
             }.width(min: 30, ideal: 170).customizationID("health")
             TableColumn("Origem", value: \.provenanceLabel) { item in
@@ -42,7 +42,7 @@ struct SkillTable: View {
                     .font(.callout).tinted(.fg).lineLimit(1).help(item.projects.joined(separator: "\n"))
             }.width(min: 30, ideal: 140).customizationID("projects").defaultVisibility(.hidden)
             TableColumn("Tokens", value: \.contextTokens) { item in
-                Text("~\(item.contextTokens)").font(.callout.monospacedDigit()).tinted(item.contextTokens > 100 ? .warn : .fg)
+                Text("~\(item.contextTokens)").font(.callout.monospacedDigit()).tinted(.fg)
                     .help("Estimativa do que nome + descrição custam em TODA sessão da ferramenta")
             }.width(min: 24, ideal: 70).customizationID("tokens").defaultVisibility(.hidden)
             // Descricao por ULTIMO e flexivel: ocupa o que sobra, sem empurrar as colunas importantes para fora da tela.
@@ -102,8 +102,8 @@ private struct NameCell: View {
                 Image(systemName: item.favorite ? "star.fill" : "star").font(.caption)
                     .foregroundStyle(item.favorite ? Color.yellow : Color.secondary.opacity(0.35))
             }.buttonStyle(.plain).help(item.favorite ? "Tirar das favoritas" : "Marcar como favorita")
-            Image(systemName: item.broken ? "link.badge.plus" : item.health == .ok ? "circle.fill" : "exclamationmark.triangle.fill")
-                .font(.caption).tinted(health: item.health == .ok ? .ok : item.health).frame(width: 14)
+            // bolinha pastel em coluna fixa (mesma da interface nova); sem icone de alerta colorido (pedido do usuario)
+            Circle().fill(NewSkillsTab.dot(item)).frame(width: 8, height: 8).frame(width: 14).help(item.healthTitle)
             Text(item.name).font(.body.weight(.medium)).lineLimit(1).truncationMode(.middle).tinted(.fg)
             if item.realCopies > 1 { Text("×\(item.realCopies)").font(.caption.monospacedDigit()).tinted(.muted).help("\(item.realCopies) cópias idênticas desta skill") }
             if item.restrictedTo != nil { Image(systemName: "lock.fill").font(.caption2).tinted(.muted) }

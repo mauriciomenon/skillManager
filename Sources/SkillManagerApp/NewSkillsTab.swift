@@ -42,11 +42,17 @@ struct NewSkillsTab: View {
     }
     /// Tons pastel, amenos (nao cansam numa lista de 670 linhas): verde saudavel, amarelo aviso, laranja desligada na config ou fora
     /// da regra, vermelho problema ou atalho quebrado.
+    static let pastelRed = Color(red: 0.90, green: 0.60, blue: 0.60), pastelOrange = Color(red: 0.95, green: 0.74, blue: 0.55)
+    static let pastelYellow = Color(red: 0.93, green: 0.86, blue: 0.58), pastelGreen = Color(red: 0.64, green: 0.81, blue: 0.67)
     static func dot(_ i: CatalogItem) -> Color {
-        if i.broken || i.health == .bad { return Color(red: 0.90, green: 0.60, blue: 0.60) }
-        if !i.configOff.isEmpty || !i.misplacedTools.isEmpty { return Color(red: 0.95, green: 0.74, blue: 0.55) }
-        if i.health == .warn { return Color(red: 0.93, green: 0.86, blue: 0.58) }
-        return Color(red: 0.64, green: 0.81, blue: 0.67)
+        if i.broken || i.health == .bad { return pastelRed }
+        if !i.configOff.isEmpty || !i.misplacedTools.isEmpty { return pastelOrange }
+        if i.health == .warn { return pastelYellow }
+        return pastelGreen
+    }
+    /// Bolinha de gravidade de um aviso ("bad" vermelho pastel, resto amarelo pastel): texto do aviso fica neutro.
+    static func severityDot(_ severity: String) -> some View {
+        Circle().fill(severity == "bad" ? pastelRed : pastelYellow).frame(width: 8, height: 8)
     }
     private var item: CatalogItem? { picked.flatMap { id in model.items.first { $0.id == id } } }
 
@@ -156,8 +162,7 @@ struct NewSkillsTab: View {
                     ForEach(Array(d.issues.enumerated()), id: \.offset) { _, x in
                         let g = IssueGuide.guide(x.code)
                         VStack(alignment: .leading, spacing: 3) {
-                            Label(g.title, systemImage: x.severity == "bad" ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
-                                .font(.callout.weight(.semibold)).foregroundStyle(x.severity == "bad" ? skin.bad : skin.warn)
+                            HStack(spacing: 6) { Self.severityDot(x.severity); Text(g.title).font(.callout.weight(.semibold)) }
                             Text(g.impact).font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
                             Text("O que o app faz: \(IssueGuide.appDoes(x.code))").font(.caption).fixedSize(horizontal: false, vertical: true)
                             if [.useFolderName, .editDescription].contains(IssueGuide.appFix(x.code)) || x.code == "YAML_INVALID" {

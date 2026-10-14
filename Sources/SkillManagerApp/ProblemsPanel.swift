@@ -46,7 +46,7 @@ struct ProblemsPanel: View {
         let over = Budget.overLimit(model.items, limits: model.budgetLimits)
         if !over.isEmpty {
             VStack(alignment: .leading, spacing: 5) {
-                Label("Acima do orçamento de contexto · \(over.count)", systemImage: "gauge.with.dots.needle.100percent").font(.callout.weight(.semibold)).foregroundStyle(skin.bad)
+                Label("Acima do orçamento de contexto · \(over.count)", systemImage: "gauge.with.dots.needle.100percent").font(.callout.weight(.semibold))
                 Text("Nome + descrição de cada skill que a ferramenta carrega entram em TODA sessão. O app não desliga nada sozinho: abra a ferramenta e desligue ou tire as mais pesadas (ou suba o limite).")
                     .font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
                 ForEach(over, id: \.tool) { o in
@@ -66,7 +66,7 @@ struct ProblemsPanel: View {
         let c = IssueGuide.sameNameDifferentContent(model.items)
         if !c.isEmpty {
             VStack(alignment: .leading, spacing: 5) {
-                Label("Mesmo nome, conteúdo diferente · \(c.count)", systemImage: "square.on.square.dashed").font(.callout.weight(.semibold)).foregroundStyle(skin.warn)
+                Label("Mesmo nome, conteúdo diferente · \(c.count)", systemImage: "square.on.square.dashed").font(.callout.weight(.semibold))
                 Text("A “mesma” skill existe em versões diferentes em pastas diferentes: cada ferramenta pode estar usando uma. O app não escolhe qual vale: selecione, compare no painel (Onde aparece) e tire a cópia velha da ferramenta.")
                     .font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
                 Text(c.prefix(8).map { "\($0.name) (\($0.items.count))" }.joined(separator: ", ") + (c.count > 8 ? "…" : "")).font(.caption.monospaced())
@@ -81,7 +81,7 @@ struct ProblemsPanel: View {
         let g = IssueGuide.guide(code), bad = items.first?.health == .bad
         return VStack(alignment: .leading, spacing: 5) {
             HStack {
-                Image(systemName: bad ? "xmark.octagon.fill" : "exclamationmark.triangle.fill").foregroundStyle(bad ? skin.bad : skin.warn)
+                NewSkillsTab.severityDot(bad ? "bad" : "warn")
                 Text("\(g.title) · \(items.count)").font(.callout.weight(.semibold))
             }
             Text(g.impact).font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
