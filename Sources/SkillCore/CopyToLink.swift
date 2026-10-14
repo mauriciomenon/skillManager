@@ -59,8 +59,16 @@ public extension Database {
                 do { try fm.moveItem(at: inTrash, to: u) } catch { refuse("atalho não criado E a pasta ficou no lixo do app (\(inTrash.path)): \(error)"); continue }
                 refuse("atalho não criado (\(r.refused.first?.why.explanation ?? "?")); a pasta foi devolvida"); continue
             }
-            try recordRecovery(kind: "trash-copy", skill: e.dir, source: e.path, dest: inTrash.path, result: "applied", batch: batch)
-            try recordLinkResult(r.applied, batch: batch)
+            // sem registro no banco o "Desfazer ultimo" nao acharia o caminho de volta: falhou -> desfaz AGORA (atalho sai, pasta volta)
+            do {
+                try recordRecovery(kind: "trash-copy", skill: e.dir, source: e.path, dest: inTrash.path, result: "applied", batch: batch)
+                try recordLinkResult(r.applied, batch: batch)
+            } catch {
+                _ = LinkOps.undo(r.applied, allowed: allowed, depot: depot)
+                do { try AppTrash.restore(from: e.path, dest: inTrash.path, root: trash) }
+                catch { refuse("histórico não gravado e a pasta ficou no lixo do app (\(inTrash.path)); o diário trash/journal.jsonl tem o caminho"); continue }
+                refuse("histórico não gravado (\(error)); nada mudou"); continue
+            }
             res.converted += 1
         }
         return res
