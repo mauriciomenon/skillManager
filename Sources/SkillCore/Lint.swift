@@ -2,7 +2,7 @@ import Foundation
 
 /// Regras de convencao (Agent Skills): nome 1-64, [a-z0-9-], sem hifen nas pontas/duplo, igual a pasta;
 /// descricao obrigatoria e <= 1024. Limites ajustaveis para acompanhar mudancas da spec.
-public struct Lint: Sendable {
+public struct Lint: Sendable, Equatable {
     public var maxName = 64
     public var maxDescription = 1024
     /// Descricao acima disso e "boa demais pra ser barata": pesa no contexto de toda sessao.
@@ -29,6 +29,41 @@ public struct Lint: Sendable {
     }
 }
 
+/// Limites do lint escolhidos pelo usuario (STATUS 8: convencoes configuraveis), guardados nos ajustes do banco. Valor ausente = padrao
+/// do Agent Skills; valor gravado fora da faixa NAO e usado em silencio: `lintRules` lanca (o scan segue com o padrao e a UI avisa).
+public extension Database {
+    enum LintRulesError: Error, Equatable { case invalid(String) }
+    static let lintKeys = (name: "lint_max_name", desc: "lint_max_description", heavy: "lint_heavy_description")
+
+    /// Faixas aceitas: nome 1...256, descricao 1...10000, "longa" 1...descricao (a descricao longa e aviso antes do limite).
+    static func validate(_ l: Lint) throws {
+        guard (1...256).contains(l.maxName) else { throw LintRulesError.invalid("nome: 1 a 256 caracteres") }
+        guard (1...10_000).contains(l.maxDescription) else { throw LintRulesError.invalid("descrição: 1 a 10000 caracteres") }
+        guard (1...l.maxDescription).contains(l.heavyDescription) else { throw LintRulesError.invalid("descrição longa: entre 1 e o limite da descrição") }
+    }
+
+    func lintRules() throws -> Lint {
+        var l = Lint()
+        func read(_ k: String) throws -> Int? {
+            guard let s = try setting(k), !s.isEmpty else { return nil }
+            guard let n = Int(s) else { throw LintRulesError.invalid("\(k) = \(s)") }
+            return n
+        }
+        if let n = try read(Self.lintKeys.name) { l.maxName = n }
+        if let n = try read(Self.lintKeys.desc) { l.maxDescription = n }
+        if let n = try read(Self.lintKeys.heavy) { l.heavyDescription = n }
+        try Self.validate(l)
+        return l
+    }
+
+    func setLintRules(_ l: Lint) throws {
+        try Self.validate(l)
+        try set(Self.lintKeys.name, "\(l.maxName)")
+        try set(Self.lintKeys.desc, "\(l.maxDescription)")
+        try set(Self.lintKeys.heavy, "\(l.heavyDescription)")
+    }
+}
+
 /// Explicacao em linguagem de gente para cada codigo de aviso: o que e, qual o efeito e o que fazer. Antes a tela mostrava so o codigo
 /// (`HEAVY_DESC`) e a cor, sem dizer nada.
 public struct IssueGuide: Sendable, Equatable {
@@ -38,8 +73,8 @@ public struct IssueGuide: Sendable, Equatable {
 
     public static func guide(_ code: String) -> IssueGuide {
         switch code {
-        case "HEAVY_DESC": IssueGuide(title: "Descrição longa", impact: "A descrição (nome + texto) é carregada no contexto de TODA sessão da ferramenta, mesmo sem usar a skill. Acima de 400 caracteres isso custa tokens à toa.", fix: "Encurte o campo description do SKILL.md para dizer só quando usar a skill.")
-        case "LONG_DESC": IssueGuide(title: "Descrição acima do limite", impact: "O padrão Agent Skills limita a descrição a 1024 caracteres; algumas ferramentas truncam ou recusam a skill.", fix: "Reduza o campo description do SKILL.md para menos de 1024 caracteres.")
+        case "HEAVY_DESC": IssueGuide(title: "Descrição longa", impact: "A descrição (nome + texto) é carregada no contexto de TODA sessão da ferramenta, mesmo sem usar a skill. Acima do limite de “descrição longa” (padrão 400 caracteres, ajustável na aba Saúde) isso custa tokens à toa.", fix: "Encurte o campo description do SKILL.md para dizer só quando usar a skill.")
+        case "LONG_DESC": IssueGuide(title: "Descrição acima do limite", impact: "O padrão Agent Skills limita a descrição a 1024 caracteres; algumas ferramentas truncam ou recusam a skill.", fix: "Reduza o campo description do SKILL.md para caber no limite (padrão 1024 caracteres).")
         case "NO_DESCRIPTION": IssueGuide(title: "Sem descrição", impact: "Sem description a ferramenta não sabe quando acionar a skill; na prática ela nunca é usada.", fix: "Acrescente description: no cabeçalho do SKILL.md.")
         case "BAD_NAME": IssueGuide(title: "Nome fora do padrão", impact: "O padrão pede só minúsculas, números e hífen (sem hífen duplo nem nas pontas). Algumas ferramentas recusam outros nomes.", fix: "Renomeie o campo name (e a pasta) para o formato minúsculas-com-hifen.")
         case "NAME_TOO_LONG": IssueGuide(title: "Nome longo demais", impact: "O padrão limita o nome a 64 caracteres.", fix: "Encurte o campo name e o nome da pasta.")

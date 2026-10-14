@@ -63,7 +63,7 @@ struct SkillDocSheet: View {
     // MARK: descricao
     private var descriptionEditor: some View {
         let n = SkillDoc.normalized(draft).count
-        let lint = Lint()
+        let lint = model.lint
         let color = n == 0 || n > lint.maxDescription ? skin.bad : n > lint.heavyDescription ? skin.warn : skin.ok
         let changed = SkillDoc.normalized(draft) != SkillDoc.normalized(baseline)
         return VStack(alignment: .leading, spacing: 6) {

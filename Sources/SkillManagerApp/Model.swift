@@ -96,6 +96,8 @@ import SkillCore
     var gridItems: ItemGroup?                        // grade global skill x ferramenta (linhas = lista atual ou selecao)
     var editingTools: ItemGroup?                     // folha "Ferramentas desta skill" (ligar/desligar por atalho)
     var openDoc: ItemGroup?                        // folha do SKILL.md: ler o arquivo e corrigir description/name
+    /// Limites de nome/descricao em uso (do banco; padrao Agent Skills). Os editores validam com estes.
+    var lint = Lint()
     /// Skill (key) com rascunho NAO salvo no Editor da interface nova (so ha um editor). A folha SKILL.md avisa antes de gravar por cima.
     var editorDraftKey: String?
     var confirmingRestore: ItemGroup?                // restaurar em lote (so copias VERIFICADAS) aguardando confirmacao
@@ -351,6 +353,7 @@ import SkillCore
             if let p = try await db.setting("palette"), !p.isEmpty { paletteName = p }
             if let h = try await db.setting("backup_interval_hours").flatMap(Int.init) { backupIntervalHours = min(24, max(1, h)) }
             if let k = try await db.setting("backup_keep").flatMap(Int.init) { backupKeep = min(365, max(1, k)) }
+            do { lint = try await db.lintRules() } catch { note("regras de nome/descrição inválidas no banco, usando o padrão: \(error)") }
             do { savedViews = try await db.savedViews() } catch { status = "visões salvas ilegíveis (não foram apagadas): \(error)" }
             try await reloadCatalog()  // ultimo estado conhecido aparece ANTES do scan e sobrevive a scan abortado
             await loadConfigBatch()           // desfazer da config sobrevive a fechar o app
@@ -378,6 +381,10 @@ import SkillCore
         do {
             // Baseline do guard e roots aprovados: erro de banco PROPAGA (nao desliga o guard em silencio).
             let prev = try await db.lastKnownLockCount()
+            // regras do usuario (nome/descricao); gravadas invalidas = padrao + aviso (nunca escondido)
+            let rules: Lint
+            do { rules = try await db.lintRules() } catch { rules = Lint(); note("regras de nome/descrição inválidas no banco, usando o padrão: \(error)") }
+            lint = rules
             let approved = try await db.usableApprovedRoots()
             let s = await Task.detached(priority: .userInitiated) { () -> Scan in
                 // Disco (catalogo, plugins, scan, hash, lock, backup) fora da main thread. Lock lido UMA vez: origem, hash,
@@ -392,7 +399,7 @@ import SkillCore
                 if !configs.isEmpty {
                     do { _ = try configBackup.dailyIfDue(configs) } catch { backupError = (backupError.map { $0 + "; " } ?? "") + "configs: \(error)" }
                 }
-                return Scan(scan: SkillScanner.inspect(StandardRoots.all(lock: lock, approved: approved)), lock: insp, backupError: backupError)
+                return Scan(scan: SkillScanner.inspect(StandardRoots.all(lock: lock, approved: approved), lint: rules), lock: insp, backupError: backupError)
             }.value
             guard gen == generation else { return }  // um rescan mais novo ja foi disparado: este resultado e velho
             if let e = s.backupError { try await db.log("error", "backup do lock falhou: \(e)") } // visivel no log, nao silencioso

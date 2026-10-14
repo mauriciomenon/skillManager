@@ -72,7 +72,7 @@ struct SkillEditorSheet: View {
 
     // MARK: correcoes rapidas (mudam o texto do editor; gravar e so no Salvar)
     private var quickFixes: some View {
-        let lint = Lint()
+        let lint = model.lint
         let n = SkillDoc.normalized(descDraft).count
         let color = n == 0 || n > lint.maxDescription ? skin.bad : n > lint.heavyDescription ? skin.warn : skin.ok
         let name = parsed.fields["name"] ?? ""
