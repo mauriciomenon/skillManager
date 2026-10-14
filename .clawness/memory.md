@@ -29,4 +29,4 @@
 - contextMenu da barra (toolMenu, ~70 ferramentas) e montado a cada selecao: nada de selectedItems/visible nele (lento).
 - Usuario: tela nova = ABA/JANELA NOVA de teste; nunca substituir a existente sem ele aprovar depois de testar.
 - Duas GUIs (decisao 13/10): trabalhar na NOVA (CentralWindow); classica so muda se algo a deixar incompativel.
-- Sem kimi-cu: osascript .scratch/x.applescript (System Events); aba = radio button por description; nunca entire contents.
+- Tela: python3 -I .scratch/kcu.py batch (MCP do kimi-cu, sem roubar foco; captura+clique na MESMA sessao; rect ignorado: sips -c).

@@ -1,18 +1,18 @@
-# Handoff — SkillManager (2026-10-14 15:30)
+# Handoff — SkillManager (2026-10-14 16:15)
 
-Tudo commitado em main; 137 testes passam. Detalhe: docs/REPORT-2026-10-14.md seção 4 (atualizações até 15h) e docs/STATUS.md (itens 8-11).
+Main commitado. Hoje: grade em 3 estados (ligada → desligada na config → removida), lixo do app com diário
+(`AppTrash`, Application Support/SkillManager/trash/journal.jsonl), revisão externa 7 (Codex/Cursor/Devin) aplicada em 10 commits,
+pesquisa de config por ferramenta em `docs/tool-skill-configs.md`.
 
-**Feito hoje:** P-1..P-13, revisão externa 6, P-11 (aba Atualizações + `skillctl outdated`), STATUS 8 (regras de lint), 9 (cópia→atalho),
-10 (ações por projeto), correções da aba Atualizações relatadas pelo usuário.
+**Em andamento:** agente implementando desligar por config em Gemini, Qwen, droid, Copilot CLI, Crush, opencode (JSON). Ao terminar:
+conferir build/teste, reempacotar, ver na grade (crush deve aceitar "desligar").
 
-**Tela sem kimi-cu:** `osascript .scratch/<x>.applescript` funciona (System Events: abrir ⇧⌘C, clicar aba por `description` em
-`radio buttons of tab group 1 of group 1 of window`). NÃO usar `entire contents` (trava com 668 linhas). Não automatizar com o
-usuário digitando no Terminal (rouba o foco).
+**Tela:** `python3 -I .scratch/kcu.py batch '[["get_window_state",{...}],["click",{... "screenshot_id":"$SHOT","x":..,"y":..}]]'`
+(kimi-cu por MCP, sem roubar o foco). Visto hoje: grade 3 estados, aba Atualizações, Saúde (regras + 519 cópias idênticas).
 
-**Próxima ação (com o usuário):** P-12 restante — Aplicar da grade, restaurar config, desligar no Codex reiniciando o Codex, plugins,
-atualizar de verdade (aba Atualizações), trocar cópias por atalho (560 exposições `copy`) — tudo muda a config/disco real.
+**Próximo:** YAML/TOML/JSONC (Hermes, Vibe, Kilo, OpenClaw, omp); Aplicar real da grade, cópia→atalho e update do CLI na máquina
+do usuário (ele pediu para fazer, não deixar para ele) — com backup e desfazer, conferindo na tela.
 
-**Limites conhecidos:** desatualizadas só para fonte GitHub com tree SHA (projeto/clone/outras fontes ficam "fora da verificação");
-origem por marketplace de cada ferramenta não é identificada (só "pasta própria de X"); atalho→cópia não existe (invariante 2).
+**Pendente do usuário:** regra de testes no ~/.claude/CLAUDE.md bloqueada pelo guard de projeto (texto no último relato).
 
 **Autostart:** no
