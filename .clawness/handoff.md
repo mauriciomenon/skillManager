@@ -1,12 +1,11 @@
-# Handoff — SkillManager (2026-10-14 09:20)
+# Handoff — SkillManager (2026-10-14 09:45)
 
-Tudo commitado em main (c6f1c9a..62ec72f, 10 commits). Duas interfaces: clássica (só compatibilidade) e NOVA (⇧⌘C; trabalhar nela). STATUS itens 12–19; prompt completo em docs/next-agent-prompt.md.
-Revisão 4 aplicada: Cursor (62ec72f), segurança automática (6f55a72, 0f9fa59), Codex P1 (último commit).
+Tudo commitado em main (último b637588); 123 testes passam. Relatório completo e texto de passagem: docs/REPORT-2026-10-14.md (seções 4 e 6).
 
-**Próxima ação**: corrigir os P2 do Codex (fim de .scratch/rev4-codex.txt): dono fixo da folha aberta (ModelSheets), confirmação de restaurar lock só na janela ativa (History.swift:46), avisos da aba Skills recarregar após rescan, recarregar plugins após restaurar config, cachear rows da aba Skills. Depois testar as folhas na janela nova com o usuário.
+**Próxima ação**: corrigir P-1..P-4 do relatório (Codex r5), um commit e um teste por item; depois P-5..P-10; depois P-12 na tela com o usuário.
 
-Pendentes menores conhecidos: ConfigRestoreSheet fecha antes do fim (erro só na barra); NewToolsTab recalcula linhas a cada desenho da aba; Plugins abre como aba e como folha na interface nova.
+Regras-chave: trabalhar na interface NOVA (⇧⌘C), clássica só compatibilidade; nada de layout sem desenho aprovado; medir com footprint/sample.
 
-Perguntas em aberto: desatualizadas (prompt item 6)? semente v9?
+Perguntas em aberto: desatualizadas (P-11 a/b/c)? semente v9?
 
 **Autostart:** no
