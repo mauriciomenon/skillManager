@@ -25,6 +25,8 @@ import Testing
     #expect(Set(add.steps.map(\.path)) == [proj.appendingPathComponent(".claude/skills/s").path, proj.appendingPathComponent(".agents/skills/s").path])
     let only = try await db.projectLinkPlan(dir: "s", project: proj.path, add: true, restrictedTo: ["claude-code"], lock: lock)
     #expect(only.steps.map(\.path) == [proj.appendingPathComponent(".claude/skills/s").path])   // restricao respeitada
+    let amp = try await db.projectLinkPlan(dir: "s", project: proj.path, add: true, restrictedTo: ["amp"], lock: lock)
+    #expect(amp.steps.isEmpty && amp.refused.contains { $0.why == .outsideRestriction })        // `.agents/skills` tambem e lida por outras
     #expect(try await db.applyLinks(add, lock: lock, home: home).applied.count == 2)
     #expect(fm.fileExists(atPath: proj.appendingPathComponent(".claude/skills/s/SKILL.md").path))
 

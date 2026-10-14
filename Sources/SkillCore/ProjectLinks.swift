@@ -10,12 +10,24 @@ public extension Database {
         guard try approvedRoots().projects.contains(project) else { throw ProjectLinkError.notApproved(project) }
         if add {
             guard LinkOps.isDirectory(lock.skillsDir.appendingPathComponent(dir)) else { throw ProjectLinkError.notInDepot(dir) }
-            // ferramentas "universais" dividem `.agents/skills`: um atalho por CAMINHO; a restricao da skill vale por ferramenta
-            var seen = Set<String>(), roots: [Root] = []
-            for r in Harnesses.projectRoots(URL(fileURLWithPath: project)) where restrictedTo.map({ $0.contains(r.tool) }) ?? true {
-                if seen.insert(r.url.resolvingSymlinksInPath().path).inserted { roots.append(r) }
+            // ferramentas "universais" dividem `.agents/skills`: um atalho por CAMINHO, e o caminho so recebe o atalho se TODA
+            // ferramenta que o le esta na restricao da skill (senao a de fora tambem passaria a ve-la)
+            var byPath: [String: [Root]] = [:], order: [String] = []
+            for r in Harnesses.projectRoots(URL(fileURLWithPath: project)) {
+                let k = r.url.resolvingSymlinksInPath().path
+                if byPath[k] == nil { order.append(k) }
+                byPath[k, default: []].append(r)
             }
-            return LinkOps.planExpose(skillDir: dir, depot: lock.skillsDir, roots: roots)
+            var roots: [Root] = [], refused: [LinkRefusal] = []
+            for k in order {
+                let rs = byPath[k] ?? []
+                if let only = restrictedTo, !rs.allSatisfy({ only.contains($0.tool) }) {
+                    refused.append(.init(path: URL(fileURLWithPath: k).appendingPathComponent(dir).path, why: .outsideRestriction))
+                } else if let r = rs.first { roots.append(r) }
+            }
+            var plan = LinkOps.planExpose(skillDir: dir, depot: lock.skillsDir, roots: roots)
+            plan.refused += refused
+            return plan
         }
         if try protectedDirs().contains(dir) { return LinkPlan(refused: [.init(path: dir, why: .protected)]) }
         let ex = try query("SELECT * FROM exposure WHERE scope = 'project' AND project_root = ? AND skill_dir = ?", [.text(project), .text(dir)])
