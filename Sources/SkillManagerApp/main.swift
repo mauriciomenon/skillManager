@@ -4,6 +4,8 @@ import SkillCore
 struct ContentView: View {
     @Bindable var model: Model
     @State private var columns = NavigationSplitViewVisibility.all
+    @AppStorage("ui.newAtLaunch") private var newAtLaunch = false
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
@@ -35,46 +37,70 @@ struct ContentView: View {
                 } label: { Label("Tema", systemImage: "paintpalette") }.help("Tema de cores")
             }
         }
-        .sheet(item: $model.proposal) { ProposalSheet(model: model, proposal: $0) }
-        .sheet(item: $model.editingRestriction) { RestrictionSheet(model: model, group: $0.items) }
-        .sheet(item: $model.editingTheme) { ThemeSheet(model: model, group: $0.items) }
-        .sheet(item: $model.editingTools) { g in if let i = g.items.first { ToolLinksSheet(model: model, item: i) } }
-        .sheet(isPresented: Binding(get: { model.reviewingConfig != nil }, set: { if !$0 { model.reviewingConfig = nil } })) { if let t = model.reviewingConfig { ConfigRefsSheet(model: model, tool: t) } }
-        .sheet(item: $model.multiRemoval) { MultiToolRemovalSheet(model: model, items: $0.items) }
-        .sheet(item: $model.openDoc) { g in if let i = g.items.first { SkillDocSheet(model: model, item: i) } }
-        .sheet(item: $model.rebuilding) { RebuildSheet(model: model, plan: $0.plan) }
-        .sheet(item: $model.removingFromTool) { ToolRemovalSheet(model: model, plan: $0.plan, scoped: $0.scoped) }
-        .sheet(item: $model.cliPlan) { CLIPlanSheet(model: model, plan: $0) }
-        .sheet(item: $model.cliReport) { CLIReportSheet(report: $0) }
-        .sheet(isPresented: $model.installing) { InstallSheet(model: model) }
-        .confirmationDialog("Restaurar cópias verificadas?", isPresented: Binding(get: { model.confirmingRestore != nil }, set: { if !$0 { model.confirmingRestore = nil } }),
-                            titleVisibility: .visible, presenting: model.confirmingRestore) { g in
-            Button("Restaurar \(g.items.count)") { model.restoreVerified(g.items) }
-            Button("Cancelar", role: .cancel) { model.confirmingRestore = nil }
-        } message: { g in Text("Copia, de uma pasta que bate com o hash do lock, \(g.items.count) skill(s) para a pasta global. Nunca sobrescreve.") }
-        .confirmationDialog("Restaurar uma cópia que não confere com o lock?", isPresented: Binding(get: { model.restoring != nil }, set: { if !$0 { model.restoring = nil } }),
-                            titleVisibility: .visible, presenting: model.restoring) { c in
-            Button("Restaurar mesmo assim", role: .destructive) { model.restore(c, confirmedUnverified: true) }
-            Button("Cancelar", role: .cancel) { model.restoring = nil }
-        } message: { c in Text("Copia \(c.source) para a pasta global como “\(c.name)”. O conteúdo pode ser de outra versão.") }
+        .modifier(ModelSheets(model: model, ui: .classic))   // folhas compartilhadas: so abrem aqui quando esta e a interface ativa
+        .onChange(of: model.gridItems?.id) { _, id in if id != nil { openWindow(id: "grid") } }   // grade = janela propria
+        .onChange(of: model.centralRequest) { _, r in if r != nil { openWindow(id: "central") } }  // interface nova = janela propria
         .modifier(Themed(skin: model.skin))
         .frame(minWidth: 1120, minHeight: 640)
-        .task { await model.start() }
+        .task {
+            await model.start()
+            if newAtLaunch { model.centralRequest = UUID() }   // preferencia: abrir tambem a interface nova
+        }
+    }
+}
+
+/// Grade aberta sem lista (o macOS restaurou so ela ao reabrir o app, ou o catalogo ainda nao carregou): volta para a janela
+/// principal, que carrega o catalogo, e fecha a grade vazia.
+struct GridPlaceholder: View {
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissWindow) private var dismissWindow
+    var body: some View {
+        Text("Abra pela janela principal: Skills → Grade skills × ferramentas (⇧⌘T).").padding(40)
+            .onAppear { openWindow(id: "main"); dismissWindow(id: "grid") }
     }
 }
 
 @main struct SkillManagerApp: App {
     @State private var model = Model()
+    @AppStorage("ui.newAtLaunch") private var newAtLaunch = false   // duas interfaces do mesmo app: a classica sempre; a nova se marcado
     var body: some Scene {
-        WindowGroup("Skill Manager") { ContentView(model: model) }.defaultSize(width: 1480, height: 860)
+        WindowGroup("Skill Manager", id: "main") { ContentView(model: model) }.defaultSize(width: 1480, height: 860)
             .commands {
                 CommandMenu("Skills") {
                     Button("Ver log") { model.showLog() }.keyboardShortcut("l", modifiers: [.command, .shift])
                     Button("Gráficos de evolução") { model.sidebar = .history; model.historyTab = 3 }.keyboardShortcut("g", modifiers: [.command, .shift])
                     Button("Backups") { model.sidebar = .history; model.historyTab = 2 }
                     Divider()
+                    Toggle("Abrir a interface nova ao iniciar", isOn: $newAtLaunch)
+                    Button("Abrir a interface nova…") { model.centralRequest = UUID() }
+                        .keyboardShortcut("c", modifiers: [.command, .shift]).disabled(model.items.isEmpty)
+                    Button("Grade skills × ferramentas…") { model.gridItems = Model.ItemGroup(items: model.selection.isEmpty ? model.visible : model.selectedItems) }
+                        .disabled(model.items.isEmpty)   // catalogo ainda nao carregou: grade vazia nao ajuda
+                        .keyboardShortcut("t", modifiers: [.command, .shift])
+                    Button("Plugins do Claude…") { model.editingPlugins = true }
+                    Divider()
+                    Menu("Exportar a lista inteira") {
+                        ForEach(GridExport.Format.allCases, id: \.self) { f in Button(f.rawValue.uppercased() + "…") { model.exportFullList(f) } }
+                    }.disabled(model.items.isEmpty)
+                    Button("Exportar decisões (outra máquina)…") { model.exportDecisions() }
+                    Button("Importar decisões…") { model.importDecisions() }
+                    Divider()
                     Button("Reescanear") { Task { await model.rescan() } }.keyboardShortcut("r", modifiers: .command)
                 }
             }
+        // Depois do WindowGroup: a primeira cena e a que abre ao iniciar.
+        Window("Skill Manager (nova interface)", id: "central") {
+            Group {
+                if model.items.isEmpty { GridPlaceholder() } else { CentralWindow(model: model) }
+            }.modifier(Themed(skin: model.skin))
+        }
+        .defaultSize(width: 1200, height: 800)
+        Window("Grade skills × ferramentas", id: "grid") {
+            Group {
+                if let g = model.gridItems, !g.items.isEmpty { GridWindow(model: model, items: g.items).id(g.id) }
+                else { GridPlaceholder() }
+            }.modifier(Themed(skin: model.skin))
+        }
+        .defaultSize(width: 1500, height: 950)
     }
 }

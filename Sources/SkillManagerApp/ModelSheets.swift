@@ -1,0 +1,61 @@
+import SwiftUI
+import SkillCore
+
+/// Qual interface o usuario esta usando agora (a janela que esta na frente).
+enum UIKind { case classic, new }
+
+/// TODAS as folhas e confirmacoes acionadas pelo `Model` (proposta de atalhos, ferramentas de uma skill, tirar de ferramentas,
+/// restaurar, CLI...). Aplicado nas DUAS interfaces; cada folha so aparece na interface ativa (`model.activeUI`), senao a acao
+/// feita na nova abriria a folha na janela classica (ou nas duas).
+struct ModelSheets: ViewModifier {
+    @Bindable var model: Model
+    let ui: UIKind
+    @Environment(\.controlActiveState) private var active
+
+    private func gate<T>(_ kp: ReferenceWritableKeyPath<Model, T?>) -> Binding<T?> {
+        Binding(get: { model.activeUI == ui ? model[keyPath: kp] : nil }, set: { model[keyPath: kp] = $0 })
+    }
+    private func gate(_ kp: ReferenceWritableKeyPath<Model, Bool>) -> Binding<Bool> {
+        Binding(get: { model.activeUI == ui && model[keyPath: kp] }, set: { model[keyPath: kp] = $0 })
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { model.activeUI = ui }
+            .onChange(of: active) { _, s in if s == .key { model.activeUI = ui } }
+            .sheet(item: gate(\.proposal)) { ProposalSheet(model: model, proposal: $0) }
+            .sheet(item: gate(\.editingRestriction)) { RestrictionSheet(model: model, group: $0.items) }
+            .sheet(item: gate(\.editingTheme)) { ThemeSheet(model: model, group: $0.items) }
+            .sheet(item: gate(\.editingTools)) { g in if let i = g.items.first { ToolLinksSheet(model: model, item: i) } }
+            .sheet(item: gate(\.reviewingConfigBox)) { ConfigRefsSheet(model: model, tool: $0.tool) }
+            .sheet(item: gate(\.multiRemoval)) { MultiToolRemovalSheet(model: model, items: $0.items) }
+            .sheet(isPresented: gate(\.editingPlugins)) { PluginsSheet(model: model) }
+            .sheet(item: gate(\.restoringConfigs)) { ConfigRestoreSheet(model: model, row: $0) }
+            .sheet(item: gate(\.comparing)) { g in if g.items.count == 2 { CompareSheet(a: g.items[0], b: g.items[1]) } }
+            .sheet(item: gate(\.openDoc)) { g in if let i = g.items.first { SkillDocSheet(model: model, item: i) } }
+            .sheet(item: gate(\.rebuilding)) { RebuildSheet(model: model, plan: $0.plan) }
+            .sheet(item: gate(\.removingFromTool)) { ToolRemovalSheet(model: model, plan: $0.plan, scoped: $0.scoped) }
+            .sheet(item: gate(\.cliPlan)) { CLIPlanSheet(model: model, plan: $0) }
+            .sheet(item: gate(\.cliReport)) { CLIReportSheet(report: $0) }
+            .sheet(isPresented: gate(\.installing)) { InstallSheet(model: model) }
+            .confirmationDialog("Restaurar cópias verificadas?", isPresented: Binding(get: { model.activeUI == ui && model.confirmingRestore != nil }, set: { if !$0 { model.confirmingRestore = nil } }),
+                                titleVisibility: .visible, presenting: model.confirmingRestore) { g in
+                Button("Restaurar \(g.items.count)") { model.restoreVerified(g.items) }
+                Button("Cancelar", role: .cancel) { model.confirmingRestore = nil }
+            } message: { g in Text("Copia, de uma pasta que bate com o hash do lock, \(g.items.count) skill(s) para a pasta global. Nunca sobrescreve.") }
+            .confirmationDialog("Restaurar uma cópia que não confere com o lock?", isPresented: Binding(get: { model.activeUI == ui && model.restoring != nil }, set: { if !$0 { model.restoring = nil } }),
+                                titleVisibility: .visible, presenting: model.restoring) { c in
+                Button("Restaurar mesmo assim", role: .destructive) { model.restore(c, confirmedUnverified: true) }
+                Button("Cancelar", role: .cancel) { model.restoring = nil }
+            } message: { c in Text("Copia \(c.source) para a pasta global como “\(c.name)”. O conteúdo pode ser de outra versão.") }
+    }
+}
+
+extension Model {
+    /// `reviewingConfig` e uma String; a folha precisa de um item identificavel.
+    struct ToolBox: Identifiable { var id: String { tool }; let tool: String }
+    var reviewingConfigBox: ToolBox? {
+        get { reviewingConfig.map(ToolBox.init) }
+        set { reviewingConfig = newValue?.tool }
+    }
+}
