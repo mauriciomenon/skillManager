@@ -61,13 +61,14 @@ struct NewSkillsTab: View {
             }.frame(minWidth: 380, maxHeight: .infinity, alignment: .top)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)   // HSplitView dentro de TabView nao ocupa a altura sozinho
-        .task(id: picked) { await loadDetail() }
+        .task(id: "\(picked ?? "")|\(model.scansApplied)") { await loadDetail() }   // tambem apos rescan com a mesma selecao
     }
 
     private func loadDetail() async {
         detail = nil; detailError = nil
         guard let i = item, let db = model.db else { return }
-        do { detail = try await db.detail(of: i) } catch { detailError = "\(error)" }
+        do { let d = try await db.detail(of: i); if !Task.isCancelled { detail = d } }   // trocou de skill no meio: resultado velho nao entra
+        catch { if !Task.isCancelled { detailError = "\(error)" } }
     }
 
     @ViewBuilder private func detailView(_ i: CatalogItem) -> some View {

@@ -102,6 +102,7 @@ import SkillCore
     var paletteName: String? = nil          // nil = visual nativo do macOS
     var status = "pronto"
     var scanning = false
+    var scansApplied = 0   // sobe a cada scan aplicado: quem mostra detalhes por conta propria recarrega por ele
     private(set) var db: Database?   // leitura liberada para as extensoes do Model em outros arquivos (GridSheet); so o Model atribui
     /// Fila UNICA (fora da main thread) de edicoes de config de ferramenta: settings.json/config.toml nunca editados ao mesmo tempo.
     @ObservationIgnored let configWriter = ConfigWriter()
@@ -400,6 +401,7 @@ import SkillCore
             case .aborted: status = "scan abortado (root ilegivel) — mostrando ultimo estado"; return
             }
             setItems(fresh)
+            scansApplied += 1   // detalhe da interface nova recarrega com a MESMA selecao (a classica recarrega logo abaixo)
             await refreshActions()
             await loadDetail()
         } catch let refused as ScanRefused {
