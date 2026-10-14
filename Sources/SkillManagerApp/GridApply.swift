@@ -36,7 +36,7 @@ extension Model {
             let xOn = await applyConfigOff(pick(p.configOn["codex"]), family: "codex", off: false)
             let configChanged = cOff.count + cOn.count + xOff.count + xOn.count
             // so o que DE FATO desligou entra no desfazer (falha nao vira "religar" algo que ja estava desligado antes)
-            lastBatchClaudeOff = Set(cOff.map(\.name)); lastBatchCodexOff = Set(xOff.map(\.key))
+            lastBatchClaudeOff = Set(cOff.map(\.name)); lastBatchCodexOff = Set(xOff.map(\.key)); lastConfigBatch.codexFiles = lastCodexOffFiles
             // sem atalhos nesta leva: o desfazer religa e NAO volta a leva anterior. Com atalhos: a proposta (keepsConfigBatch) vira a
             // leva e o desfazer volta os atalhos E religa esta config. Se a proposta for CANCELADA, o desfazer so religa a config.
             lastBatchConfigOnly = true   // ate a proposta ser APLICADA (applyProposal tira); cancelada = desfazer so religa a config
@@ -52,6 +52,8 @@ extension Model {
 /// O que a ultima leva desligou na config: Claude por nome, Codex pelo caminho real. `configOnly` = a leva nao mexeu em atalhos.
 struct ConfigBatch: Codable, Equatable {
     var claude: Set<String> = [], codex: Set<String> = [], configOnly = false
+    /// SKILL.md exatos que a leva desligou no Codex: o desfazer religa SO esses (nil = lote antigo, gravado antes: todas as copias).
+    var codexFiles: Set<String>? = nil
 }
 
 /// Executa as edicoes de config UMA de cada vez, fora da main thread (o corpo e sincrono: sem reentrada no meio de uma edicao).

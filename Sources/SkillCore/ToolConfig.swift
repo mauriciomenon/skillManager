@@ -239,10 +239,25 @@ public enum ToolConfig {
     /// Marca em cada item as ferramentas cuja CONFIG o desliga (Claude: `skillOverrides` "off" pelo nome ou pasta; Codex:
     /// `enabled = false` pelo caminho do SKILL.md). Caminhos comparados com atalhos resolvidos, como o proprio Codex faz
     /// (codex-rs `config/src/skills_config.rs` e `ext/skills/src/loader/host.rs` canonizam os dois lados). Idempotente.
+    /// Pastas (atalhos resolvidos, como o Codex compara) com `enabled = false` no config.toml.
+    public static func codexOffDirs(_ refs: [ConfigRef]) -> Set<String> {
+        Set(refs.filter { $0.kind == .codexSkillPath && $0.value.filter { !$0.isWhitespace } == "enabled=false" }
+            .map { URL(fileURLWithPath: $0.key).deletingLastPathComponent().resolvingSymlinksInPath().path })
+    }
+    /// Quais SKILL.md gravar no config.toml para estas copias. Desligar: so as que AINDA estao ligadas (a desligada a mao antes fica
+    /// de fora, e assim o desfazer nao a religa). Religar com `only` (o que a leva desligou): so esses; sem `only`: todas.
+    public static func codexFiles(copies: [String], off: Bool, refs: [ConfigRef], only: Set<String>? = nil) -> Set<String> {
+        let all = Set(copies.map { $0 + "/SKILL.md" })
+        if off {
+            let d = codexOffDirs(refs)
+            return all.filter { !d.contains(URL(fileURLWithPath: $0).deletingLastPathComponent().resolvingSymlinksInPath().path) }
+        }
+        return only.map { all.intersection($0) } ?? all
+    }
+
     public static func applyingConfigOff(_ items: [CatalogItem], refs: [ConfigRef], disabledPluginRoots: [String] = []) -> [CatalogItem] {
         let claude = claudeOffKeys(refs)
-        let codex = Set(refs.filter { $0.kind == .codexSkillPath && $0.value.filter { !$0.isWhitespace } == "enabled=false" }
-            .map { URL(fileURLWithPath: $0.key).deletingLastPathComponent().resolvingSymlinksInPath().path })
+        let codex = codexOffDirs(refs)
         return items.map { item in
             var i = item
             var off = Set<String>()

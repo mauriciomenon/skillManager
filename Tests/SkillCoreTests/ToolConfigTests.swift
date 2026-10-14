@@ -142,6 +142,12 @@ import Testing
     let mOff = [ConfigRef(kind: .codexSkillPath, file: "c", key: "/d/m/SKILL.md", value: "enabled = false", orphan: false)]
     #expect(ToolConfig.applyingConfigOff([mixed], refs: mOff)[0].configOff == ["codex"])
     #expect(mixed.codexCopies == ["/d/m"] && two.codexCopies == two.keys)   // sem codexKeys (montado a mao) = todas as copias
+    // Revisao 6 (Codex P2): A ja desligada a mao, B ligada. Desligar grava SO B; o desfazer (only = o que a leva gravou) religa SO B.
+    let preOff = [ConfigRef(kind: .codexSkillPath, file: "c", key: "/d/A/SKILL.md", value: "enabled = false", orphan: false)]
+    let wrote = ToolConfig.codexFiles(copies: ["/d/A", "/d/B"], off: true, refs: preOff)
+    #expect(wrote == ["/d/B/SKILL.md"])
+    #expect(ToolConfig.codexFiles(copies: ["/d/A", "/d/B"], off: false, refs: preOff, only: wrote) == ["/d/B/SKILL.md"])
+    #expect(ToolConfig.codexFiles(copies: ["/d/A", "/d/B"], off: false, refs: preOff) == ["/d/A/SKILL.md", "/d/B/SKILL.md"])   // religar pedido: tudo
     // skill de plugin DESLIGADO (enabledPlugins false): o Claude nao a carrega
     let plug = CatalogItem(key: "/p/cache/x/1.0/skills/s", name: "s", kind: .plugin, origin: nil, originInherited: false, verified: false, theme: nil,
                            description: "", health: .ok, tools: ["claude-code"], copies: 1, broken: false, restrictedTo: nil)
