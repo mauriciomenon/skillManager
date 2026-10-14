@@ -4,11 +4,12 @@ import Foundation
 /// Uma tabela so: arquivo (relativo ao HOME), caminho da chave e o formato do valor.
 /// - `.nameArray`: lista de nomes desligados (`["a", "b"]`).
 /// - `.permissionDeny`: objeto nome -> permissao; desligada = `"deny"`. Religar tira SO essa chave (as outras entradas ficam).
+/// - `.excludePaths`: lista de caminhos (pi); desligada = `"-<caminho>"`. Outras entradas (`+x`, `!glob`, inclusoes) ficam.
 /// Edicao TEXTUAL minima (`JSONText`): so o trecho do campo-alvo muda; ordem, recuo, comentarios e virgula sobrando (JSONC) ficam.
 /// Estrutura que o leitor nao entende e RECUSADA: o app nunca grava um arquivo que nao entende por inteiro.
 /// `format` `.yaml`: `path` = [pai, chave]; `.toml`: [chave de raiz] (ambos via `ListText`); edicao textual com o mesmo cuidado (so as linhas da lista mudam).
 public struct JSONSkillConfig: Sendable, Equatable {
-    public enum Kind: Sendable, Equatable { case nameArray, permissionDeny }
+    public enum Kind: Sendable, Equatable { case nameArray, permissionDeny, excludePaths(root: String) }
     public enum Format: Sendable, Equatable { case json, yaml, toml }
     public let family: String     // id do catalogo (HarnessCatalogData) = familia de config
     public let name: String       // nome para a interface
@@ -32,6 +33,8 @@ extension ToolConfig {
         .init(family: "omp", name: "oh-my-pi", file: ".omp/agent/config.yml", path: ["skills", "ignoredSkills"], kind: .nameArray, format: .yaml),
         // ponytail: VIBE_HOME e ./.vibe/config.toml (projeto) nao contam; glob/`re:` do Vibe so pelo nome exato
         .init(family: "mistral-vibe", name: "Mistral Vibe", file: ".vibe/config.toml", path: ["disabled_skills"], kind: .nameArray, format: .toml),
+        // pi desliga por CAMINHO (`-<caminho>`); a pasta global dele e ~/.agents/skills (catalogo)
+        .init(family: "pi", name: "pi", file: ".pi/agent/settings.json", path: ["skills"], kind: .excludePaths(root: ".agents/skills")),
     ]
     public static func jsonFamily(_ family: String) -> JSONSkillConfig? { jsonFamilies.first { $0.family == family } }
 
@@ -69,9 +72,9 @@ extension ToolConfig {
     static func offNames(_ v: Any?, _ f: JSONSkillConfig) throws -> [String] {
         guard let v else { return [] }
         switch f.kind {
-        case .nameArray:
+        case .nameArray, .excludePaths:
             guard let a = v as? [String] else { throw EditError.unexpectedFormat("\(label(f)) (\(f.path.joined(separator: ".")) não é lista de nomes)") }
-            return a
+            return f.kind == .nameArray ? a : a.filter { $0.hasPrefix("-") }.map { String($0.dropFirst()) }   // pi: so `-caminho` desliga
         case .permissionDeny:
             guard let d = v as? [String: Any] else { throw EditError.unexpectedFormat("\(label(f)) (\(f.path.joined(separator: ".")) não é objeto)") }
             return d.filter { ($0.value as? String) == "deny" }.keys.sorted()
@@ -82,6 +85,8 @@ extension ToolConfig {
     /// Conferido relendo: tudo menos o campo-alvo continua semanticamente igual ao antigo.
     public static func editJSONOff(_ old: Data?, names: Set<String>, off: Bool, family f: JSONSkillConfig) throws -> Data {
         if f.format != .json { return try editListOff(old, names: names, off: off, family: f) }
+        var names = names
+        if case .excludePaths = f.kind { names = Set(names.map { "-" + $0 }) }   // pi: entrada = `-<caminho>`
         let start = old.map { [UInt8]($0) } ?? Array("{}\n".utf8)
         let root = try jsonObject(Data(start), f)
         let p = f.path[...]
@@ -89,7 +94,7 @@ extension ToolConfig {
         _ = try offNames(cur, f)   // formato do campo conferido antes de mexer
         let new: Any
         switch f.kind {
-        case .nameArray:
+        case .nameArray, .excludePaths:
             let a = cur as? [String] ?? []
             new = off ? a + names.subtracting(a).sorted() : a.filter { !names.contains($0) }   // novos no fim; a ordem do usuario fica
         case .permissionDeny:
@@ -165,7 +170,7 @@ extension ToolConfig {
             let last = n == f.path.count - 1
             guard let v = hits.first?.value else {
                 if !off { return nil }   // religar: nada a tirar
-                return t.inserting(lit(k) + colon + Array((last && f.kind == .nameArray ? "[]" : "{}").utf8), into: c, multiIfEmpty: multi)
+                return t.inserting(lit(k) + colon + Array((last && f.kind != .permissionDeny ? "[]" : "{}").utf8), into: c, multiIfEmpty: multi)
             }
             multi = t.isMulti(c) ?? multi
             guard last else {
@@ -174,7 +179,7 @@ extension ToolConfig {
                 continue
             }
             switch f.kind {
-            case .nameArray:
+            case .nameArray, .excludePaths:
                 guard v.open == JSONText.arrayOpen else { throw bad("\(f.path.joined(separator: ".")) não é lista") }
                 let have = v.items.map { $0.value.scalar as? String }
                 if off {
@@ -219,8 +224,9 @@ extension ToolConfig {
             guard FileManager.default.fileExists(atPath: file.path) else { continue }
             do {
                 for n in try offList(try Data(contentsOf: file), f) {
-                    refs.append(ConfigRef(kind: .jsonOff, file: file.path, key: n, value: f.kind == .nameArray ? "disabled" : "deny",
-                                          orphan: !(seen[f.family]?.contains(n) ?? false), family: f.family))
+                    refs.append(ConfigRef(kind: .jsonOff, file: file.path, key: n, value: f.kind == .permissionDeny ? "deny" : "disabled",
+                                          orphan: f.kind == .nameArray || f.kind == .permissionDeny ? !(seen[f.family]?.contains(n) ?? false)
+                                              : !FileManager.default.fileExists(atPath: expand(n, home: home.path + "/")), family: f.family))
                 }
             } catch { failed[f.family] = "\(error)" }
         }
@@ -229,7 +235,21 @@ extension ToolConfig {
 
     /// Nomes (dentre nome e pasta da skill) que esta familia desliga. Mesma ideia de `claudeOffCause`: religar tira os dois.
     /// ponytail: so nome exato; glob do OpenCode (`"x-*": "deny"`) e maiusculas (Gemini/Qwen ignoram) nao contam. Tratar se aparecer.
+    /// pi: a entrada que pega a skill e o caminho COMO ELE O ACHA (sem resolver atalho, package-manager.ts): `<HOME>/<root>/<pasta>`
+    /// ou o SKILL.md dela, absoluto ou com `~/`. Devolve as entradas literais (religar tira exatamente essas).
+    /// ponytail: caminho relativo ao diretorio do agente e copias de projeto (`.pi/settings.json`) nao contam.
     public static func jsonOffCause(_ i: CatalogItem, family: String, refs: [ConfigRef]) -> Set<String> {
-        Set(refs.filter { $0.kind == .jsonOff && $0.family == family }.map(\.key)).intersection([i.name, i.dir])
+        let mine = refs.filter { $0.kind == .jsonOff && $0.family == family }
+        guard let f = jsonFamily(family), case .excludePaths(let root) = f.kind else { return Set(mine.map(\.key)).intersection([i.name, i.dir]) }
+        return Set(mine.filter { r in
+            let home = String(r.file.dropLast(f.file.count)), dir = home + root + "/" + i.dir, p = expand(r.key, home: home)
+            return p == dir || p == dir + "/SKILL.md"
+        }.map(\.key))
+    }
+    static func expand(_ p: String, home: String) -> String { p.hasPrefix("~/") ? home + p.dropFirst(2) : p }
+    /// O que gravar para desligar `i` nesta familia: o nome, ou (pi) o caminho absoluto da pasta como ele a acha.
+    public static func offKey(_ i: CatalogItem, family f: JSONSkillConfig, home: URL) -> String {
+        guard case .excludePaths(let root) = f.kind else { return i.name }
+        return home.appendingPathComponent(root).appendingPathComponent(i.dir).path
     }
 }

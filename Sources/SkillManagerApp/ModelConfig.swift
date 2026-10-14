@@ -66,7 +66,8 @@ extension Model {
         // e so as copias que MUDAM (desligar pula a ja desligada a mao; o desfazer religa so o que a leva desligou)
         // religar pela CAUSA: tira o nome E a pasta (Claude: chaves de override; JSON: entradas da lista)
         let refs = configRefs
-        let names = off ? Set(pick.map(\.name))
+        // pi desliga por caminho (`ToolConfig.offKey`); as outras pelo nome
+        let names = off ? Set(pick.map { i in json.map { ToolConfig.offKey(i, family: $0, home: home) } ?? i.name })
             : Set(pick.flatMap { [$0.name] + (claude ? cause($0).keys : ToolConfig.jsonOffCause($0, family: family, refs: refs)) })
         let files = ToolConfig.codexFiles(copies: pick.flatMap(\.codexCopies), off: off, refs: refs, only: onlyCodexFiles)
         if codex && files.isEmpty { return ([], []) }

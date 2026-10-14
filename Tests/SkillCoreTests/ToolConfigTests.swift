@@ -286,3 +286,26 @@ import Testing
         #expect(throws: (any Error).self) { try edit(bad, true) }
     }
 }
+
+/// pi: desliga pelo CAMINHO (`-<HOME>/.agents/skills/<pasta>`); religar tira so essas entradas e volta ao texto exato.
+@Test func piExcludePathsKeepUserText() throws {
+    let pi = ToolConfig.jsonFamily("pi")!, home = URL(fileURLWithPath: "/h")
+    var i = CatalogItem(key: "/real/pdf", name: "pdf", kind: .pure, origin: nil, originInherited: false, verified: false, theme: nil, description: "",
+                        health: .ok, tools: ["pi"], copies: 1, broken: false, restrictedTo: nil)
+    i.dir = "pdf"
+    let path = ToolConfig.offKey(i, family: pi, home: home)
+    #expect(path == "/h/.agents/skills/pdf")
+    func edit(_ s: String, _ off: Bool, _ n: Set<String> = [path]) throws -> String {
+        String(decoding: try ToolConfig.editJSONOff(Data(s.utf8), names: n, off: off, family: pi), as: UTF8.self)
+    }
+    let src = "{\n  // pi\n  \"skills\": [\n    \"+extra\",\n    \"-~/.agents/skills/pdf\"\n  ]\n}\n"
+    let off = try edit(src, true)
+    #expect(off == "{\n  // pi\n  \"skills\": [\n    \"+extra\",\n    \"-~/.agents/skills/pdf\",\n    \"-/h/.agents/skills/pdf\"\n  ]\n}\n")
+    let refs = ["~/.agents/skills/pdf", path, "/h/.agents/skills/outra"].map { ConfigRef(kind: .jsonOff, file: "/h/.pi/agent/settings.json", key: $0, value: "disabled", orphan: false, family: "pi") }
+    let cause = ToolConfig.jsonOffCause(i, family: "pi", refs: refs)
+    #expect(cause == ["~/.agents/skills/pdf", path])
+    #expect(try edit(off, false, cause) == "{\n  // pi\n  \"skills\": [\n    \"+extra\"\n  ]\n}\n")
+    #expect(try edit(off, false, [path]) == src)
+    #expect(try edit("{\n  \"theme\": \"x\"\n}\n", true) == "{\n  \"theme\": \"x\",\n  \"skills\": [\"-/h/.agents/skills/pdf\"]\n}\n")
+    #expect(throws: (any Error).self) { try edit(#"{"skills": {"a": 1}}"#, true) }
+}
