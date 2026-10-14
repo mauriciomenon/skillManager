@@ -10,7 +10,7 @@ P-11: desatualizadas via GitHub (aba Atualizações na interface nova + `skillct
 inteiro?), aba Atualizações, folhas na janela nova (e trocar de janela com folha aberta), Aplicar da grade, plugins, restaurar config,
 desligar no Codex reiniciando o Codex; conferir também P-3, P-4, P-5.
 
-**Limite conhecido (P-13):** estado/desfazer da config do Codex é por item, não por cópia (cópias idênticas em estados diferentes).
+P-13 (cópias em estados diferentes no Codex) também feito: `codexKeys` + `ConfigBatch.codexFiles`.
 
 Perguntas em aberto: nenhuma (P-11: opção b; semente v9 fica).
 
