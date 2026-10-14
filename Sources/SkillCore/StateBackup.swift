@@ -45,7 +45,7 @@ public enum StateBackup {
 
 public extension Database {
     /// Estado do usuario em JSON (somente leitura).
-    public func exportState() throws -> Data {
+    func exportState() throws -> Data {
         var out: [String: Any] = [:]
         for (table, cols) in StateBackup.tables {
             out[table] = try query("SELECT \(cols.joined(separator: ", ")) FROM \(table)").map { r in
@@ -58,14 +58,14 @@ public extension Database {
     /// Backup diario: so escreve/copia se o ultimo snapshot de `backup` for mais velho que `backup.interval`. Use uma raiz PROPRIA
     /// (`StateBackup.backupRoot`): dividir a pasta do backup do lock faria um esconder o outro do "ja fez hoje".
     @discardableResult
-    public func backupStateIfDue(to backup: Backup, file: URL, now: Date = Date()) throws -> URL? {
+    func backupStateIfDue(to backup: Backup, file: URL, now: Date = Date()) throws -> URL? {
         if let last = try backup.list().last, now.timeIntervalSince(last.date) < backup.interval { return nil }
         return try backupState(to: backup, file: file)
     }
 
     /// Grava o JSON em `file` (atomico) e o entrega ao `Backup` (copia datada, validada). Devolve a pasta do snapshot.
     @discardableResult
-    public func backupState(to backup: Backup, file: URL) throws -> URL {
+    func backupState(to backup: Backup, file: URL) throws -> URL {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try exportState().write(to: file, options: .atomic)
         return try backup.snapshot([file], reason: "state", validate: StateBackup.isValid)
@@ -74,7 +74,7 @@ public extension Database {
     /// Reimporta um estado salvo. NUNCA sobrescreve: linha que ja existe (mesma chave) vence, so entra o que falta -- o que o usuario
     /// decidiu depois do backup nao e desfeito. Devolve quantas linhas entraram. Tudo ou nada (transacao).
     @discardableResult
-    public func importState(_ data: Data, lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> Int {
+    func importState(_ data: Data, lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> Int {
         guard StateBackup.isValid(data) else {
             if let v = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["version"] as? Int, v > StateBackup.version { throw StateBackup.Invalid.newerVersion(v) }
             throw StateBackup.Invalid.notState
