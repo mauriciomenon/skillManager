@@ -79,10 +79,10 @@ Em ordem de gravidade. Marcar aqui ao entregar.
 5. "Backup de lista": inventário em backup e exportável (CSV/JSON).
 6. Editar o SKILL.md inteiro no app (hoje: description e name).
 7. Orçamento de contexto gerenciado: limite por ferramenta e alerta.
-8. Convenções de nome/tamanho configuráveis.
-9. Converter cópia ↔ atalho (ciclo D).
-10. Projetos: ações por projeto.
-11. Instalar/atualizar pela tela: rodar de verdade uma vez (com o usuário).
+8. ~~Convenções de nome/tamanho configuráveis~~ FEITO 14/10 (`06275ca`): aba Saúde → "Regras de nome e descrição"; banco valida; scan e editores usam.
+9. ~~Converter cópia → atalho~~ FEITO 14/10 (`dbd6e89`): cópia idêntica vai para a Lixeira e vira atalho para a pasta global; desfazer devolve. Atalho → cópia NÃO foi feito de propósito (duplicaria o depósito; invariante 2). Não aplicado na máquina real (560 exposições do tipo cópia: decisão do usuário).
+10. ~~Projetos: ações por projeto~~ FEITO 14/10 (`73804d1`): ligar/tirar skill global num projeto aprovado (só atalhos). Nenhum projeto aprovado na máquina: só provado por teste.
+11. Instalar/atualizar pela tela: rodar de verdade uma vez (com o usuário). A aba Atualizações (P-11) mostra 3 desatualizadas; atualizar NÃO foi executado.
 
 Também entregue nesta rodada (visto com a janela ativa): favoritas; Claude sem duplicatas (`ClaudePlugins`: só `installed_plugins.json` e geração com `.meta.json`; nunca `.trash`/`marketplaces`); desligar só no Claude (`skillOverrides`); tirar de várias ferramentas numa leva (plugin nunca vai para a Lixeira); clique direito na lista (filtrar/excluir por coluna), em "Onde aparece" e nas ferramentas da barra lateral; busca na lista do meio; colunas que encolhem; painel da skill à direita (a opção "embaixo" foi tentada e REMOVIDA a pedido: o usuário quer 3 colunas verticais); ícone do app.
 **Layout**: a barra lateral esquerda NÃO deve ser mexida (pedido explícito do usuário).
