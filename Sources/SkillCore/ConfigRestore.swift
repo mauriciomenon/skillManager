@@ -44,7 +44,8 @@ public enum ConfigRestore {
             let new = try Data(contentsOf: e.snapshotFile)
             guard String(data: new, encoding: .utf8) != nil else { throw ToolConfig.EditError.verifyFailed("\(e.rel) (não é texto UTF-8)") }
             // vazio no lugar de uma config com conteudo = copia truncada (TOML/YAML nao tem validador aqui): recusa
-            if new.isEmpty, let cur = try? Data(contentsOf: target), !cur.isEmpty { throw ToolConfig.EditError.verifyFailed("\(e.rel) (backup vazio)") }
+            // backup VAZIO nunca e restaurado (nem quando o atual nao pode ser lido para comparar)
+            if new.isEmpty { throw ToolConfig.EditError.verifyFailed("\(e.rel) (backup vazio)") }
             if e.rel.hasSuffix(".json") {   // nunca gravar JSON quebrado numa ferramenta
                 guard (try? JSONSerialization.jsonObject(with: new)) != nil else { throw ToolConfig.EditError.verifyFailed(e.rel) }
             }

@@ -91,3 +91,16 @@ import Testing
     #expect(try SkillDoc.read(dir: a.path) == orig)
     #expect(try SkillDoc.saveWhole(dirs: [a.path], text: mine, original: orig, backup: bk) == 1)
 }
+
+/// Revisao 5 (Cursor): uma copia em pasta somente leitura = NENHUMA copia muda (antes as primeiras ja tinham sido gravadas).
+@Test func saveRefusesBeforeWritingWhenAnyCopyIsReadOnly() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("ro-" + UUID().uuidString)
+    let a = root.appendingPathComponent("a/x"), b = root.appendingPathComponent("b/x")
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: b.path); try? FileManager.default.removeItem(at: root) }
+    let orig = "---\nname: x\ndescription: d\n---\n"
+    for d in [a, b] { try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true); try orig.write(to: d.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8) }
+    try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: b.path)
+    let bk = Backup(root: root.appendingPathComponent("bk"))
+    #expect(throws: SkillDoc.EditError.self) { try SkillDoc.save(dirs: [a.path, b.path], key: "description", value: "nova", backup: bk) }
+    #expect(try SkillDoc.read(dir: a.path) == orig)
+}

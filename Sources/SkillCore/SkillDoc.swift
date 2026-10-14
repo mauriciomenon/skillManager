@@ -66,6 +66,7 @@ public enum SkillDoc {
     /// Para no primeiro erro; devolve quantas foram gravadas para a tela dizer a verdade.
     @discardableResult
     public static func save(dirs: [String], key: String, value: String, backup: Backup) throws -> Int {
+        try requireAllWritable(dirs)
         var done = 0
         for d in dirs {
             let md = URL(fileURLWithPath: d).appendingPathComponent("SKILL.md")
@@ -112,6 +113,7 @@ public enum SkillDoc {
         if let bad = strictHeaderProblem(text) { throw EditError.verifyFailed("cabeçalho YAML (\(bad))") }
         guard !(p.fields["name"] ?? "").isEmpty else { throw EditError.verifyFailed("name") }
         guard !(p.fields["description"] ?? "").isEmpty else { throw EditError.verifyFailed("description") }
+        try requireAllWritable(dirs)
         var done = 0
         for d in dirs {
             let md = URL(fileURLWithPath: d).appendingPathComponent("SKILL.md")
@@ -125,6 +127,18 @@ public enum SkillDoc {
             done += 1
         }
         return done
+    }
+
+    /// Todas as copias tem de poder ser gravadas ANTES da primeira escrita: senao uma pasta somente leitura no meio deixava copias
+    /// "identicas" divergentes (umas novas, outras velhas).
+    static func requireAllWritable(_ dirs: [String]) throws {
+        for d in dirs {
+            let md = URL(fileURLWithPath: d).appendingPathComponent("SKILL.md").resolvingSymlinksInPath()
+            guard FileManager.default.isWritableFile(atPath: md.path),
+                  FileManager.default.isWritableFile(atPath: md.deletingLastPathComponent().path) else {   // escrita atomica recria o arquivo na pasta
+                throw EditError.verifyFailed("sem permissão de escrita em \(md.path): nenhuma cópia foi alterada")
+            }
+        }
     }
 
     /// O parser leniente junta uma linha solta ao valor anterior; o leitor estrito do `skills` rejeita. No cabecalho, toda linha
