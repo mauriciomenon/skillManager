@@ -252,7 +252,13 @@ extension ListText {
             guard i < b.count else { break }
             if b[i] == nl || b[i] == cr { i += 1; continue }
             if b[i] == 0x23 || b[i] == UInt8(ascii: "[") {                // comentario ou [tabela]
-                if b[i] != 0x23 { inTable = true; firstHeader = firstHeader ?? ls; t.keys.append("[" + String(decoding: b[i..<lineEnd(b, i)], as: UTF8.self)) }
+                if b[i] != 0x23 {
+                    let h = String(decoding: b[i..<lineEnd(b, i)], as: UTF8.self)
+                    // `[disabled_skills]` / `["disabled_skills".x]`: a chave e tabela, nao lista
+                    let name = (h.split(separator: "]").first ?? "").filter { !"[\"' \t".contains($0) }
+                    if h.contains("\\") || name == key || name.hasPrefix(key + ".") { throw bad("\(key) escrito como tabela (\(h)); edite à mão") }
+                    inTable = true; firstHeader = firstHeader ?? ls; t.keys.append("[" + h)
+                }
                 i = min(lineEnd(b, i) + 1, b.count)
                 continue
             }
@@ -263,11 +269,15 @@ extension ListText {
             }
             guard eq < b.count, b[eq] == UInt8(ascii: "=") else { throw bad("linha TOML que o app não entende") }
             var k = String(decoding: b[i..<eq], as: UTF8.self).trimmingCharacters(in: .whitespaces)
+            // chave com escape (`"disabled_skills"`) poderia ser a lista: o app nao desescapa, recusa
+            if !inTable && k.contains("\\") { throw bad("chave TOML com escape (\(k))") }
             if k.count >= 2, k.first == k.last, k.first == "\"" || k.first == "'" { k = String(k.dropFirst().dropLast()) }
             var v = eq + 1
             while v < b.count && (b[v] == space || b[v] == tab) { v += 1 }
-            // `key.sub = ...` faz de `key` uma TABELA (nao a lista): ambiguo -> recusa (antes gravava dentro de `key.sub`)
-            if k.hasPrefix(key + ".") { throw bad("\(key) escrito como tabela (\(k)); edite à mão") }
+            // `key.sub = ...` (tambem `"key" . sub`) faz de `key` uma TABELA (nao a lista): ambiguo -> recusa
+            let bare = k.filter { !"\"' \t".contains($0) }
+            if bare.hasPrefix(key + ".") { throw bad("\(key) escrito como tabela (\(k)); edite à mão") }
+            if bare == key && k != key { throw bad("\(key) escrita de outro jeito (\(k)); edite à mão") }
             guard k == key else {
                 t.keys.append((inTable ? "." : "") + k)
                 i = try skipValue(b, v)
