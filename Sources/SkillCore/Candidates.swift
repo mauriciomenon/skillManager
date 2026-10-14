@@ -7,7 +7,7 @@ public struct RootProposal: Identifiable, Equatable, Sendable {
     public let path: String
     public let kind: Kind
     public let tool: String          // palpite pelo nome da pasta (`~/.fx/skills` -> fx); o usuario ve e decide
-    public let skillCount: Int       // subpastas com SKILL.md (so lista nomes; nao le conteudo)
+    public let skillCount: Int?      // subpastas com SKILL.md (so lista nomes; nao le conteudo); nil = pasta ilegivel (nunca "0")
     public let approved: Bool
 }
 
@@ -26,9 +26,10 @@ public extension Database {
         return (parts.first ?? "?").trimmingCharacters(in: CharacterSet(charactersIn: "."))
     }
 
-    static func countSkills(in dir: URL) -> Int {
+    static func countSkills(in dir: URL) -> Int? {
         let fm = FileManager.default
-        guard let names = try? fm.contentsOfDirectory(atPath: dir.path) else { return 0 }
+        let names: [String]
+        do { names = try fm.contentsOfDirectory(atPath: dir.path) } catch { return nil }   // ilegivel != vazia (invariante 3b)
         return names.filter { fm.fileExists(atPath: dir.appendingPathComponent($0).appendingPathComponent("SKILL.md").path) }.count
     }
 

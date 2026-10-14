@@ -83,3 +83,14 @@ import Testing
     try await db.revokeRoot(path: byTool["fx"]!.path)
     #expect(try await db.rootProposals(lock: lock, home: home, env: env).proposed.map(\.tool).contains("fx"))     // volta a ser proposta
 }
+
+/// Pasta candidata ilegivel: a contagem e nil ("pasta ilegivel"), nunca 0 (ilegivel != vazia).
+@Test func unreadableCandidateFolderHasNoCount() throws {
+    let d = FileManager.default.temporaryDirectory.appendingPathComponent("cand-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: d.appendingPathComponent("s"), withIntermediateDirectories: true)
+    try Data("---\nname: s\n---\n".utf8).write(to: d.appendingPathComponent("s/SKILL.md"))
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: d.path); try? FileManager.default.removeItem(at: d) }
+    #expect(Database.countSkills(in: d) == 1)
+    try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: d.path)
+    #expect(Database.countSkills(in: d) == nil)
+}

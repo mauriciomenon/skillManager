@@ -50,7 +50,7 @@ struct FoldersView: View {
                 Text(f.path).font(.caption.monospaced()).foregroundStyle(skin.muted).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
             }
             Spacer(minLength: 6)
-            if f.kind == .candidate { Text("\(f.skillCount) skill(s)").font(.caption).foregroundStyle(skin.muted) }
+            if f.kind == .candidate { Text(f.skillCount.map { "\($0) skill(s)" } ?? "pasta ilegível").font(.caption).foregroundStyle(f.skillCount == nil ? skin.warn : skin.muted) }
         }
     }
 }
