@@ -27,7 +27,8 @@ struct ModelSheets: ViewModifier {
             // para a frente nao faz a folha pular de janela no meio da decisao.
             .onAppear { if active == .key && !model.anySheetOpen { model.activeUI = ui } }
             .onChange(of: active) { _, s in if s == .key && !model.anySheetOpen { model.activeUI = ui } }
-            .onChange(of: model.anySheetOpen) { _, open in if !open && active == .key { model.activeUI = ui } }   // fechou: vale a da frente
+            // PEDIDO novo (ou folha fechada) feito na janela da frente: ela vira a dona. Trocar de janela sem pedir nada nao muda.
+            .onChange(of: model.sheetKey) { _, _ in if active == .key { model.activeUI = ui } }
             .sheet(item: gate(\.proposal)) { ProposalSheet(model: model, proposal: $0) }
             .sheet(item: gate(\.editingRestriction)) { RestrictionSheet(model: model, group: $0.items) }
             .sheet(item: gate(\.editingTheme)) { ThemeSheet(model: model, group: $0.items) }
@@ -71,6 +72,13 @@ extension Model {
             || multiRemoval != nil || editingPlugins || restoringConfigs != nil || comparing != nil || openDoc != nil || rebuilding != nil
             || removingFromTool != nil || cliPlan != nil || cliReport != nil || installing || confirmingRestore != nil || restoring != nil
             || confirmingLockRestore != nil
+    }
+    /// Identidade de cada pedido de folha: muda quando uma abre, fecha ou e substituida por outra do mesmo tipo.
+    var sheetKey: String {
+        func s<T: Identifiable>(_ x: T?) -> String { x.map { "\($0.id)" } ?? "-" }
+        return [s(proposal), s(editingRestriction), s(editingTheme), s(editingTools), reviewingConfig ?? "-", s(multiRemoval), "\(editingPlugins)",
+                s(restoringConfigs), s(comparing), s(openDoc), s(rebuilding), s(removingFromTool), s(cliPlan), s(cliReport), "\(installing)",
+                s(confirmingRestore), restoring.map { "\($0.name)|\($0.source)" } ?? "-", s(confirmingLockRestore)].joined(separator: "|")
     }
     /// `reviewingConfig` e uma String; a folha precisa de um item identificavel.
     struct ToolBox: Identifiable { var id: String { tool }; let tool: String }
