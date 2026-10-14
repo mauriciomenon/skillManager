@@ -9,9 +9,10 @@ enum SafeOpen {
     @discardableResult
     static func skillMarkdown(_ url: URL) -> Bool {
         let real = url.resolvingSymlinksInPath()
-        let values = try? real.resourceValues(forKeys: [.isRegularFileKey, .contentTypeKey])
-        let isText = values?.contentType?.conforms(to: .text) ?? false
-        guard values?.isRegularFile == true, real.pathExtension.lowercased() == "md", isText,
+        // Sem exigir UTI de texto: sem app de Markdown registrado o .md vira `dyn.*` e ia para o Finder. A seguranca vem do editor
+        // de TEXTO explicito abaixo (o tipo do alvo nunca escolhe o app), de ser arquivo comum e nao executavel.
+        let values = try? real.resourceValues(forKeys: [.isRegularFileKey])
+        guard values?.isRegularFile == true, real.pathExtension.lowercased() == "md",
               !FileManager.default.isExecutableFile(atPath: real.path) else {
             NSWorkspace.shared.activateFileViewerSelecting([url])
             return false
