@@ -10,7 +10,7 @@ struct ConfigRefsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var chosen: Set<String> = []
 
-    private var refs: [ConfigRef] { model.configRefs.filter { $0.kind.tool == tool } }
+    private var refs: [ConfigRef] { model.configRefs.filter { $0.tool == tool } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -18,7 +18,9 @@ struct ConfigRefsSheet: View {
             if let f = refs.first?.file { Text(f).font(.caption.monospaced()).foregroundStyle(skin.muted).textSelection(.enabled) }
             Text(tool == "codex"
                  ? "Cada entrada liga ou desliga uma skill pelo caminho do SKILL.md. Entrada cujo arquivo não existe mais é sobra de skill removida."
-                 : "Cada entrada desliga (\"off\") uma skill pelo nome. Nome não encontrado no disco pode ser sobra de skill removida OU uma skill embutida do próprio Claude Code: remover a entrada religaria a embutida.")
+                 : tool == "claude-code"
+                 ? "Cada entrada desliga (\"off\") uma skill pelo nome. Nome não encontrado no disco pode ser sobra de skill removida OU uma skill embutida do próprio Claude Code: remover a entrada religaria a embutida."
+                 : "Cada entrada desliga uma skill pelo nome no \(Model.configFile(tool)) do \(Model.configName(tool)). Nome não visto por esta ferramenta pode ser sobra ou skill embutida: remover a entrada a religa.")
                 .font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
             List(refs) { r in
                 Toggle(isOn: Binding(get: { chosen.contains(r.id) }, set: { if $0 { chosen.insert(r.id) } else { chosen.remove(r.id) } })) {

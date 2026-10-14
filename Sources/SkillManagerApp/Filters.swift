@@ -179,7 +179,8 @@ struct BulkDetail: View {
                         action("Comparar as cópias de “\(pair[0].name)”…", icon: "square.split.2x1", enabled: true) { model.comparing = Model.ItemGroup(items: pair) }
                     }
                     action("Tirar de ferramentas… (só delas)", icon: "minus.circle", enabled: !sel.isEmpty, destructive: true) { model.multiRemoval = Model.ItemGroup(items: sel) }
-                    ForEach(["claude-code", "codex"], id: \.self) { fam in
+                    // Claude e Codex sempre; as outras so se alguma selecionada e vista por ela (sem lista de 16 botoes apagados)
+                    ForEach(Model.configFamilies.filter { $0 == "claude-code" || $0 == "codex" || !model.seenBy(sel, $0).isEmpty }, id: \.self) { fam in
                         let seen = model.seenBy(sel, fam), name = Model.configName(fam)
                         let off = seen.filter { model.isConfigOff($0, fam) }
                         let on = seen.filter { !model.isConfigOff($0, fam) && !$0.isProtected }

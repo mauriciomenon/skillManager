@@ -98,7 +98,7 @@ extension Model {
     func restoreVerified(_ items: [CatalogItem]) {
         guard let db else { return }
         confirmingRestore = nil
-        lastBatchClaudeOff = []; lastBatchCodexOff = []; lastBatchConfigOnly = false
+        lastConfigBatch = ConfigBatch()
         Task {
             do {
                 let r = try await db.restoreVerified(items)
@@ -135,8 +135,8 @@ extension Model {
 
     func undoLast() {
         guard let db else { return }
-        let relink = lastBatchClaudeOff, relinkCodex = lastBatchCodexOff, configOnly = lastBatchConfigOnly, codexFiles = lastConfigBatch.codexFiles
-        lastBatchClaudeOff = []; lastBatchCodexOff = []; lastBatchConfigOnly = false
+        let b = lastConfigBatch, configOnly = b.configOnly, codexFiles = b.codexFiles
+        lastConfigBatch = ConfigBatch()
         Task {
             do {
                 if configOnly { status = "desfeito: só a config (a última ação não mexeu em atalhos)" }   // NAO voltar a leva de atalhos ANTERIOR
@@ -147,22 +147,27 @@ extension Model {
                 }
             } catch {
                 status = "erro ao desfazer: \(error)"
-                lastConfigBatch = ConfigBatch(claude: relink, codex: relinkCodex, configOnly: configOnly, codexFiles: codexFiles)   // nada desfeito: o lote volta
+                lastConfigBatch = b   // nada desfeito: o lote volta
                 return
             }
-            let c = await applyConfigOff(items.filter { relink.contains($0.name) }, family: "claude-code", off: false)
+            let c = await applyConfigOff(items.filter { b.claude.contains($0.name) }, family: "claude-code", off: false)
             // so os SKILL.md que a leva desligou: uma copia que ja estava desligada antes continua desligada
-            let x = await applyConfigOff(items.filter { relinkCodex.contains($0.key) }, family: "codex", off: false, onlyCodexFiles: codexFiles)
+            let x = await applyConfigOff(items.filter { b.codex.contains($0.key) }, family: "codex", off: false, onlyCodexFiles: codexFiles)
             // o que NAO religou continua no lote (o "Desfazer ultimo" pode tentar de novo); o resto saiu
-            let leftC = relink.subtracting(c.items.map(\.name)), leftX = relinkCodex.subtracting(x.items.map(\.key))
-            if !leftC.isEmpty || !leftX.isEmpty {
-                lastConfigBatch = ConfigBatch(claude: leftC, codex: leftX, configOnly: true, codexFiles: codexFiles)
-                note("\(leftC.count + leftX.count) skill(s) não religaram: use “Desfazer último” de novo")
+            var left = ConfigBatch(claude: b.claude.subtracting(c.items.map(\.name)), codex: b.codex.subtracting(x.items.map(\.key)), configOnly: true, codexFiles: codexFiles)
+            for (fam, keys) in (b.json ?? [:]).sorted(by: { $0.key < $1.key }) {
+                let r = await applyConfigOff(items.filter { keys.contains($0.key) }, family: fam, off: false)
+                let rest = keys.subtracting(r.items.map(\.key))
+                if !rest.isEmpty { left.json = (left.json ?? [:]).merging([fam: rest]) { $1 } }
+            }
+            if !left.isEmpty {
+                lastConfigBatch = left
+                note("\(left.count) skill(s) não religaram: use “Desfazer último” de novo")
             }
         }
     }
     /// Botao "Desfazer ultimo": ha leva de atalhos/Lixeira OU config desligada pela ultima acao (`lastConfigBatch`, gravado no banco).
-    var canUndoAny: Bool { canUndo || !lastBatchClaudeOff.isEmpty || !lastBatchCodexOff.isEmpty }
+    var canUndoAny: Bool { canUndo || !lastConfigBatch.isEmpty }
 
     /// Ferramentas que AINDA enxergam a skill (depois do rescan).
     func toolsSeeing(_ dir: String, _ kind: SkillKind) -> Set<String> {
@@ -212,8 +217,9 @@ extension Model {
             // config em SEQUENCIA e so o que de fato mudou entra no desfazer
             let cOff = await applyConfigOff(items.filter { claudeOffNames.contains($0.name) }, family: "claude-code", off: true)
             let xOff = await applyConfigOff(items.filter { codexOffKeys.contains($0.key) }, family: "codex", off: true)
-            lastBatchClaudeOff = Set(cOff.items.map(\.name)); lastBatchCodexOff = Set(xOff.items.map(\.key)); lastConfigBatch.codexFiles = xOff.codexFiles
-            lastBatchConfigOnly = links + trashed == 0   // sem atalho/pasta nesta leva: o desfazer NAO pode voltar a leva anterior
+            var b = ConfigBatch(configOnly: links + trashed == 0)   // sem atalho/pasta nesta leva: o desfazer NAO pode voltar a leva anterior
+            b.record("claude-code", cOff); b.record("codex", xOff)
+            lastConfigBatch = b
         }
     }
 
@@ -223,7 +229,7 @@ extension Model {
         Task {
             do {
                 let r = try await db.applyToolRemoval(plan, include: include)
-                lastBatchClaudeOff = []; lastBatchCodexOff = []; lastBatchConfigOnly = false          // leva nova: o desfazer nao religa nada no Claude
+                lastConfigBatch = ConfigBatch()          // leva nova: o desfazer nao religa nada no Claude
                 status = "\(plan.tool): \(r.linksRemoved) atalho(s) removido(s), \(r.trashed) pasta(s) no lixo do app" + (r.refused.isEmpty ? "" : ", \(r.refused.count) recusado(s)")
                 await rescan()
                 try await rememberRemoval(plan, include: include)

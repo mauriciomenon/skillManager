@@ -85,7 +85,7 @@ struct SidebarView: View {
                 Button("Desligar as selecionadas só no \(name)") { model.setConfigOff(model.selectedItems, family: fam, off: true) }
                 Button("Religar as selecionadas no \(name)") { model.setConfigOff(model.selectedItems, family: fam, off: false) }
             }
-            Button("Revisar entradas do \(fam == "codex" ? "config.toml" : "settings.json")…") { model.reviewingConfig = fam }
+            Button("Revisar entradas do \(Model.configFile(fam))…") { model.reviewingConfig = fam }
             if fam == "claude-code" { Button("Plugins do Claude (ligar/desligar)…") { model.editingPlugins = true } }
         }
         Divider()
@@ -291,9 +291,9 @@ struct DetailView: View {
                     VStack(alignment: .leading, spacing: 6) { skillButtons(item) }
                 }
                 if !item.inDepot { Text("Ligar a outras ferramentas só vale para skills da pasta global (~/.agents/skills).").font(.caption).foregroundStyle(skin.muted) }
-                ForEach(["claude-code", "codex"], id: \.self) { fam in
+                ForEach(Model.configFamilies, id: \.self) { fam in
                     if !model.seenBy([item], fam).isEmpty {
-                        let off = model.isConfigOff(item, fam), name = Model.configName(fam), file = fam == "codex" ? "config.toml" : "settings.json"
+                        let off = model.isConfigOff(item, fam), name = Model.configName(fam), file = Model.configFile(fam)
                         HStack {
                             Button { model.setConfigOff([item], family: fam, off: !off) } label: {
                                 Label(off ? "Religar no \(name)" : "Desligar só no \(name)", systemImage: off ? "power" : "poweroff")

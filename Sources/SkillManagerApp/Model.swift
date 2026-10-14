@@ -232,7 +232,6 @@ import SkillCore
     /// O que a ULTIMA leva desligou na config (para o "Desfazer ultimo" religar). Gravado no banco a cada mudanca e lido no
     /// `start()`: fechar o app nao perde mais o desfazer da config.
     var lastConfigBatch = ConfigBatch() { didSet { if lastConfigBatch != oldValue { persistConfigBatch() } } }
-    var lastBatchClaudeOff: Set<String> { get { lastConfigBatch.claude } set { lastConfigBatch.claude = newValue } }
     var lastBatchCodexOff: Set<String> { get { lastConfigBatch.codex } set { lastConfigBatch.codex = newValue; if newValue.isEmpty { lastConfigBatch.codexFiles = nil } } }
     var lastBatchConfigOnly: Bool { get { lastConfigBatch.configOnly } set { lastConfigBatch.configOnly = newValue } }
     private func persistConfigBatch() {
@@ -252,6 +251,7 @@ import SkillCore
     var configRefs: [ConfigRef] = []
     var disabledPluginRoots: [String] = []           // pastas dos plugins desligados em enabledPlugins (skills deles: Claude nao carrega)
     var configRefsError: String?
+    var jsonConfigErrors: [String: String] = [:]     // familia JSON -> por que nao deu para ler (ex.: JSONC); as outras seguem
     var reviewingConfig: String?                     // ferramenta cuja folha de entradas esta aberta
     var claudePlugins: [(id: String, enabled: Bool)] = []
     var editingPlugins = false
@@ -295,7 +295,7 @@ import SkillCore
     func restore(_ c: RestoreCandidate, confirmedUnverified: Bool = false) {
         guard let db else { return }
         restoring = nil
-        lastBatchClaudeOff = []; lastBatchCodexOff = []; lastBatchConfigOnly = false
+        lastConfigBatch = ConfigBatch()
         Task {
             do {
                 let dest = try await db.restore(c, depot: LockFile.standard().skillsDir, allowUnverified: confirmedUnverified)

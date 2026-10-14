@@ -8,27 +8,32 @@ extension Model {
     // MARK: Entradas por skill na config da ferramenta (Codex config.toml, Claude settings.json)
     func loadConfigRefs() async {
         let claudeSees = Set(items.filter { $0.harnesses.contains("claude-code") }.flatMap { [$0.dir, $0.name] })
+        var seen: [String: Set<String>] = [:]
+        for f in ToolConfig.jsonFamilies { seen[f.family] = Set(seenBy(items, f.family).flatMap { [$0.dir, $0.name] }) }
         let home = FileManager.default.homeDirectoryForCurrentUser
         do {
-            let (r, p) = try await Task.detached { (try ToolConfig.refs(home: home, claudeSkills: claudeSees), try ToolConfig.disabledPluginRoots(home: home)) }.value
-            configRefs = r; disabledPluginRoots = p; configRefsError = nil
+            let (r, p, j) = try await Task.detached {
+                (try ToolConfig.refs(home: home, claudeSkills: claudeSees), try ToolConfig.disabledPluginRoots(home: home), ToolConfig.jsonRefs(home: home, seen: seen))
+            }.value
+            // JSON ilegivel (ex.: com comentarios) de UMA ferramenta: mantem o ultimo estado lido so dela; as outras seguem
+            let kept = configRefs.filter { $0.family.map { j.failed[$0] != nil } ?? false }
+            configRefs = r + j.refs + kept; disabledPluginRoots = p; configRefsError = nil; jsonConfigErrors = j.failed
         } catch { configRefsError = "\(error)" }   // config ilegivel: dizer, e MANTER o ultimo estado lido (vazio faria tudo parecer "ligado")
         setItems(items)
     }
     /// Nomes desligados no Claude Code (`skillOverrides` = "off").
     var claudeOff: Set<String> { Set(configRefs.filter { $0.kind == .claudeOverride && $0.value == "off" }.map(\.key)) }
 
-    /// Desliga/religa SO no Claude (settings.json, com backup). Nao mexe em pasta, link, lock nem outras ferramentas.
-    func setClaudeOff(_ targets: [CatalogItem], off: Bool) { Task { recordDirect(await applyConfigOff(targets, family: "claude-code", off: off), claude: true, off: off) } }
     /// Acao DIRETA (painel, aba Skills, menu): desligar vira a "ultima acao" que o Desfazer religa; religar tira do lote o que religou.
-    private func recordDirect(_ r: ConfigOffResult, claude: Bool, off: Bool) {
-        let changed = r.items
-        guard !changed.isEmpty else { return }
-        if off { lastConfigBatch = claude ? ConfigBatch(claude: Set(changed.map(\.name)), configOnly: true) : ConfigBatch(codex: Set(changed.map(\.key)), configOnly: true, codexFiles: r.codexFiles) }
-        else if claude { lastBatchClaudeOff.subtract(changed.map(\.name)) } else { lastBatchCodexOff.subtract(changed.map(\.key)) }
+    private func recordDirect(_ r: ConfigOffResult, family: String, off: Bool) {
+        guard !r.items.isEmpty else { return }
+        if off { var b = ConfigBatch(configOnly: true); b.record(family, r); lastConfigBatch = b; return }
+        switch family {
+        case "claude-code": lastConfigBatch.claude.subtract(r.items.map(\.name))
+        case "codex": lastBatchCodexOff.subtract(r.items.map(\.key))
+        default: lastConfigBatch.json?[family]?.subtract(r.items.map(\.key))
+        }
     }
-    /// Desliga/religa SO no Codex (`~/.codex/config.toml`, com backup). Grava o caminho real do SKILL.md.
-    func setCodexOff(_ targets: [CatalogItem], off: Bool) { Task { recordDirect(await applyConfigOff(targets, family: "codex", off: off), claude: false, off: off) } }
 
     /// Porta UNICA de edicao de config por skill. Serializada (`configWriter`): duas edicoes do mesmo arquivo nunca se atropelam.
     /// Devolve as skills que DE FATO mudaram (vazio = nada mudou), para o desfazer e a grade so registrarem o que aconteceu, e os
@@ -37,7 +42,9 @@ extension Model {
     typealias ConfigOffResult = (items: [CatalogItem], codexFiles: Set<String>)
     @discardableResult
     func applyConfigOff(_ targets: [CatalogItem], family: String, off: Bool, onlyCodexFiles: Set<String>? = nil) async -> ConfigOffResult {
-        let codex = family == "codex", name = Self.configName(family), file = codex ? "config.toml" : "settings.json"
+        let codex = family == "codex", claude = family == "claude-code", json = ToolConfig.jsonFamily(family)
+        let name = Self.configName(family), file = Self.configFile(family)
+        guard codex || claude || json != nil else { return ([], []) }
         // so TRANSICOES reais (desligar o que esta ligado / religar o que esta desligado): o desfazer nao pode religar o que ja estava
         // desligado antes; religar respeita a restricao (skill so do Claude nao volta no Codex)
         let allowed: (CatalogItem) -> Bool = { i in i.restrictedTo.map { $0.contains(family) } ?? true }
@@ -45,7 +52,7 @@ extension Model {
         // Religar no Claude pela CAUSA: tira o override pelo nome E pela pasta; desligada pelo PLUGIN nao volta editando skillOverrides
         let offKeys = ToolConfig.claudeOffKeys(configRefs)
         let cause = { (i: CatalogItem) in ToolConfig.claudeOffCause(i, offKeys: offKeys, disabledPluginRoots: self.disabledPluginRoots) }
-        let byPlugin = codex || off ? [] : pick.filter { cause($0).plugin }
+        let byPlugin = !claude || off ? [] : pick.filter { cause($0).plugin }
         pick.removeAll { i in byPlugin.contains { $0.id == i.id } }
         let skipped = targets.count - pick.count - byPlugin.count
         var msg: [String] = skipped > 0 ? ["\(skipped) skill(s) ficaram como estavam no \(name) (já estavam assim, protegidas, restritas ou sem pasta)"] : []
@@ -57,12 +64,16 @@ extension Model {
         // Codex: um bloco por COPIA que ele ve (item agrupa global + projeto); gravar so `key` deixaria a outra carregando, e
         // gravar a copia que so o Claude ve deixaria entrada orfa no config.toml
         // e so as copias que MUDAM (desligar pula a ja desligada a mao; o desfazer religa so o que a leva desligou)
-        let names = off ? Set(pick.map(\.name)) : Set(pick.flatMap { [$0.name] + cause($0).keys })
-        let files = ToolConfig.codexFiles(copies: pick.flatMap(\.codexCopies), off: off, refs: configRefs, only: onlyCodexFiles)
+        // religar pela CAUSA: tira o nome E a pasta (Claude: chaves de override; JSON: entradas da lista)
+        let refs = configRefs
+        let names = off ? Set(pick.map(\.name))
+            : Set(pick.flatMap { [$0.name] + (claude ? cause($0).keys : ToolConfig.jsonOffCause($0, family: family, refs: refs)) })
+        let files = ToolConfig.codexFiles(copies: pick.flatMap(\.codexCopies), off: off, refs: refs, only: onlyCodexFiles)
         if codex && files.isEmpty { return ([], []) }
         do {
             try await configWriter.run {
                 if codex { try ToolConfig.setCodexOff(files, off: off, home: home, backup: backup) }
+                else if let json { try ToolConfig.setJSONOff(names, off: off, family: json, home: home, backup: backup) }
                 else { try ToolConfig.setClaudeOff(names, off: off, home: home, backup: backup) }
             }
         } catch {
@@ -77,16 +88,23 @@ extension Model {
     }
     /// Acrescenta a barra de estado sem apagar o que outra acao acabou de dizer.
     func note(_ s: String) { status = status.isEmpty || status == s ? s : status + " · " + s }
-    /// Skills que a config desliga numa ferramenta (Claude ou Codex).
+    /// Skills que a config desliga numa ferramenta.
     func isConfigOff(_ i: CatalogItem, _ tool: String) -> Bool { i.configOff.contains { $0.hasPrefix(Self.configFamily(tool) ?? tool) } }
-    /// Ferramentas cuja config o app sabe editar: "claude-code" (settings.json) e "codex" (config.toml; vale para codex e codex-home).
+    /// Ferramentas cuja config o app sabe editar: Claude (settings.json), Codex (config.toml; codex e codex-home) e as JSON por nome.
     static func configFamily(_ tool: String) -> String? { ToolGrid.configFamily(tool) }
-    static func configName(_ family: String) -> String { family == "codex" ? "Codex" : "Claude" }
+    static var configFamilies: [String] { ToolGrid.configFamilies }
+    static func configName(_ family: String) -> String {
+        family == "codex" ? "Codex" : family == "claude-code" ? "Claude" : ToolConfig.jsonFamily(family)?.name ?? family
+    }
+    static func configFile(_ family: String) -> String {
+        family == "codex" ? "config.toml" : family == "claude-code" ? "settings.json" : ToolConfig.jsonFamily(family).map { URL(fileURLWithPath: $0.file).lastPathComponent } ?? "config"
+    }
     /// So as que essa ferramenta enxerga (desligar o que ela nem ve viraria "entrada orfa" na config).
     func seenBy(_ items: [CatalogItem], _ family: String) -> [CatalogItem] { items.filter { $0.harnesses.contains { $0.hasPrefix(family) } } }
+    /// Desliga/religa SO nessa ferramenta (config dela, com backup). Nao mexe em pasta, link, lock nem outras ferramentas.
     func setConfigOff(_ targets: [CatalogItem], family: String, off: Bool) {
         let t = seenBy(targets, family)
-        family == "codex" ? setCodexOff(t, off: off) : setClaudeOff(t, off: off)
+        Task { recordDirect(await applyConfigOff(t, family: family, off: off), family: family, off: off) }
     }
 
     // MARK: Plugins do Claude (`enabledPlugins`)

@@ -79,7 +79,7 @@ struct SkillTable: View {
                 Divider()
                 Button(picked.allSatisfy(\.favorite) ? "Tirar das favoritas" : "Favoritar") { model.toggleFavorite(picked) }
                 Button("Tirar de ferramentas…") { model.multiRemoval = Model.ItemGroup(items: picked) }
-                ForEach(["claude-code", "codex"], id: \.self) { fam in
+                ForEach(Model.configFamilies, id: \.self) { fam in
                     let seen = model.seenBy(picked, fam), name = Model.configName(fam)
                     let off = seen.filter { model.isConfigOff($0, fam) }
                     if seen.count > off.count { Button("Desligar só no \(name) (\(seen.count - off.count))") { model.setConfigOff(seen, family: fam, off: true) } }
