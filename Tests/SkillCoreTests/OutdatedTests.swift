@@ -50,6 +50,16 @@ private let h1 = String(repeating: "a", count: 40), h2 = String(repeating: "b", 
     #expect(await calls.auth == false)            // nunca manda token
 }
 
+/// Depois do `skills update`: a atualizada vira em dia sem nova consulta; lock mexido de outro jeito vira "verifique de novo".
+@Test func outdatedReconcileAfterUpdateWithoutNetwork() {
+    let r: [String: Outdated.Status] = ["a": .outdated(remote: h2), "b": .outdated(remote: h2), "c": .current, "d": .current, "e": .current]
+    let before = ["a": h1, "b": h1, "c": h1, "d": h1, "e": h1]
+    let after = ["a": h2, "b": h3, "c": h1, "d": h3]                    // a atualizou; b mudou para outra; c igual; d mudou; e saiu
+    let x = Outdated.reconcile(r, before: before, after: after)
+    #expect(x["a"] == .current && x["c"] == .current)
+    for n in ["b", "d", "e"] { if case .unknown = x[n] {} else { Issue.record("\(n) devia pedir nova verificação") } }
+}
+
 @Test func outdatedRefIsEncodedAndTruncatedTreeIsNotMissing() throws {
     #expect(Outdated.request(repo: "o/r", ref: "feat/x?y")?.url?.absoluteString == "https://api.github.com/repos/o/r/git/trees/feat%2Fx%3Fy?recursive=1")
     #expect(Outdated.request(repo: "o/r/../x", ref: "main") == nil)

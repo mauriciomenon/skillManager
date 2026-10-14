@@ -117,6 +117,19 @@ public enum Outdated {
         return out
     }
 
+    /// Depois de um `skills update` (o lock mudou), recalcula SEM rede: hash novo do lock == o do GitHub -> em dia; hash mudou para
+    /// outra coisa (ou sumiu do lock) -> desconhecida (so uma nova verificacao diz). Sem mudanca: fica como estava.
+    public static func reconcile(_ result: [String: Status], before: [String: String], after: [String: String]) -> [String: Status] {
+        result.reduce(into: [:]) { out, kv in
+            let (name, s) = kv
+            guard let old = before[name] else { out[name] = s; return }
+            guard let new = after[name]?.lowercased() else { out[name] = .unknown("saiu do lock depois da verificação"); return }
+            if new == old.lowercased() { out[name] = s; return }
+            if case .outdated(let remote) = s, remote == new { out[name] = .current; return }
+            out[name] = .unknown("o lock mudou depois da verificação: verifique de novo")
+        }
+    }
+
     public static let urlSession: Fetch = { req in
         let (data, resp) = try await URLSession.shared.data(for: req)
         guard let http = resp as? HTTPURLResponse else { throw URLError(.badServerResponse) }

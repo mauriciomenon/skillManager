@@ -13,6 +13,7 @@ struct NewUpdatesTab: View {
     @State private var checking = false
     @State private var error: String?
     @State private var checkedAt: Date?
+    @State private var lockHashes: [String: String] = [:]   // hash de cada skill no lock QUANDO a verificacao rodou
 
     private struct LockIntegrityRefused: Error { let integrity: String }
     private struct Row: Identifiable { let id: String; let status: Outdated.Status; var item: CatalogItem? }
@@ -30,8 +31,11 @@ struct NewUpdatesTab: View {
             HStack {
                 Button(checking ? "Verificando…" : "Verificar no GitHub") { Task { await check() } }.disabled(checking)
                 if !outdatedItems.isEmpty {
-                    Button("Atualizar as \(outdatedItems.count) com o CLI…") { model.updateSkills(outdatedItems) }
+                    // um comando so, para todas: o CLI nao roda dois ao mesmo tempo (mesmo lock)
+                    Button("Atualizar todas as desatualizadas (\(outdatedItems.count))…") { model.updateSkills(outdatedItems) }
+                        .buttonStyle(.borderedProminent).disabled(model.running)
                 }
+                if model.running { ProgressView().controlSize(.small); Text("executando o `skills`… os botões voltam quando terminar").font(.caption).foregroundStyle(skin.warn) }
                 Spacer()
                 if let checkedAt { Text("Verificado \(checkedAt.formatted(date: .omitted, time: .shortened)) · \(repos) repositório(s)").font(.caption).foregroundStyle(skin.muted) }
             }
@@ -47,7 +51,7 @@ struct NewUpdatesTab: View {
                         Text(r.id).font(.callout.weight(.medium))
                         Text(detail(r)).font(.caption).foregroundStyle(skin.muted).lineLimit(2).textSelection(.enabled)
                         Spacer()
-                        if case .outdated = r.status, let i = r.item { Button("Atualizar…") { model.updateSkills([i]) }.controlSize(.small) }
+                        if case .outdated = r.status, let i = r.item { Button("Atualizar…") { model.updateSkills([i]) }.controlSize(.small).disabled(model.running) }
                     }
                 }
                 if !skipped.isEmpty {
@@ -62,6 +66,17 @@ struct NewUpdatesTab: View {
             .overlay { if result.isEmpty && !checking { ContentUnavailableView("Ainda não verificado", systemImage: "arrow.triangle.2.circlepath", description: Text("A verificação só roda quando você pede.")) } }
         }
         .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // `skills update` termina com rescan: reler o lock e recalcular SEM rede (a atualizada vira "em dia" na hora)
+        .onChange(of: model.scansApplied) { _, _ in Task { await reconcile() } }
+    }
+
+    private func reconcile() async {
+        guard !result.isEmpty, !checking else { return }
+        let lock = LockFile.standard()
+        let now = await Task.detached { lock.inspect() }.value
+        guard case .ok = now.integrity else { error = "o lock mudou e não está íntegro (\(now.integrity)): verifique de novo"; return }
+        result = Outdated.reconcile(result, before: lockHashes, after: now.hashes)
+        lockHashes = lockHashes.reduce(into: [:]) { d, kv in if let h = now.hashes[kv.key] { d[kv.key] = h } }
     }
 
     private func badge(_ s: Outdated.Status) -> some View {
@@ -94,6 +109,7 @@ struct NewUpdatesTab: View {
             }
             skipped = skip
             repos = Set(check.map(\.repo)).count
+            lockHashes = Dictionary(check.map { ($0.name, $0.lockHash) }, uniquingKeysWith: { a, _ in a })
             result = await Outdated.check(check)
             checkedAt = Date()
             let n = result.values.filter { if case .outdated = $0 { true } else { false } }.count

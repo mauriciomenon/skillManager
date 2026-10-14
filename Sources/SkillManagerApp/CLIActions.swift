@@ -34,16 +34,22 @@ extension Model {
     static func cliTargets(_ items: [CatalogItem]) -> [CatalogItem] { items.filter { $0.kind == .pure && $0.inDepot && !$0.broken } }
 
     func proposeCLI(_ title: String, consequence: String, _ build: () throws -> SkillsCommands.Command) {
-        guard !running else { status = "já há um comando do `skills` em execução: aguarde terminar"; return }   // dois comandos no mesmo lock = corrida
+        guard !running else { note("NADA foi feito: já há um comando do `skills` em execução; aguarde terminar e tente de novo"); return }   // dois comandos no mesmo lock = corrida
         do {
             let cmd = try build()
+            cliReport = nil   // relatorio de um comando ANTERIOR nunca aparece no lugar deste plano (ele fica no Historico)
             cliPlan = CLIPlan(title: title, consequence: consequence, command: cmd, launcher: installedLauncher ?? runnerLauncher, skew: SkillsCLI.versionSkew(launchers))
         } catch { status = "comando recusado: \(error)" }
     }
 
+    /// `items` vazio = "todas do lock" (so o menu pede isso). Itens dados sem nenhum alvo valido = RECUSA: antes caia em "atualizar
+    /// todas", entao o botao de UMA skill sem origem propunha atualizar o lock inteiro.
     func updateSkills(_ items: [CatalogItem]) {
         let names = Self.cliTargets(items).filter { $0.origin != nil }.map(\.dir)
-        proposeCLI(names.isEmpty ? "Atualizar todas as skills do lock" : "Atualizar \(names.count) skill(s)",
+        if !items.isEmpty && names.isEmpty { note("nada a atualizar pelo CLI: só skills da pasta global com entrada no lock"); return }
+        let skipped = items.count - names.count
+        if !items.isEmpty && skipped > 0 { note("\(skipped) skill(s) ficaram de fora (sem entrada no lock ou fora da pasta global)") }
+        proposeCLI(names.isEmpty ? "Atualizar todas as skills do lock" : "Atualizar \(names.count) skill(s): \(names.joined(separator: ", "))",
                    consequence: "Baixa a versão mais nova do repositório de origem e troca a pasta na pasta global. Só skills com entrada no lock podem ser atualizadas.") { try SkillsCommands.update(names: names) }
     }
 
