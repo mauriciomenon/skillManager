@@ -192,8 +192,9 @@ extension Model {
         }
         return out
     }
-    /// Aplica todos os planos na MESMA leva; no Claude, o que nao sai por atalho (le a pasta global direto) e desligado no settings.json.
-    func applyMultiToolRemoval(_ plans: [ToolRemovalPlan], include: Set<ToolRemovalPlan.Action>, claudeOffNames: Set<String>, codexOffKeys: Set<String> = []) {
+    /// Aplica todos os planos na MESMA leva; o que nao sai por atalho (le a pasta global direto) e desligado na config da ferramenta.
+    /// `configOff`: familia de config -> chaves dos itens.
+    func applyMultiToolRemoval(_ plans: [ToolRemovalPlan], include: Set<ToolRemovalPlan.Action>, configOff: [String: Set<String>]) {
         guard let db else { return }
         multiRemoval = nil
         let batch = UUID().uuidString
@@ -215,10 +216,11 @@ extension Model {
                 + (errors.isEmpty ? "" : " — " + errors.joined(separator: "; "))
             if !errors.isEmpty { await logSafely("error", "tirar de ferramentas: " + errors.joined(separator: "; ")) }
             // config em SEQUENCIA e so o que de fato mudou entra no desfazer
-            let cOff = await applyConfigOff(items.filter { claudeOffNames.contains($0.name) }, family: "claude-code", off: true)
-            let xOff = await applyConfigOff(items.filter { codexOffKeys.contains($0.key) }, family: "codex", off: true)
             var b = ConfigBatch(configOnly: links + trashed == 0)   // sem atalho/pasta nesta leva: o desfazer NAO pode voltar a leva anterior
-            b.record("claude-code", cOff); b.record("codex", xOff)
+            for fam in Model.configFamilies {
+                guard let keys = configOff[fam] else { continue }
+                b.record(fam, await applyConfigOff(items.filter { keys.contains($0.key) }, family: fam, off: true))
+            }
             lastConfigBatch = b
         }
     }
