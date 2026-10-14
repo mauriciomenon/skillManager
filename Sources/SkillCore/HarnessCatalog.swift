@@ -70,6 +70,7 @@ public enum Harnesses {
         for s in all + supplement { if let d = globalDir(s, home: home, env: env) { knownPaths.insert(d.resolvingSymlinksInPath().path) } }
         var out: [URL] = []
         func scanDirs(_ base: URL, hidden: Bool) {
+            // so CANDIDATOS (sugestao de pasta para aprovar), nunca inventario: HOME ilegivel = nenhuma sugestao
             guard let names = try? fm.contentsOfDirectory(atPath: base.path) else { return }
             for n in names.sorted() where hidden ? n.hasPrefix(".") : !n.hasPrefix(".") {
                 // `~/.<x>/skills` e `~/.<x>/agent/skills` (ex.: pi)

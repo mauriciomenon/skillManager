@@ -47,7 +47,7 @@ public struct IssueGuide: Sendable, Equatable {
         case "YAML_INVALID": IssueGuide(title: "Cabeçalho YAML inválido", impact: "O npx skills usa um leitor de YAML estrito e PULA a skill: ela fica invisível para instalar e atualizar.", fix: "Corrija o cabeçalho do SKILL.md (ex.: ponha aspas em valores com “: ”).")
         case "BROKEN_LINK": IssueGuide(title: "Atalho quebrado", impact: "É um atalho (symlink) para uma pasta que não existe mais; a ferramenta não enxerga a skill.", fix: "Restaure a pasta, reaponte o atalho ou remova o atalho.")
         case "NO_SKILL_MD": IssueGuide(title: "Pasta sem SKILL.md", impact: "Sem SKILL.md a pasta não é uma skill: as ferramentas a ignoram. Pode ser uma pasta interna da própria ferramenta.", fix: "Se for sua, acrescente o SKILL.md ou apague a pasta; se for da ferramenta, ignore.")
-        case "SKILL_MD_UNREADABLE": IssueGuide(title: "SKILL.md ilegível", impact: "O arquivo existe mas o app não consegue lê-lo (permissão ou codificação).", fix: "Confira as permissões e salve o arquivo em UTF-8.")
+        case "SKILL_MD_UNREADABLE": IssueGuide(title: "SKILL.md ilegível", impact: "O arquivo (ou a pasta da skill) existe mas o app não consegue lê-lo (permissão ou codificação).", fix: "Confira as permissões da pasta e do arquivo e salve-o em UTF-8.")
         case "CONTAINER": IssueGuide(title: "Pasta de plugins, não é skill", impact: "Pasta usada pelo sincronizador de plugins para guardar várias skills; não é uma skill em si.", fix: "Nada a fazer: o app só a mostra por estar dentro da pasta global.")
         default: IssueGuide(title: code, impact: "Aviso do app sem explicação cadastrada.", fix: "Veja o detalhe técnico.")
         }

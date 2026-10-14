@@ -44,6 +44,7 @@ struct ClaudePlugins {
             let fm = FileManager.default
             if fm.fileExists(atPath: bucket.appendingPathComponent(entry + ".meta.json").path) { return true }
             let id = String(entry.split(separator: "~").first ?? Substring(entry))
+            // balde ilegivel = [] = MANTEM o item (devolve true): o erro nunca some com uma skill, so deixa de podar
             let siblings = (try? fm.contentsOfDirectory(atPath: bucket.path)) ?? []
             return !siblings.contains { $0.hasSuffix(".meta.json") && ($0 == id + ".meta.json" || $0.hasPrefix(id + "~")) }
         default: return true
