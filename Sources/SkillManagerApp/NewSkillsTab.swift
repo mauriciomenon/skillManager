@@ -105,6 +105,12 @@ struct NewSkillsTab: View {
                     Button("Tema…") { model.editingTheme = Model.ItemGroup(items: [i]) }
                     Button("Mostrar no Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: i.key)]) }
                 }
+                if i.inDepot && i.realCopies > 1 && i.kind == .pure {
+                    HStack {
+                        Button("Trocar cópias por atalho…") { model.openCopyToLink([i]) }
+                        Text("\(i.realCopies - 1) cópia(s) real(is) fora da pasta global").font(.caption).foregroundStyle(skin.muted)
+                    }
+                }
                 ForEach(["claude-code", "codex"], id: \.self) { fam in
                     if !model.seenBy([i], fam).isEmpty {
                         let off = model.isConfigOff(i, fam), name = Model.configName(fam)

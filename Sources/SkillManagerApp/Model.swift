@@ -96,6 +96,9 @@ import SkillCore
     var gridItems: ItemGroup?                        // grade global skill x ferramenta (linhas = lista atual ou selecao)
     var editingTools: ItemGroup?                     // folha "Ferramentas desta skill" (ligar/desligar por atalho)
     var openDoc: ItemGroup?                        // folha do SKILL.md: ler o arquivo e corrigir description/name
+    var copyToLink: CopyToLinkBox?                   // folha "trocar copias identicas por atalho"
+    /// Copias identicas globais fora da pasta global (o que "trocar por atalho" pegaria); atualizado em `refreshActions`.
+    var identicalCopies = 0
     /// Limites de nome/descricao em uso (do banco; padrao Agent Skills). Os editores validam com estes.
     var lint = Lint()
     /// Skill (key) com rascunho NAO salvo no Editor da interface nova (so ha um editor). A folha SKILL.md avisa antes de gravar por cima.
@@ -314,6 +317,7 @@ import SkillCore
         func note(_ what: String, _ e: Error) { failed.append("\(what): \(e)") }
         do { let links = try await db.lastLinkBatch(), trash = try await db.lastTrashBatch(); canUndo = !links.isEmpty || !trash.isEmpty } catch { note("desfazer", error) }
         do { lost = try await db.restoreCandidates() } catch { note("restauração", error) }
+        do { identicalCopies = try await db.copyToLinkPlan().entries.count } catch { note("cópias idênticas", error) }
         do { suggestions = try await db.suggestions() } catch { note("sugestões", error) }
         do { let p = try await db.lockRebuildPlan(); rebuildPlan = (p?.isEmpty ?? true) ? nil : p } catch { note("reconstruir lock", error) }
         do { let r = try await db.rootProposals(); proposedFolders = r.proposed; approvedFolders = r.approved } catch { note("pastas", error) }

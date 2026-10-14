@@ -36,6 +36,24 @@ struct LintRulesBar: View {
     }
 }
 
+/// Aba Saude: copias identicas fora da pasta global (o modelo do usuario e global + atalho). So aparece quando ha alguma.
+struct IdenticalCopiesBar: View {
+    @Bindable var model: Model
+    @Environment(\.skin) private var skin
+    var body: some View {
+        if model.identicalCopies > 0 {
+            HStack {
+                Image(systemName: "doc.on.doc").foregroundStyle(skin.warn)
+                Text("\(model.identicalCopies) cópia(s) real(is) idêntica(s) à pasta global em pastas de ferramentas: cada uma fica velha na próxima atualização.")
+                    .font(.callout)
+                Spacer()
+                Button("Trocar por atalho…") { model.openCopyToLink(nil) }.controlSize(.small)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 6)
+        }
+    }
+}
+
 extension Model {
     func saveLintRules(_ l: Lint) {
         guard let db else { return }

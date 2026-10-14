@@ -44,6 +44,7 @@ struct ModelSheets: ViewModifier {
             .sheet(item: gate(\.cliPlan)) { CLIPlanSheet(model: model, plan: $0) }
             .sheet(item: gate(\.cliReport)) { CLIReportSheet(report: $0) }
             .sheet(isPresented: gate(\.installing)) { InstallSheet(model: model) }
+            .sheet(item: gate(\.copyToLink)) { CopyToLinkSheet(model: model, plan: $0.plan) }
             .confirmationDialog("Restaurar cópias verificadas?", isPresented: Binding(get: { model.activeUI == ui && model.confirmingRestore != nil }, set: { if !$0 && model.activeUI == ui { model.confirmingRestore = nil } }),
                                 titleVisibility: .visible, presenting: model.confirmingRestore) { g in
                 Button("Restaurar \(g.items.count)") { model.restoreVerified(g.items) }
@@ -71,14 +72,14 @@ extension Model {
         proposal != nil || editingRestriction != nil || editingTheme != nil || editingTools != nil || reviewingConfig != nil
             || multiRemoval != nil || editingPlugins || restoringConfigs != nil || comparing != nil || openDoc != nil || rebuilding != nil
             || removingFromTool != nil || cliPlan != nil || cliReport != nil || installing || confirmingRestore != nil || restoring != nil
-            || confirmingLockRestore != nil
+            || confirmingLockRestore != nil || copyToLink != nil
     }
     /// Identidade de cada pedido de folha: muda quando uma abre, fecha ou e substituida por outra do mesmo tipo.
     var sheetKey: String {
         func s<T: Identifiable>(_ x: T?) -> String { x.map { "\($0.id)" } ?? "-" }
         return [s(proposal), s(editingRestriction), s(editingTheme), s(editingTools), reviewingConfig ?? "-", s(multiRemoval), "\(editingPlugins)",
                 s(restoringConfigs), s(comparing), s(openDoc), s(rebuilding), s(removingFromTool), s(cliPlan), s(cliReport), "\(installing)",
-                s(confirmingRestore), restoring.map { "\($0.name)|\($0.source)" } ?? "-", s(confirmingLockRestore)].joined(separator: "|")
+                s(confirmingRestore), restoring.map { "\($0.name)|\($0.source)" } ?? "-", s(confirmingLockRestore), s(copyToLink)].joined(separator: "|")
     }
     /// `reviewingConfig` e uma String; a folha precisa de um item identificavel.
     struct ToolBox: Identifiable { var id: String { tool }; let tool: String }

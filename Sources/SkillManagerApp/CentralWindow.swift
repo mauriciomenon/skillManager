@@ -16,7 +16,7 @@ struct CentralWindow: View {
             TabView(selection: $tab) {
                 NewSkillsTab(model: model, picked: $picked, openEditor: { tab = "editor" }).tabItem { Text("Skills") }.tag("skills")
                 // Saude: sugestoes (proposta de atalhos com aprovacao) + problemas por tipo, num lugar so
-                VStack(spacing: 0) { LintRulesBar(model: model); SuggestionsBanner(model: model); ProblemsPanel(model: model, source: model.items, ui: .new) }.tabItem { Text("Saúde") }.tag("saude")
+                VStack(spacing: 0) { LintRulesBar(model: model); IdenticalCopiesBar(model: model); SuggestionsBanner(model: model); ProblemsPanel(model: model, source: model.items, ui: .new) }.tabItem { Text("Saúde") }.tag("saude")
                 tools.tabItem { Text("Ferramentas") }.tag("ferramentas")
                 PluginsSheet(model: model).tabItem { Text("Plugins") }.tag("plugins")
                 RecoveryView(model: model).tabItem { Text("Recuperação") }.tag("recuperacao")
