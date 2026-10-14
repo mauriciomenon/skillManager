@@ -266,7 +266,9 @@ extension ListText {
             if k.count >= 2, k.first == k.last, k.first == "\"" || k.first == "'" { k = String(k.dropFirst().dropLast()) }
             var v = eq + 1
             while v < b.count && (b[v] == space || b[v] == tab) { v += 1 }
-            guard k == key || k.hasPrefix(key + ".") else {
+            // `key.sub = ...` faz de `key` uma TABELA (nao a lista): ambiguo -> recusa (antes gravava dentro de `key.sub`)
+            if k.hasPrefix(key + ".") { throw bad("\(key) escrito como tabela (\(k)); edite à mão") }
+            guard k == key else {
                 t.keys.append((inTable ? "." : "") + k)
                 i = try skipValue(b, v)
                 if !inTable { lastTop = i }

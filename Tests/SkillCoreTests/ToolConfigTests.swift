@@ -271,6 +271,12 @@ import Testing
 }
 
 /// TOML (Mistral Vibe): desligar e religar volta ao texto exato; ausente nasce antes da primeira tabela; ambiguo e recusado.
+/// Revisao 8 (Devin P1): `disabled_skills.extra = [...]` faz de `disabled_skills` uma TABELA; o app gravava dentro dela.
+@Test func tomlDottedSubkeyIsRefusedNotEdited() {
+    let vibe = ToolConfig.jsonFamily("mistral-vibe")!
+    #expect(throws: (any Error).self) { try ToolConfig.editJSONOff(Data("disabled_skills.extra = [\"a\"]\n".utf8), names: ["pdf"], off: true, family: vibe) }
+}
+
 @Test func tomlListEditKeepsUserText() throws {
     let vibe = ToolConfig.jsonFamily("mistral-vibe")!
     func edit(_ s: String, _ off: Bool) throws -> String {

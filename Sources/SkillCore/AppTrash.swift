@@ -70,9 +70,12 @@ public enum AppTrash {
         let f = root.appendingPathComponent("journal.jsonl")
         let line = Data((String(decoding: try JSONEncoder().encode(e), as: UTF8.self) + "\n").utf8)
         if !FileManager.default.fileExists(atPath: f.path) { try Backup.createNew(f, line); return }
-        let h = try FileHandle(forWritingTo: f)
-        defer { try? h.close() }
-        try h.seekToEnd()
-        try h.write(contentsOf: line)
+        // O_APPEND + UM write: o kernel posiciona no fim a cada escrita, entao duas escritas concorrentes (Devolver x Tirar) nao se
+        // intercalam numa linha (antes seekToEnd + write em dois passos podia misturar)
+        let fd = open(f.path, O_WRONLY | O_APPEND)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { close(fd) }
+        let n = line.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
+        guard n == line.count else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
     }
 }
