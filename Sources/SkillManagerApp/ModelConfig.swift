@@ -45,7 +45,8 @@ extension Model {
         guard !pick.isEmpty else { return [] }
         let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
         let home = FileManager.default.homeDirectoryForCurrentUser
-        let names = Set(pick.map(\.name)), files = Set(pick.map { $0.key + "/SKILL.md" })
+        // Codex: um bloco por COPIA real (item agrupa global + projeto); gravar so `key` deixaria a outra carregando
+        let names = Set(pick.map(\.name)), files = Set(pick.flatMap(\.keys).map { $0 + "/SKILL.md" })
         do {
             try await configWriter.run {
                 if codex { try ToolConfig.setCodexOff(files, off: off, home: home, backup: backup) }

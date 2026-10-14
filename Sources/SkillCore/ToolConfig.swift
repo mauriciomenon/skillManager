@@ -241,7 +241,8 @@ public enum ToolConfig {
             var off = Set<String>()
             let inOffPlugin = i.kind == .plugin && i.keys.contains { k in disabledPluginRoots.contains { k == $0 || k.hasPrefix($0 + "/") } }
             if claude.contains(i.name) || claude.contains(i.dir) || inOffPlugin { off.formUnion(i.harnesses.filter { $0.hasPrefix("claude-code") }) }
-            if !codex.isEmpty, i.keys.contains(where: { codex.contains(URL(fileURLWithPath: $0).resolvingSymlinksInPath().path) }) {
+            // TODAS as copias reais: com uma so desligada o Codex ainda carrega a outra (global + projeto), entao a skill segue ligada
+            if !codex.isEmpty, i.keys.allSatisfy({ codex.contains(URL(fileURLWithPath: $0).resolvingSymlinksInPath().path) }) {
                 off.formUnion(i.harnesses.filter { $0.hasPrefix("codex") })
             }
             i.configOff = off

@@ -120,6 +120,12 @@ import Testing
     #expect(out[0].configOff == ["claude-code"] && out[0].activeHarnesses == ["codex"] && out[0].misplacedTools.isEmpty)
     #expect(out[1].configOff == ["codex"] && out[1].misplacedTools == ["claude-code"])
     #expect(ToolConfig.applyingConfigOff(out, refs: []).allSatisfy { $0.configOff.isEmpty })   // idempotente: religar limpa
+    // P-1: item que agrupa copia global + projeto so esta desligado no Codex com AS DUAS desligadas
+    var two = item("t"); two.memberKeys = ["/d/t", "/proj/.codex/skills/t"]
+    let one = [ConfigRef(kind: .codexSkillPath, file: "c", key: "/d/t/SKILL.md", value: "enabled = false", orphan: false)]
+    #expect(ToolConfig.applyingConfigOff([two], refs: one)[0].configOff.isEmpty)
+    let both = one + [ConfigRef(kind: .codexSkillPath, file: "c", key: "/proj/.codex/skills/t/SKILL.md", value: "enabled = false", orphan: false)]
+    #expect(ToolConfig.applyingConfigOff([two], refs: both)[0].configOff == ["codex"])
     // skill de plugin DESLIGADO (enabledPlugins false): o Claude nao a carrega
     let plug = CatalogItem(key: "/p/cache/x/1.0/skills/s", name: "s", kind: .plugin, origin: nil, originInherited: false, verified: false, theme: nil,
                            description: "", health: .ok, tools: ["claude-code"], copies: 1, broken: false, restrictedTo: nil)
