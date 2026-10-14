@@ -32,3 +32,26 @@ import Testing
     let bad = try ConfigRestore.plan(snapshot: snap, home: home)
     #expect(throws: ToolConfig.EditError.self) { try ConfigRestore.apply(bad, home: home, backup: bk) }
 }
+
+/// P-7: o segundo arquivo falha ao gravar (pasta sem escrita) -> o primeiro, ja restaurado, volta ao conteudo de antes.
+@Test func configRestoreFailingMidwayRollsBackWhatWasWritten() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("cr-\(UUID().uuidString)")
+    let home = root.appendingPathComponent("home"), snap = root.appendingPathComponent("snap")
+    let codexDir = home.appendingPathComponent(".codex")
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: codexDir.path); try? FileManager.default.removeItem(at: root) }
+    func write(_ base: URL, _ rel: String, _ s: String) throws {
+        let u = base.appendingPathComponent(rel)
+        try FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try s.write(to: u, atomically: true, encoding: .utf8)
+    }
+    try write(home, ".claude/settings.json", "{\"a\": 1}")
+    try write(snap, ".claude/settings.json", "{\"a\": 2}")
+    try write(home, ".codex/config.toml", "x = 1\n")
+    try write(snap, ".codex/config.toml", "x = 2\n")
+    let p = try ConfigRestore.plan(snapshot: snap, home: home)
+    #expect(p.map(\.rel) == [".claude/settings.json", ".codex/config.toml"])
+    try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: codexDir.path)   // escrita atomica do 2o falha
+    #expect(throws: ToolConfig.EditError.self) { try ConfigRestore.apply(p, home: home, backup: Backup(root: root.appendingPathComponent("bk"))) }
+    #expect(try String(contentsOf: home.appendingPathComponent(".claude/settings.json"), encoding: .utf8) == "{\"a\": 1}")
+    #expect(try String(contentsOf: home.appendingPathComponent(".codex/config.toml"), encoding: .utf8) == "x = 1\n")
+}

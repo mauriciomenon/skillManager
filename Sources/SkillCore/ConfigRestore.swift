@@ -38,7 +38,7 @@ public enum ConfigRestore {
     @discardableResult
     public static func apply(_ entries: [Entry], home: URL, backup: Backup) throws -> Int {
         // 1) valida TUDO antes de gravar qualquer um: um arquivo ruim nao pode deixar as ferramentas meio restauradas
-        var ready: [(target: URL, data: Data)] = []
+        var ready: [(target: URL, data: Data, old: Data)] = []
         for e in entries {
             guard ToolConfig.mainConfigPaths.contains(e.rel) else { throw ToolConfig.EditError.unexpectedFormat(e.rel) }
             let target = home.appendingPathComponent(e.rel)
@@ -52,19 +52,26 @@ public enum ConfigRestore {
                 guard (try? JSONSerialization.jsonObject(with: new)) != nil else { throw ToolConfig.EditError.verifyFailed(e.rel) }
             }
             // a previa mostrou o diff contra o arquivo DAQUELE momento: se a ferramenta mexeu nele depois, refazer a previa
-            guard (try String(contentsOf: target, encoding: .utf8)) == e.currentAtPreview else {
+            let old = try Data(contentsOf: target)
+            guard String(data: old, encoding: .utf8) == e.currentAtPreview else {
                 throw ToolConfig.EditError.verifyFailed("\(e.rel) mudou desde a prévia (reabra a restauração)")
             }
-            ready.append((target, new))
+            ready.append((target, new, old))
         }
-        // 2) grava (backup do atual antes de cada um; ponytail: sem transacao entre arquivos -- falha de disco no meio ainda deixa
-        //    parte restaurada, mas cada arquivo tem backup e o erro diz onde parou)
-        var n = 0
-        for r in ready {
+        // 2) grava (backup do atual antes de cada um). Falhou no meio: devolve os ja gravados ao conteudo de antes (tudo ou nada).
+        //    ponytail: compensacao, nao transacao -- se a propria volta falhar, o erro lista quais ficaram restaurados (cada um tem backup).
+        for (n, r) in ready.enumerated() {
             do { try backup.safeEdit(r.target, reason: "config-restore") { _ in r.data } }
-            catch { throw ToolConfig.EditError.verifyFailed("\(r.target.lastPathComponent): parou depois de \(n) de \(ready.count): \(error)") }
-            n += 1
+            catch {
+                var stuck: [String] = []
+                for done in ready[..<n].reversed() {
+                    do { try backup.safeEdit(done.target, reason: "config-restore-undo") { _ in done.old } }
+                    catch { stuck.append(done.target.lastPathComponent) }
+                }
+                let tail = stuck.isEmpty ? "nada foi alterado" : "ficaram restaurados (desfaça pelos backups): \(stuck.joined(separator: ", "))"
+                throw ToolConfig.EditError.verifyFailed("\(r.target.lastPathComponent): \(error); \(tail)")
+            }
         }
-        return n
+        return ready.count
     }
 }
