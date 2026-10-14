@@ -48,7 +48,10 @@ public enum AppTrash {
     public static func restore(_ e: Entry, allowed: [Root], root: URL = root) throws {
         guard contains(e.to, root: root) else { throw RestoreRefused.notInTrash }
         guard LinkOps.inside(e.from, allowed) else { throw RestoreRefused.destinationNotAllowed }
-        guard (try? FileManager.default.attributesOfItem(atPath: e.from)) == nil else { throw RestoreRefused.occupied }
+        // lstat: so "nao existe" (ENOENT) conta como livre; permissao/IO NAO vira "livre"
+        var st = stat()
+        if lstat(e.from, &st) == 0 { throw RestoreRefused.occupied }
+        guard errno == ENOENT else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         try restore(from: e.from, dest: e.to, root: root)
     }
 

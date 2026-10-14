@@ -154,8 +154,20 @@ extension ToolConfig {
 
     /// Literal JSON de uma string (com escapes).
     static func jsonLiteral(_ s: String) -> [UInt8] {
-        // ponytail: [s] nunca falha ao serializar; o colchete e tirado
-        Array(((try? JSONSerialization.data(withJSONObject: [s], options: .withoutEscapingSlashes)) ?? Data("[\"\"]".utf8)).dropFirst().dropLast())
+        // escape a mao (RFC 8259: aspas, barra invertida e controles < 0x20): nao ha caminho de falha nem valor substituto
+        var out = "\""
+        for u in s.unicodeScalars {
+            switch u {
+            case "\"": out += "\\\""
+            case "\\": out += "\\\\"
+            case "\n": out += "\\n"
+            case "\r": out += "\\r"
+            case "\t": out += "\\t"
+            case _ where u.value < 0x20: out += String(format: "\\u%04x", u.value)
+            default: out.unicodeScalars.append(u)
+            }
+        }
+        return Array((out + "\"").utf8)
     }
 
     /// Proximo passo de edicao textual (nil = pronto): cria o objeto/lista que falta no caminho, ou poe/tira UM item do alvo.
@@ -193,7 +205,11 @@ extension ToolConfig {
                     let idx = v.items.indices.filter { v.items[$0].key == name }
                     guard idx.count <= 1 else { throw bad("\(name) repetida") }
                     let h = idx.first.map { v.items[$0] }, deny = (h?.value.scalar as? String) == "deny"
-                    if off, let h, !deny { return t.replacing(h.value.start..<h.value.end, lit("deny")) }
+                    // so troca valor TEXTO ("allow"/"ask" -> "deny"); objeto/lista/numero e configuracao do usuario: recusa
+                    if off, let h, !deny {
+                        guard h.value.scalar is String else { throw bad("\(name) tem valor que não é texto (o app não sobrescreve)") }
+                        return t.replacing(h.value.start..<h.value.end, lit("deny"))
+                    }
                     if off, idx.isEmpty { return t.inserting(lit(name) + colon + lit("deny"), into: v, multiIfEmpty: multi) }
                     if !off, deny, let i = idx.first { return t.removing(i, from: v) }
                 }
