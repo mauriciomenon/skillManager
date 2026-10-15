@@ -18,8 +18,10 @@ extension Model {
                  ToolConfig.jsonRefs(home: home, seen: seen, projects: projects))
             }.value
             // JSON ilegivel (ex.: com comentarios) de UMA ferramenta: mantem o ultimo estado lido so dela; as outras seguem
-            let kept = configRefs.filter { $0.family.map { j.failed[$0] != nil } ?? false }
-            configRefs = r + j.refs + kept; disabledPluginRoots = p; configRefsError = nil; jsonConfigErrors = j.failed
+            // leitura parcial (global ok, projeto ilegivel): o que foi relido agora vence; o antigo so entra se nao repete o id
+            let fresh = r + j.refs, ids = Set(fresh.map(\.id))
+            let kept = configRefs.filter { ($0.family.map { j.failed[$0] != nil } ?? false) && !ids.contains($0.id) }
+            configRefs = fresh + kept;disabledPluginRoots = p; configRefsError = nil; jsonConfigErrors = j.failed
         } catch { configRefsError = "\(error)" }   // config ilegivel: dizer, e MANTER o ultimo estado lido (vazio faria tudo parecer "ligado")
         setItems(items)
     }
@@ -163,8 +165,8 @@ extension Model {
         let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
         Task {
             do {
-                try await configWriter.run { _ = try ToolConfig.clean(refs, backup: backup) }
-                note("\(refs.count) entrada(s) removida(s) da config (backup feito antes)")
+                let n = try await configWriter.run { try ToolConfig.clean(refs, backup: backup) }   // o que DE FATO saiu
+                note("\(n) entrada(s) removida(s) da config (backup feito antes)")
                 await logSafely("info", "config: removidas \(refs.map(\.key).joined(separator: ", "))")
             } catch { note("config não alterada: \(error)") }
             await loadConfigRefs()

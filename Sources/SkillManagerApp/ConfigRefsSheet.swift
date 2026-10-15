@@ -23,12 +23,15 @@ struct ConfigRefsSheet: View {
                  : "Cada entrada desliga uma skill pelo nome no \(Model.configFile(tool)) do \(Model.configName(tool)). Nome não visto por esta ferramenta pode ser sobra ou skill embutida: remover a entrada a religa.")
                 .font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
             List(refs) { r in
-                Toggle(isOn: Binding(get: { chosen.contains(r.id) }, set: { if $0 { chosen.insert(r.id) } else { chosen.remove(r.id) } })) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(r.key).font(.callout.monospaced()).lineLimit(1).truncationMode(.middle).help(r.key)
-                        Text(r.orphan ? (tool == "codex" ? "SKILL.md não existe mais" : "não encontrada no disco (sobra ou embutida)") : "skill existe · \(r.value)")
-                            .font(.caption).foregroundStyle(r.orphan ? skin.warn : skin.muted)
-                    }
+                let row = VStack(alignment: .leading, spacing: 1) {
+                    Text(r.key).font(.callout.monospaced()).lineLimit(1).truncationMode(.middle).help(r.key)
+                    Text(r.kind == .ignoredLocation ? "pasta ignorada (só leitura: edite \(URL(fileURLWithPath: r.file).lastPathComponent) à mão)"
+                         : r.orphan ? (tool == "codex" ? "SKILL.md não existe mais" : "não encontrada no disco (sobra ou embutida)") : "skill existe · \(r.value)")
+                        .font(.caption).foregroundStyle(r.orphan ? skin.warn : skin.muted)
+                }
+                // pasta ignorada do Copilot: o app nao a edita (sem caixa "Remover")
+                if r.kind == .ignoredLocation { row } else {
+                    Toggle(isOn: Binding(get: { chosen.contains(r.id) }, set: { if $0 { chosen.insert(r.id) } else { chosen.remove(r.id) } })) { row }
                 }
             }.frame(minHeight: 260)
             HStack {

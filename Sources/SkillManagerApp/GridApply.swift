@@ -104,5 +104,5 @@ struct ConfigBatch: Codable, Equatable {
 
 /// Executa as edicoes de config UMA de cada vez, fora da main thread (o corpo e sincrono: sem reentrada no meio de uma edicao).
 actor ConfigWriter {
-    func run(_ body: @Sendable () throws -> Void) throws { try body() }
+    @discardableResult func run<T: Sendable>(_ body: @Sendable () throws -> T) throws -> T { try body() }
 }
