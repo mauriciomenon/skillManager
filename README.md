@@ -180,3 +180,7 @@ swift run skillctl state-restore [arquivo] # importa um snapshot de decisões (s
 
 `CLAUDE.md` (invariantes), `docs/STATUS.md` (estado por item), `docs/REPORT-2026-10-14.md` (revisões e pendências),
 `docs/research.md` (fatos verificados), `docs/tool-skill-configs.md` (config por ferramenta), `CHANGELOG.md`.
+
+## Licença
+
+GPL v2 (GNU General Public License, versão 2). Texto completo em `LICENSE`.
