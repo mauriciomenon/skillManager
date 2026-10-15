@@ -63,9 +63,15 @@ struct SkillEditorSheet: View {
         .padding(20)
         .frame(minWidth: 960, idealWidth: 1060, minHeight: 620, idealHeight: 720)
         // carrega UMA vez por skill: voltar para a aba nao recarrega por cima do rascunho (antes o onAppear apagava a edicao)
-        .task(id: item.id) { if original.isEmpty && text.isEmpty { reload() } }
-        // so existe um editor: ele e o dono do campo (abrir outra skill zera o rascunho da anterior, que se perde junto com a view)
-        .onChange(of: text != original, initial: true) { _, dirty in model.editorDraftKey = dirty ? item.key : nil }
+        .task(id: item.id) {
+            guard original.isEmpty && text.isEmpty else { return }
+            if let d = model.editorDrafts[item.key] {   // rascunho guardado: volta como estava (o Salvar ainda confere o disco)
+                text = d.text; original = d.original; descDraft = Frontmatter.parse(d.text).fields["description"] ?? ""
+                message = ("Rascunho não salvo restaurado.", true)
+            } else { reload() }
+        }
+        .onChange(of: text) { _, t in model.editorDrafts[item.key] = t == original ? nil : Model.EditorDraft(text: t, original: original) }
+        .onChange(of: original) { _, o in if text == o { model.editorDrafts[item.key] = nil } }   // salvou ou recarregou
     }
 
     // MARK: correcoes rapidas (mudam o texto do editor; gravar e so no Salvar)

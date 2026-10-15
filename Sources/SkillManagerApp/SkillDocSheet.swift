@@ -28,7 +28,7 @@ struct SkillDocSheet: View {
                     .font(.caption.monospaced()).foregroundStyle(skin.muted).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
             }
             if let w = overwriteWarning { Label(w, systemImage: "arrow.uturn.backward.circle").font(.caption).foregroundStyle(skin.warn) }
-            if model.editorDraftKey == item.key {
+            if model.editorDrafts[item.key] != nil {
                 Label("Esta skill tem edição NÃO salva no Editor da interface nova. Salvar aqui faz o Editor recusar o salvamento dele (o arquivo mudou).", systemImage: "rectangle.on.rectangle")
                     .font(.caption).foregroundStyle(skin.warn)
             }

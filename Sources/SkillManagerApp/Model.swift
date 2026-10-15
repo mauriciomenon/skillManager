@@ -105,7 +105,12 @@ import SkillCore
     /// Limites de nome/descricao em uso (do banco; padrao Agent Skills). Os editores validam com estes.
     var lint = Lint()
     /// Skill (key) com rascunho NAO salvo no Editor da interface nova (so ha um editor). A folha SKILL.md avisa antes de gravar por cima.
-    var editorDraftKey: String?
+    /// Rascunhos NAO salvos do Editor (interface nova), por caminho da skill. Ficam no modelo, nao na view: trocar de skill, de aba ou
+    /// fechar a janela nao perde mais o texto (antes a view recriada zerava o rascunho sem avisar -- caca de 15/10).
+    struct EditorDraft: Equatable { var text: String; var original: String }
+    /// O que o ultimo rescan escreveu na barra: distingue "mensagem de acao" (fica) de "resultado de scan antigo" (sai).
+    var lastScanStatus = ""
+    var editorDrafts: [String: EditorDraft] = [:]
     var confirmingRestore: ItemGroup?                // restaurar em lote (so copias VERIFICADAS) aguardando confirmacao
     var restoring: RestoreCandidate?                 // candidata NAO verificada aguardando confirmacao explicita
     /// Ordem da tabela (clique no cabecalho da coluna); varios criterios se empilham.
@@ -381,8 +386,17 @@ import SkillCore
         guard let db else { return }
         generation += 1   // `pending` so e limpo quando chega um NOVO veredito (um scan abortado nao faz a decisao sumir)
         let gen = generation
-        status = "escaneando…"; scanning = true
-        defer { if gen == generation { scanning = false } }
+        // Mensagem da ACAO que pediu o rescan ("2 recusados", "sumiram depois do update"...) fica: o scan acrescenta, nao apaga
+        // (antes o resultado parcial sumia atras de "escaneando…" e "669 skills" -- caca de 15/10)
+        let carried = status.isEmpty || status == lastScanStatus || status == "escaneando…" ? nil : status
+        status = carried ?? "escaneando…"; scanning = true
+        defer {
+            if gen == generation {
+                scanning = false
+                if let c = carried, status != c, !status.hasPrefix(c) { status = c + " · " + status }
+                lastScanStatus = status
+            }
+        }
         let lock = LockFile.standard()
         let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
         let configBackup = backupAt(StateBackup.appSupport.appendingPathComponent("tool-configs"))
