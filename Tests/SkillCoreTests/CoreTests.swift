@@ -42,7 +42,14 @@ private func tmp() -> URL {
     #expect(try b.list().count == 2)
     try b.safeEdit(file) { _ in Data("{\"a\":1}".utf8) }
     #expect(try String(contentsOf: file, encoding: .utf8) == "{\"a\":1}")
-    #expect(try b.list().count == 2) // prune manteve o limite
+    #expect(try b.list().count == 3) // limite POR MOTIVO: 2 de "t" + 1 de "edit"
+    // caca de 15/10 (P1): edicoes nao podam o backup diario do lock nem o impedem de ser refeito
+    let lock = Backup(root: dir.appendingPathComponent("bk2"), keep: 2, interval: 600)
+    let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+    _ = try lock.dailyIfDue([file], now: t0)
+    for i in 0..<5 { try lock.snapshot([file], reason: "skill-md-whole", now: t0.addingTimeInterval(Double(i + 1))) }
+    #expect(try lock.list().filter { Backup.reason(of: $0.url) == "auto" }.count == 1)
+    #expect(try lock.dailyIfDue([file], now: t0.addingTimeInterval(700)) != nil)   // venceu: o ultimo diario e de 700 s atras
 }
 
 @Test func dailyBackupRespectsInterval() throws {

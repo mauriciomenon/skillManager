@@ -58,7 +58,8 @@ public struct Backup: Sendable {
     public func dailyIfDue(_ files: [URL], now: Date = Date(), validate: ((Data) -> Bool)? = nil) throws -> URL? {
         // Vence pelo prazo OU porque o ultimo backup nao PROVA estar completo (antigo, sem manifesto, ou alterado). O intervalo minimo de
         // 60 s evita refazer a cada scan se a verificacao falhar por um motivo sistematico.
-        if let last = try list().last {
+        // so o ultimo DIARIO conta: edicoes (SKILL.md, configs) gravam na mesma pasta e o pulavam para sempre (caca de 15/10)
+        if let last = try list().last(where: { Self.reason(of: $0.url) == "auto" }) {
             let age = now.timeIntervalSince(last.date)
             if age < 60 || (age < interval && verify(last.url).isOK) { return nil }
         }
@@ -112,10 +113,20 @@ public struct Backup: Sendable {
             .sorted { $0.1 < $1.1 }
     }
 
-    /// Poda os mais antigos alem de `keep`, mas NUNCA o snapshot recem-criado (timestamps iguais deixam a ordem ambigua).
+    /// Poda os mais antigos alem de `keep` POR MOTIVO, mas NUNCA o snapshot recem-criado (timestamps iguais deixam a ordem ambigua).
+    /// Por motivo: 30 edicoes de SKILL.md apagavam todos os backups do lock, que dividem a pasta (caca de 15/10, P1).
     private func prune(keeping current: URL) throws {
-        for old in try list().dropLast(keep) where old.url.lastPathComponent != current.lastPathComponent {
-            try FileManager.default.removeItem(at: old.url)
+        for (_, group) in Dictionary(grouping: try list(), by: { Self.reason(of: $0.url) }) {
+            for old in group.dropLast(keep) where old.url.lastPathComponent != current.lastPathComponent {
+                try FileManager.default.removeItem(at: old.url)
+            }
         }
+    }
+    /// "2026-10-12T13-45-02Z_claude-off-ab12cd" -> "claude-off" (o sufixo de 6 do UUID sai).
+    static func reason(of url: URL) -> String {
+        let n = url.lastPathComponent
+        guard let u = n.firstIndex(of: "_") else { return "" }
+        let r = n[n.index(after: u)...]
+        return r.count > 7 && r[r.index(r.endIndex, offsetBy: -7)] == "-" ? String(r.dropLast(7)) : String(r)
     }
 }
