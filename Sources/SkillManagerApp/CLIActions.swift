@@ -255,5 +255,9 @@ struct InstallSheet: View {
         }
         .padding(20).frame(width: 440).modifier(Themed(skin: skin))
     }
-    private func go() { model.installSkill(source: source.trimmingCharacters(in: .whitespaces)); dismiss() }
+    private func go() {
+        let s = source.trimmingCharacters(in: .whitespaces)
+        guard !s.isEmpty else { return }   // Enter no campo vazio (onSubmit) pulava o botao desabilitado e rodava com origem ""
+        model.installSkill(source: s); dismiss()
+    }
 }
