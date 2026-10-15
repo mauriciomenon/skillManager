@@ -17,6 +17,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões s
   (`"skillOverrides": {}`), CRLF e arquivo ausente (cria). Antes: "Formato inesperado" ou erro cru. Override do usuário
   com outro valor (ex.: "on") é recusado em vez de sobrescrito.
 
+- Pasta global esvaziada de propósito (desinstalou a última skill): o app agora pergunta e, confirmado, atualiza a lista.
+  Antes o scan era recusado para sempre e a skill removida ficava na lista.
+- Tema: Enter com o campo vazio não apaga mais o tema (remover é só pelo botão "Remover tema").
+
 ### Added
 - Botão "Instalar skill…" no topo da interface nova.
 - Desligar no Claude por projeto: grava em `.claude/settings.local.json` do projeto (pessoal, não muda o settings.json

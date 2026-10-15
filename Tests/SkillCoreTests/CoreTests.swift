@@ -398,6 +398,11 @@ private func git(_ args: [String], in dir: URL) throws -> String {
     // perde TODO o deposito mas mantem os 40 plugins (>50% do total NAO caiu): guard proprio do deposito
     let onlyPlugins = all.filter { $0.tool != "agents" }
     await #expect(throws: ScanRefused.empty) { try await db.ingest(onlyPlugins, origins: [:]) }
+    // ...a nao ser que o usuario confirme (desinstalou a ultima de proposito): antes nao havia saida (caca de 15/10)
+    let dbAccept = try Database(path: ":memory:")
+    try await dbAccept.ingest(all, origins: [:])
+    try await dbAccept.ingest(onlyPlugins, origins: [:], acceptEmpty: true)
+    #expect(try await dbAccept.skillCount() == 40)
     // deposito 12 -> 4 (-67%) com total 52 -> 44 (-15%): recusado pelo guard do deposito, aprovacao presa ao numero
     let depot4 = all.filter { $0.tool == "agents" }.prefix(4) + all.filter { $0.tool != "agents" }
     await #expect(throws: ScanRefused.shrink(from: 12, to: 4)) { try await db.ingest(Array(depot4), origins: [:]) }

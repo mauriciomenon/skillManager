@@ -147,10 +147,12 @@ import SkillCore
     enum Pending: Equatable, Sendable {
         case acceptLockBaseline(count: Int)             // lock encolheu >50% (ou esvaziou): foi de proposito?
         case acceptInventoryShrink(from: Int, to: Int)  // inventario cairia >50%: foi de proposito?
+        case acceptEmptyDepot(from: Int)                // pasta global (ou o inventario) ficou vazia: foi de proposito?
         var message: String {
             switch self {
             case .acceptLockBaseline(let n): "O lock do npx skills agora tem \(n) entradas (antes tinha bem mais). Aceitar como novo normal?"
             case .acceptInventoryShrink(let a, let b): "O inventario cairia de \(a) para \(b) skills. Aceitar a reducao?"
+            case .acceptEmptyDepot(let a): "A pasta global ficou vazia (o app tinha \(a) skills). Se foi de propósito (desinstalou a última), aceite. Se a pasta foi desmontada ou apagada por engano, NÃO aceite: restaure primeiro."
             }
         }
     }
@@ -224,6 +226,7 @@ import SkillCore
             switch p {
             case .acceptLockBaseline(let n): try await db.acceptLockBaseline(count: n); await rescan()
             case .acceptInventoryShrink(_, let to): await rescan(shrinkApprovedTo: to)
+            case .acceptEmptyDepot: await rescan(acceptEmpty: true)
             }
             await logSafely("info", "usuario aceitou: \(p)")
         } catch { status = "erro: \(error)" }
@@ -371,7 +374,7 @@ import SkillCore
         } catch { db = nil; status = "erro: \(error)" }   // sem isso o `guard db == nil` impediria tentar de novo
     }
 
-    func rescan(shrinkApprovedTo: Int? = nil) async {
+    func rescan(shrinkApprovedTo: Int? = nil, acceptEmpty: Bool = false) async {
         guard let db else { return }
         generation += 1   // `pending` so e limpo quando chega um NOVO veredito (um scan abortado nao faz a decisao sumir)
         let gen = generation
@@ -408,7 +411,7 @@ import SkillCore
             if let e = s.backupError { try await db.log("error", "backup do lock falhou: \(e)") } // visivel no log, nao silencioso
             // A sequencia decisiva (abortar em root ilegivel; so lock .ok escreve evidencia; lock suspeito usa a ultima evidencia)
             // vive em `Database.applyScan` (core, testada). Aqui so se traduz o resultado em texto.
-            let outcome = try await db.applyScan(s.scan, lock: s.lock, shrinkApprovedTo: shrinkApprovedTo)
+            let outcome = try await db.applyScan(s.scan, lock: s.lock, shrinkApprovedTo: shrinkApprovedTo, acceptEmpty: acceptEmpty)
             // Decisoes do usuario (compat, temas, aprovacoes, evidencia) em JSON, 1x por dia, depois de aplicar o scan. Falha fica no log.
             do { try await db.backupStateIfDue(to: backupAt(StateBackup.backupRoot), file: StateBackup.stateFile) }
             catch { await logSafely("error", "backup do estado falhou: \(error)") }
@@ -435,7 +438,7 @@ import SkillCore
             do { try await db.log("error", "scan recusado: \(refused)") } catch { NSLog("SkillManager: log falhou (%@): scan recusado", "\(error)") }
             guard gen == generation else { return }
             switch refused {
-            case .empty: status = "scan vazio recusado (deposito vazio ou desmontado?) — mostrando ultimo estado"
+            case .empty: status = "scan vazio recusado (deposito vazio ou desmontado?) — mostrando ultimo estado"; pending = .acceptEmptyDepot(from: items.count)
             case .shrink(let a, let b): status = "inventario cairia de \(a) para \(b) — mostrando ultimo estado"; pending = .acceptInventoryShrink(from: a, to: b)
             }
         } catch {

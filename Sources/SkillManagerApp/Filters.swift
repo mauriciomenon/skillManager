@@ -240,7 +240,11 @@ struct ThemeSheet: View {
         }
         .padding(20).frame(width: 420).modifier(Themed(skin: skin))
     }
-    private func save() { model.setTheme(group, text); dismiss() }
+    private func save() {
+        // Enter no campo vazio (onSubmit) pulava o "Salvar" desabilitado e APAGAVA o tema; remover e so pelo botao "Remover tema"
+        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        model.setTheme(group, text); dismiss()
+    }
 }
 
 /// Etiquetas que quebram linha (sem lib): clicar preenche o campo.

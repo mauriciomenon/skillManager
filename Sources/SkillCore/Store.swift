@@ -37,17 +37,19 @@ public extension Database {
     /// vem da MESMA evidencia da origem (origem B nunca herda o hash de A).
     func ingest(_ infos: [SkillInfo], origins suppliedOrigins: [String: String], hashes suppliedHashes: [String: String] = [:],
                 themes: [String: String] = [:], lock: LockFile.Snapshot? = nil, exposures: [Exposure]? = nil,
-                shrinkApprovedTo: Int? = nil) throws {
+                shrinkApprovedTo: Int? = nil, acceptEmpty: Bool = false) throws {
         let now = isoStamp()
         let existing = Int(try query("SELECT COUNT(*) AS n FROM skill").first?["n"]?.int ?? 0)
         let existingDepot = Int(try query("SELECT COUNT(*) AS n FROM skill WHERE tool='agents'").first?["n"]?.int ?? 0)
         let newDepot = infos.filter { $0.tool == "agents" }.count
-        if (infos.isEmpty && existing > 0) || (newDepot == 0 && existingDepot > 0) { throw ScanRefused.empty }
-        if existing >= 10, infos.count * 2 < existing, shrinkApprovedTo != infos.count {
+        // `acceptEmpty`: o usuario confirmou que a pasta global ficou vazia DE PROPOSITO (desinstalou a ultima). Sem isso nao havia
+        // saida: o scan era recusado para sempre e a skill removida ficava na lista (caca de 15/10).
+        if (infos.isEmpty && existing > 0) || (newDepot == 0 && existingDepot > 0), !acceptEmpty { throw ScanRefused.empty }
+        if existing >= 10, infos.count * 2 < existing, shrinkApprovedTo != infos.count, !acceptEmpty {
             throw ScanRefused.shrink(from: existing, to: infos.count)
         }
         // Guard do deposito: a aprovacao tem de ser do NUMERO DO DEPOSITO (aprovar "52 -> 44 no total" nao libera "12 -> 4 no deposito").
-        if existingDepot >= 10, newDepot * 2 < existingDepot, shrinkApprovedTo != newDepot {
+        if existingDepot >= 10, newDepot * 2 < existingDepot, shrinkApprovedTo != newDepot, !(acceptEmpty && newDepot == 0) {
             throw ScanRefused.shrink(from: existingDepot, to: newDepot)
         }
         var origins = suppliedOrigins, hashes = suppliedHashes
@@ -161,20 +163,20 @@ public extension Database {
 
     /// Ordem importa: (1) root ilegivel/obrigatorio ausente aborta ANTES de tocar no banco; (2) so lock `.ok` escreve
     /// evidencia/baseline; (3) lock suspeito ainda atualiza o inventario, com origem da ultima evidencia boa.
-    func applyScan(_ scan: SkillScanner.Result, lock: LockFile.Inspection, shrinkApprovedTo: Int? = nil) throws -> ScanOutcome {
+    func applyScan(_ scan: SkillScanner.Result, lock: LockFile.Inspection, shrinkApprovedTo: Int? = nil, acceptEmpty: Bool = false) throws -> ScanOutcome {
         if !scan.unreadable.isEmpty {
             let paths = scan.unreadable.map(\.url.path)
             try log("error", "scan abortado, roots ilegiveis: \(paths)")
             return .aborted(unreadable: paths)
         }
         if case .ok = lock.integrity, let snap = lock.snapshot {
-            try ingest(scan.infos, origins: lock.origins, hashes: lock.hashes, lock: snap, exposures: scan.exposures, shrinkApprovedTo: shrinkApprovedTo)
+            try ingest(scan.infos, origins: lock.origins, hashes: lock.hashes, lock: snap, exposures: scan.exposures, shrinkApprovedTo: shrinkApprovedTo, acceptEmpty: acceptEmpty)
             return .applied(count: scan.infos.count)
         }
         // Sem lock confiavel, a ultima evidencia das entradas AINDA NO LOCK preenche a origem. Entradas removidas de proposito
         // (in_lock=0) NAO voltam: uma skill recriada com o mesmo nome nao herda o artefato antigo (`includeLost` so para restauracao).
         let k = try knownProvenance()
-        try ingest(scan.infos, origins: k.origins, hashes: k.hashes, exposures: scan.exposures, shrinkApprovedTo: shrinkApprovedTo)
+        try ingest(scan.infos, origins: k.origins, hashes: k.hashes, exposures: scan.exposures, shrinkApprovedTo: shrinkApprovedTo, acceptEmpty: acceptEmpty)
         try log("error", "lock suspeito: \(lock.integrity); origens vieram da evidencia")
         return .suspectLock(lock.integrity, count: scan.infos.count)
     }
