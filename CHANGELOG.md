@@ -2,7 +2,7 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
-## [Unreleased]
+## [0.2.1] - 2026-10-15
 
 ### Added
 - Licença GPL v2 (`LICENSE`).
@@ -11,9 +11,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões s
 - Tirar uma skill de uma ferramenta cuja pasta é a mesma de outra (ex.: `~/.bob/skills` atalho para `~/.augment/skills`)
   agora é recusado com o motivo; antes tirava das duas.
 - Grade: colunas com o nome da ferramenta em vez do id (`codex-home` → "Codex (~/.codex)", `codex-home:system` →
-  "Codex · embutidas"). Legenda em tópicos (o que é coluna, o que é o nome em azul) e uma linha de detalhe: ao passar o
-  mouse ou clicar no nome da ferramenta, mostra a pasta exata, o que ligar/desligar/remover fazem ali e as outras pastas
-  que a mesma ferramenta lê.
+  "Codex · embutidas"). A legenda ganha "Nome em azul = lê a pasta global"; a explicação longa foi para o botão "?"
+  (Ajuda). Ao passar o mouse ou clicar no nome da ferramenta, uma linha mostra a pasta exata, o que ligar/desligar/remover
+  fazem ali e as outras pastas que a mesma ferramenta lê.
 
 ## [0.2.0] - 2026-10-14
 
