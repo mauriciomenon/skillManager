@@ -74,6 +74,11 @@ import Testing
     #expect(throws: SkillDoc.EditError.self) { try SkillDoc.saveWhole(dirs: [a.path], text: "---\nname: x\n---\n", backup: bk) }
     #expect(throws: SkillDoc.EditError.self) { try SkillDoc.saveWhole(dirs: [a.path], text: "---\nname: x\ndescription: a: b: c\n---\n", backup: bk) }
     #expect(try SkillDoc.read(dir: a.path) == good)                   // recusado = nada gravado
+    // caca de 15/10: SKILL.md com BOM nunca salvava ("o arquivo mudou"); o BOM fica no arquivo
+    try Data([0xEF, 0xBB, 0xBF] + Array("---\nname: x\ndescription: old\n---\n".utf8)).write(to: a.appendingPathComponent("SKILL.md"))
+    let opened = try SkillDoc.read(dir: a.path)
+    #expect(try SkillDoc.saveWhole(dirs: [a.path], text: opened.replacingOccurrences(of: "old", with: "nova"), original: opened, backup: bk) == 1)
+    #expect(try Data(contentsOf: a.appendingPathComponent("SKILL.md")).starts(with: [0xEF, 0xBB, 0xBF]))
 }
 
 /// Revisao 4 (Codex): linha solta no cabecalho e recusada; arquivo mudado desde que o editor abriu NAO e sobrescrito.

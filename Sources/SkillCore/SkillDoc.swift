@@ -72,8 +72,7 @@ public enum SkillDoc {
             let md = URL(fileURLWithPath: d).appendingPathComponent("SKILL.md")
             do {
                 try backup.safeEdit(md, reason: "skill-md-\(key)") { old in
-                    guard let s = String(data: old, encoding: .utf8) else { throw CocoaError(.fileReadInapplicableStringEncoding) }
-                    return Data(try setField(s, key: key, value: value).utf8)
+                    return Data(try setField(try text(old), key: key, value: value).utf8)
                 }
             } catch {
                 throw EditError.partial(done: done, total: dirs.count, path: md.path, error: "\(error)")
@@ -144,6 +143,7 @@ public enum SkillDoc {
     /// O parser leniente junta uma linha solta ao valor anterior; o leitor estrito do `skills` rejeita. No cabecalho, toda linha
     /// nao vazia sem recuo tem de ser `chave:` (ou comentario).
     static func strictHeaderProblem(_ text: String) -> String? {
+        let text = text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text   // BOM nao pode esconder o "---" (o teste pularia)
         let lines = text.components(separatedBy: "\n").map { $0.hasSuffix("\r") ? String($0.dropLast()) : $0 }
         guard lines.first?.trimmingCharacters(in: .whitespaces) == "---" else { return nil }
         var inlineValue = false   // a ultima chave ja tem valor na mesma linha (texto simples, nao bloco | ou >)
@@ -166,8 +166,12 @@ public enum SkillDoc {
     }
 
     public static func read(dir: String) throws -> String {
-        let data = try Data(contentsOf: URL(fileURLWithPath: dir).appendingPathComponent("SKILL.md"))
+        try text(try Data(contentsOf: URL(fileURLWithPath: dir).appendingPathComponent("SKILL.md")))
+    }
+    /// UTF-8 COM o BOM: String(data:encoding:) o tira, e sem devolve-lo salvar comparava texto sem BOM com o disco com BOM
+    /// ("o arquivo mudou desde que foi aberto") e setField nao tinha BOM para manter (caca de 15/10).
+    static func text(_ data: Data) throws -> String {
         guard let s = String(data: data, encoding: .utf8) else { throw CocoaError(.fileReadInapplicableStringEncoding) }
-        return s
+        return data.starts(with: [0xEF, 0xBB, 0xBF]) && !s.hasPrefix("\u{FEFF}") ? "\u{FEFF}" + s : s
     }
 }
