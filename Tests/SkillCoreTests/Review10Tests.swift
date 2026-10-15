@@ -129,3 +129,22 @@ import Testing
     #expect(u.refused == 0)
     #expect(try await db.lastBatchRows().isEmpty)   // nada preso na fila
 }
+
+/// Caca de 15/10: (A5) pasta da ferramenta atras de atalho (dotfiles) e (A6) skill da pasta global que e ela propria um atalho
+/// (skill local em desenvolvimento): o plano era valido e a aplicacao recusava com "a skill nao existe mais".
+@Test func exposeWorksThroughSymlinkedToolRootAndSymlinkedDepotSkill() throws {
+    let fm = FileManager.default
+    let base = fm.temporaryDirectory.appendingPathComponent("lk-\(UUID().uuidString)").resolvingSymlinksInPath()
+    defer { try? fm.removeItem(at: base) }
+    let depot = base.appendingPathComponent("home/.agents/skills"), dev = base.appendingPathComponent("code/my-skill")
+    let deep = base.appendingPathComponent("dotfiles/deep/config/opencode/skills"), tool = base.appendingPathComponent("home/.config/opencode/skills")
+    for d in [depot, dev, deep] { try fm.createDirectory(at: d, withIntermediateDirectories: true) }
+    try fm.createSymbolicLink(atPath: base.appendingPathComponent("home/.config").path, withDestinationPath: base.appendingPathComponent("dotfiles/deep/config").path)
+    try fm.createSymbolicLink(atPath: depot.appendingPathComponent("my-skill").path, withDestinationPath: dev.path)
+    let roots = [Root(tool: "opencode", url: tool)]
+    let plan = LinkOps.planExpose(skillDir: "my-skill", depot: depot, roots: roots)
+    #expect(plan.steps.count == 1 && plan.steps[0].target?.hasSuffix(".agents/skills/my-skill") == true)   // pelo deposito, nao direto em code/
+    let r = LinkOps.apply(plan, allowed: roots, depot: depot)
+    #expect(r.applied.count == 1 && r.refused.isEmpty)
+    #expect(tool.appendingPathComponent("my-skill").resolvingSymlinksInPath().path == dev.path)
+}

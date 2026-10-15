@@ -130,9 +130,12 @@ public enum LinkOps {
             if parentURL.resolvingSymlinksInPath().path == depotReal { refuse(.readsDepotDirectly); continue }   // raiz que e (alias do) deposito
             if s.kind != .remove {
                 // o destino do link tem de resolver para UMA pasta direta do deposito (nunca para fora, nunca para outro lugar)
+                // Link relativo resolve a partir da pasta FISICA do link (como o sistema faz): pasta da ferramenta atras de atalho
+                // (dotfiles/stow) recusava um link certo. E so a PASTA do destino precisa ser o deposito: a skill pode ser ela
+                // propria um atalho (skill local em desenvolvimento) -- resolver o ultimo componente a jogava "para fora" (caca de 15/10).
                 guard let t = s.target, !t.isEmpty,
-                      case let dest = URL(fileURLWithPath: t, relativeTo: parentURL).standardizedFileURL.resolvingSymlinksInPath(),
-                      dest.deletingLastPathComponent().path == depotReal, isDirectory(dest) else { refuse(.targetMissing); continue }
+                      case let dest = URL(fileURLWithPath: t, relativeTo: parentURL.resolvingSymlinksInPath()).standardizedFileURL,
+                      dest.deletingLastPathComponent().resolvingSymlinksInPath().path == depotReal, isDirectory(dest) else { refuse(.targetMissing); continue }
             }
             let current = try? fm.destinationOfSymbolicLink(atPath: s.path)          // nil = nao e symlink (ou nao existe)
             let existsAtAll = (try? fm.attributesOfItem(atPath: s.path)) != nil
@@ -204,7 +207,9 @@ public enum LinkOps {
 
     /// Caminho relativo de `dir` ate `target` (ex.: `../../.agents/skills/x`), como os links que o proprio CLI cria.
     static func relative(from dir: URL, to target: URL) -> String {
-        let a = dir.resolvingSymlinksInPath().pathComponents, b = target.resolvingSymlinksInPath().pathComponents
+        // so a PASTA do alvo e resolvida: `~/.agents/skills/x` que e atalho para `~/code/x` continua `…/.agents/skills/x`
+        let a = dir.resolvingSymlinksInPath().pathComponents
+        let b = target.deletingLastPathComponent().resolvingSymlinksInPath().pathComponents + [target.lastPathComponent]
         var i = 0
         while i < a.count, i < b.count, a[i] == b[i] { i += 1 }
         return (Array(repeating: "..", count: a.count - i) + b[i...]).joined(separator: "/")
