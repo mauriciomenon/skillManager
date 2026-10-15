@@ -26,4 +26,8 @@ Rodada 3 (2026-10-12): `codex exec ... "Leia docs/review-prompt-2.md e execute..
 
 Contenção: nenhum modelo deve editar o repo. Depois de cada rodada: `git status --short` e conferir que só há arquivos nossos modificados.
 
+**Cota do opencode-go (14/10, revisão 10):** "Go usage limit exceeded" (opencode e pi) = cota da conta Go esgotada. O mesmo modelo
+via OpenRouter funcionou: `opencode run -m openrouter/meta/muse-spark-1.3-contributor …`, `openrouter/x-ai/grok-4.6` e
+`pi --model openrouter/z-ai/glm-5.3`. Hermes inventou funções e linhas inexistentes nessa rodada: conferir cada citação com `grep`.
+
 **Codex em segundo plano:** sempre `< /dev/null`. Sem isso ele fica parado em "Reading additional input from stdin..." (14/10, perdeu 30 min).
