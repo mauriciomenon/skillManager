@@ -11,9 +11,9 @@ public struct CatalogItem: Identifiable, Hashable, Sendable {
     public internal(set) var key: String               // caminho real (ou o proprio caminho se o link esta quebrado)
     public let name: String
     public let kind: SkillKind
-    public let origin: String?           // owner/repo do lock
-    public let originInherited: Bool     // veio do nome da pasta, nao do deposito canonico
-    public let verified: Bool            // conteudo local == hash do lock
+    public internal(set) var origin: String?           // owner/repo do lock
+    public internal(set) var originInherited: Bool     // veio do nome da pasta, nao do deposito canonico
+    public internal(set) var verified: Bool            // conteudo local == hash do lock
     public internal(set) var theme: String?
     public let description: String
     public internal(set) var health: Health
@@ -59,7 +59,8 @@ public struct CatalogItem: Identifiable, Hashable, Sendable {
         copies += o.copies
         if o.health > health { health = o.health; topIssue = o.topIssue }
         issueCount += o.issueCount
-        if !wasDepot && o.inDepot { key = o.key }
+        // representante = a da pasta global: origem e verificacao vem DELA (senao uma copia lida antes tira o "Atualizar")
+        if !wasDepot && o.inDepot { key = o.key; origin = o.origin; originInherited = o.originInherited; verified = o.verified }
     }
 
     /// Codigo do aviso MAIS GRAVE desta skill (para a coluna "Estado" dizer o que e, em vez de so uma cor) e quantos avisos ha.

@@ -38,7 +38,7 @@ public enum SkillDoc {
         if lines.first?.trimmingCharacters(in: .whitespaces) != "---" {
             lines = ["---", newLine, "---"] + lines
         } else {
-            guard let end = lines.dropFirst().firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "---" }) else { throw EditError.noHeaderEnd }
+            guard let end = lines.dropFirst().firstIndex(where: { $0.hasPrefix("---") && $0.trimmingCharacters(in: .whitespaces) == "---" }) else { throw EditError.noHeaderEnd }
             if let start = (1..<end).first(where: { lines[$0].hasPrefix(key + ":") }) {
                 // continuacao = linhas indentadas (ou vazias seguidas de indentadas) ate a proxima chave
                 var stop = start + 1
@@ -148,7 +148,7 @@ public enum SkillDoc {
         guard lines.first?.trimmingCharacters(in: .whitespaces) == "---" else { return nil }
         var inlineValue = false   // a ultima chave ja tem valor na mesma linha (texto simples, nao bloco | ou >)
         for l in lines.dropFirst() {
-            if l.trimmingCharacters(in: .whitespaces) == "---" { return nil }
+            if l.hasPrefix("---"), l.trimmingCharacters(in: .whitespaces) == "---" { return nil }   // fim so na coluna 0 (recuado = texto de bloco)
             guard let c = l.first else { continue }
             if c == " " || c == "\t" {
                 // recuo depois de `chave: texto` com `outra: valor` = mapa aninhado dentro de texto: o leitor estrito recusa

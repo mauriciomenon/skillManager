@@ -63,13 +63,23 @@ public enum AppTrash {
     public static func entries(root: URL = root) throws -> [Entry] {
         let f = root.appendingPathComponent("journal.jsonl")
         guard FileManager.default.fileExists(atPath: f.path) else { return [] }
-        return try String(contentsOf: f, encoding: .utf8).split(separator: "\n").map { try JSONDecoder().decode(Entry.self, from: Data($0.utf8)) }
+        let text = try String(contentsOf: f, encoding: .utf8)
+        let lines = text.split(separator: "\n")
+        // Linha rasgada = append interrompido; `move` devolve a pasta quando o diario nao grava inteiro, entao ela nao aponta para
+        // nada no lixo: pula so ela (as outras valem). Nenhuma linha legivel = erro (ilegivel != vazio).
+        let ok = lines.compactMap { try? JSONDecoder().decode(Entry.self, from: Data($0.utf8)) }
+        if ok.isEmpty, let first = lines.first { _ = try JSONDecoder().decode(Entry.self, from: Data(first.utf8)) }
+        return ok
     }
 
     static func journal(_ e: Entry, root: URL) throws {
         let f = root.appendingPathComponent("journal.jsonl")
-        let line = Data((String(decoding: try JSONEncoder().encode(e), as: UTF8.self) + "\n").utf8)
+        var line = Data((String(decoding: try JSONEncoder().encode(e), as: UTF8.self) + "\n").utf8)
         if !FileManager.default.fileExists(atPath: f.path) { try Backup.createNew(f, line); return }
+        // linha anterior rasgada (sem "\n"): comeca numa linha nova para nao colar nela
+        let h = try FileHandle(forReadingFrom: f)
+        defer { try? h.close() }
+        if try h.seekToEnd() > 0 { try h.seek(toOffset: h.offsetInFile - 1); if try h.read(upToCount: 1) != Data("\n".utf8) { line.insert(10, at: 0) } }
         // O_APPEND + UM write: o kernel posiciona no fim a cada escrita, entao duas escritas concorrentes (Devolver x Tirar) nao se
         // intercalam numa linha (antes seekToEnd + write em dois passos podia misturar)
         let fd = open(f.path, O_WRONLY | O_APPEND)

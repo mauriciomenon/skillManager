@@ -93,8 +93,9 @@ public extension Database {
     /// `batch`: leva de quem ja mexeu antes NA MESMA acao (a grade remove e depois liga): um desfazer volta as duas partes.
     @discardableResult
     func applyLinks(_ plan: LinkPlan, batch: String? = nil, lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> LinkOps.Result {
-        let res = LinkOps.apply(plan, allowed: try allowedRoots(lock: lock, home: home), depot: lock.skillsDir)
-        try recordLinkResult(res.applied, batch: batch ?? UUID().uuidString)      // um id por acao: o desfazer nunca mistura duas levas
+        let allowed = try allowedRoots(lock: lock, home: home)
+        let res = LinkOps.apply(plan, allowed: allowed, depot: lock.skillsDir)
+        try recordLinksOrUndo(res.applied, batch: batch ?? UUID().uuidString, allowed: allowed, depot: lock.skillsDir)   // um id por acao
         return res
     }
 

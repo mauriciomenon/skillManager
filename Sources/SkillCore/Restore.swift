@@ -155,6 +155,15 @@ public extension Database {
         }
     }
 
+    /// Historico dos links aplicados numa transacao; se nao grava, desfaz os links AGORA (sem registro o "Desfazer ultimo" nao os acharia).
+    func recordLinksOrUndo(_ applied: [LinkStep], batch: String, allowed: [Root], depot: URL) throws {
+        do { try transaction { try recordLinkResult(applied, batch: batch) } }
+        catch {
+            let u = LinkOps.undo(applied, allowed: allowed, depot: depot)
+            throw DBError.sql("histórico não gravado (\(error)); atalhos desfeitos: \(u.applied.count) de \(applied.count)")
+        }
+    }
+
     /// Passos de link ainda desfazíveis, na ordem em que foram aplicados.
     func undoableLinkSteps() throws -> [(id: Int64, step: LinkStep)] {
         try query("SELECT id, kind, source_path, dest_path, evidence FROM recovery_history WHERE kind LIKE 'link-%' AND result='applied' ORDER BY id").compactMap { r in

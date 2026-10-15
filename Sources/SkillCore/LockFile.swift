@@ -185,7 +185,8 @@ public struct LockFile: Sendable {
         let locked = Set(try entries().keys)
         let onDisk = Set(try fm.contentsOfDirectory(atPath: skillsDir.path).filter { name in
             var isDir: ObjCBool = false
-            return !name.hasPrefix(".") && fm.fileExists(atPath: skillsDir.appendingPathComponent(name).path, isDirectory: &isDir) && isDir.boolValue
+            // pasta oculta so conta se o lock a conhece (ex.: `.clawness`); outras ocultas (staging, .git) nao sao skills
+            return (!name.hasPrefix(".") || locked.contains(name)) && fm.fileExists(atPath: skillsDir.appendingPathComponent(name).path, isDirectory: &isDir) && isDir.boolValue
         })
         return Drift(orphanEntries: locked.subtracting(onDisk).sorted(), unmanaged: onDisk.subtracting(locked).sorted())
     }

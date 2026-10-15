@@ -1,0 +1,80 @@
+import Foundation
+import Testing
+@testable import SkillCore
+
+/// Revisao 10 (P1): a raiz da ferramenta virou atalho para a pasta global DEPOIS do plano. A "copia identica" agora e a propria
+/// skill global: aplicar tem de recusar e nada pode ir para o lixo.
+@Test func toolRemovalRefusesWhenToolRootBecameTheGlobalFolder() async throws {
+    let fm = FileManager.default
+    let home = fm.temporaryDirectory.appendingPathComponent("sm-r10-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: home) }
+    let depot = home.appendingPathComponent(".agents/skills"), lock = LockFile(url: home.appendingPathComponent(".agents/.skill-lock.json"), skillsDir: depot)
+    let aug = home.appendingPathComponent(".augment/skills")
+    for d in [depot.appendingPathComponent("b"), aug.appendingPathComponent("b")] {
+        try fm.createDirectory(at: d, withIntermediateDirectories: true)
+        try Data("---\nname: b\ndescription: d\n---\n".utf8).write(to: d.appendingPathComponent("SKILL.md"))
+    }
+    let r = SkillScanner.inspect(StandardRoots.all(home: home, lock: lock, env: [:]))
+    let db = try Database(path: ":memory:")
+    try await db.ingest(r.infos, origins: [:], lock: LockFile.Snapshot(version: 3, entries: [:]), exposures: r.exposures)
+    let plan = try await db.toolRemovalPlan(tool: "augment", lock: lock)
+    #expect(plan.entries.map(\.action) == [.trashCopy])
+
+    try fm.removeItem(at: aug)
+    try fm.createSymbolicLink(at: aug, withDestinationURL: depot)
+    let res = try await db.applyToolRemoval(plan, include: [.trashCopy], lock: lock, home: home, trash: home.appendingPathComponent("app-trash"))
+    #expect(res.trashed == 0 && res.refused.count == 1)
+    #expect(fm.fileExists(atPath: depot.appendingPathComponent("b/SKILL.md").path))
+}
+
+/// Revisao 10 (P1): a grade tira pelo NOME no global; skill de projeto nunca pode virar a remocao de outra global de mesmo nome.
+@Test func gridRefusesRemovingAProjectSkillByName() {
+    var i = CatalogItem(key: "/p/.bob/skills/foo", name: "foo", kind: .pure, origin: nil, originInherited: false, verified: false, theme: nil,
+                        description: "", health: .ok, tools: ["bob"], copies: 1, broken: false, restrictedTo: nil)
+    i.dir = "foo"; i.projects = ["/p"]
+    let plan = ToolGrid.plan([i], wanted: [i.key: ["bob": .removed]], direct: [])
+    #expect(plan.removals.isEmpty && plan.refused.count == 1)
+}
+
+/// Revisao 10 (P1): `---` recuado dentro de `description: |` e texto, nao o fim do cabecalho.
+@Test func setFieldIgnoresIndentedDashesInsideBlockScalar() throws {
+    let src = "---\nname: x\ndescription: |\n  antes\n  ---\n  depois\n---\ncorpo\n"
+    let out = try SkillDoc.setField(src, key: "description", value: "nova")
+    #expect(out == "---\nname: x\ndescription: \"nova\"\n---\ncorpo\n")
+}
+
+/// Revisao 10 (P1): `[["skills.config"]]` e uma tabela de chave unica com ponto, nao `[[skills.config]]`.
+@Test func tomlQuotedDottedKeyIsNotSkillsConfig() {
+    #expect(ToolConfig.tomlKey("\"skills.config\"") != "skills.config")
+    #expect(ToolConfig.tomlKey("\"skills\".config") == "skills.config")
+}
+
+/// Revisao 10: pasta oculta que o lock conhece (`.clawness`) nao e "entrada orfa".
+@Test func driftCountsHiddenFolderKnownToTheLock() throws {
+    let fm = FileManager.default
+    let home = fm.temporaryDirectory.appendingPathComponent("sm-r10d-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: home) }
+    let depot = home.appendingPathComponent("skills")
+    try fm.createDirectory(at: depot.appendingPathComponent(".clawness"), withIntermediateDirectories: true)
+    try fm.createDirectory(at: depot.appendingPathComponent(".git"), withIntermediateDirectories: true)
+    let lockURL = home.appendingPathComponent("lock.json")
+    try Data(#"{"version":3,"skills":{".clawness":{"source":"o/r","sourceType":"github","skillFolderHash":"a"}}}"#.utf8).write(to: lockURL)
+    let d = try LockFile(url: lockURL, skillsDir: depot).drift()
+    #expect(d.orphanEntries.isEmpty && d.unmanaged.isEmpty)
+}
+
+/// Revisao 10: linha rasgada no diario do lixo (queda no meio do append) nao apaga as outras; o proximo append comeca em linha nova.
+@Test func trashJournalSurvivesATornLine() throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent("sm-r10t-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: root) }
+    let a = root.appendingPathComponent("src/a"); try fm.createDirectory(at: a, withIntermediateDirectories: true)
+    let trash = root.appendingPathComponent("trash")
+    _ = try AppTrash.move(a, reason: "t", root: trash)
+    let j = try FileHandle(forWritingTo: trash.appendingPathComponent("journal.jsonl"))
+    try j.seekToEnd(); try j.write(contentsOf: Data(#"{"at":"x","op":"mo"#.utf8)); try j.close()
+    #expect(try AppTrash.entries(root: trash).count == 1)
+    let b = root.appendingPathComponent("src/b"); try fm.createDirectory(at: b, withIntermediateDirectories: true)
+    _ = try AppTrash.move(b, reason: "t", root: trash)
+    #expect(try AppTrash.pending(root: trash).count == 2)
+}

@@ -75,7 +75,7 @@ public struct Backup: Sendable {
         try snapshot([file], reason: reason, validate: validate)   // backup so de conteudo valido (lock rasgado nunca vira "ultimo backup bom")
         let new = try transform(old)
         guard try Data(contentsOf: target) == old else { throw BackupError.changedDuringEdit(file.path) }
-        let mode = (try? FileManager.default.attributesOfItem(atPath: target.path)[.posixPermissions]) as? NSNumber
+        let mode = try FileManager.default.attributesOfItem(atPath: target.path)[.posixPermissions] as? NSNumber   // sem o modo, nao grava (0600 viraria 0644)
         try new.write(to: target, options: .atomic)
         // write(.atomic) recria o arquivo com permissoes padrao: devolve o modo original (ex.: lock 0600).
         if let mode { try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: target.path) }

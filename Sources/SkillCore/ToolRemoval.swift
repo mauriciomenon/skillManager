@@ -81,15 +81,19 @@ public extension Database {
                 .filter { e in linkEntries.contains { $0.path == e.path } }
             let lp = LinkOps.planRemove(Self.uniqueByPath(exposures), depot: lock.skillsDir, allowed: allowed)
             let r = LinkOps.apply(lp, allowed: allowed, depot: lock.skillsDir)
-            try recordLinkResult(r.applied, batch: batch)
+            try recordLinksOrUndo(r.applied, batch: batch, allowed: allowed, depot: lock.skillsDir)
             res.linksRemoved = r.applied.count
             res.refused += (lp.refused + r.refused).map { "\($0.path): \($0.why.explanation)" }
         }
         // 2) Lixeira (recuperavel); registra origem e destino para desfazer
         let fm = FileManager.default
+        let depotReal = lock.skillsDir.resolvingSymlinksInPath().path
         for e in plan.entries where include.contains(e.action) && (e.action == .trashCopy || e.action == .trashOwnFolder) {
             let u = URL(fileURLWithPath: e.path)
             guard LinkOps.inside(e.path, allowed) else { res.refused.append("\(e.path): fora das pastas permitidas"); continue }
+            // revalida no disco: a raiz da ferramenta pode ter virado atalho para a pasta global depois do plano
+            let real = u.resolvingSymlinksInPath().path
+            guard real != depotReal, !real.hasPrefix(depotReal + "/") else { res.refused.append("\(e.path): é a própria pasta global (nada foi movido)"); continue }
             guard (try? fm.attributesOfItem(atPath: u.path))?[.type] as? FileAttributeType == .typeDirectory else { res.refused.append("\(e.path): não é uma pasta real (o app não move atalhos nem arquivos)"); continue }
             if e.action == .trashCopy {
                 let global = lock.skillsDir.appendingPathComponent(e.dir)
@@ -97,7 +101,13 @@ public extension Database {
             }
             let trashed: URL
             do { trashed = try AppTrash.move(u, reason: "tirar \(e.dir) de \(plan.tool)", root: trash) } catch { res.refused.append("\(e.path): \(error.localizedDescription)"); continue }
-            try recordRecovery(kind: "trash-\(e.action == .trashCopy ? "copy" : "own")", skill: e.dir, source: e.path, dest: trashed.path, result: "applied", batch: batch)
+            do { try recordRecovery(kind: "trash-\(e.action == .trashCopy ? "copy" : "own")", skill: e.dir, source: e.path, dest: trashed.path, result: "applied", batch: batch) }
+            catch {
+                // sem historico o "Desfazer ultimo" nao a acharia: devolve agora
+                do { try AppTrash.restore(from: e.path, dest: trashed.path, root: trash); res.refused.append("\(e.path): histórico não gravado (\(error)); a pasta foi devolvida") }
+                catch { res.refused.append("\(e.path): histórico não gravado e a pasta ficou no lixo do app (\(trashed.path)); use Devolver") }
+                continue
+            }
             res.trashed += 1
         }
         return res

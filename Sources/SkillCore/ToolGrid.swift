@@ -69,8 +69,12 @@ public enum ToolGrid {
                     if i.isProtected { refuse("protegida"); continue }
                     if direct.contains(t) { refuse("lê a pasta global direto: tirar só dela é impossível, só desligar na config"); continue }
                     if i.kind == .plugin { refuse("skill de plugin: a pasta é do plugin (desligue na config ou o plugin)"); continue }
+                    // a remocao acha a pasta pelo NOME no escopo global: com projeto, tiraria outra skill global de mesmo nome
+                    // ponytail: recusa tambem quem esta no global E num projeto; aceitar quando a remocao for por caminho
+                    if !i.projects.isEmpty { refuse("está em projeto: use “Tirar deste projeto…” (a grade só tira do global)"); continue }
+                    // a linha de "desligada" na config FICA: religar antes de remover deixaria a skill LIGADA se a remocao fosse
+                    // recusada (revisao 10); sem a pasta ela nao pesa, e se um `skills update` a trouxer de volta ela volta desligada
                     p.removals[t, default: []].insert(i.dir)
-                    if from == .off, let fam { p.configOn[fam, default: []].insert(i.key) }   // a linha de "desligada" fica sem objeto: sai
                 }
             }
         }

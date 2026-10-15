@@ -150,7 +150,11 @@ public enum ToolConfig {
         guard !s.contains("\\") else { return nil }
         var parts: [String] = [], cur = "", q: Character?
         for c in s {
-            if let open = q { if c == open { q = nil } else { cur.append(c) }; continue }
+            if let open = q {
+                // `"a.b"` e UMA chave: o ponto citado vira U+0001 para nunca igualar a.b (ex.: `[["skills.config"]]` nao e skills.config)
+                if c == open { q = nil } else { cur.append(c == "." ? "\u{1}" : c) }
+                continue
+            }
             if c == "\"" || c == "'" { q = c } else if c == "." { parts.append(cur.trimmingCharacters(in: .whitespaces)); cur = "" } else { cur.append(c) }
         }
         guard q == nil else { return nil }
