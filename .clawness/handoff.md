@@ -1,18 +1,18 @@
-# Handoff — SkillManager (2026-10-14 19:35)
+# Handoff — SkillManager (2026-10-14 23:30)
 
-Main commitado (159 testes); app em build/SkillManager.app. Revisão 8 (Codex/Cursor/Devin) aplicada: editores de config
-respeitam strings multilinha (TOML/YAML/Codex), chave com escape, atalho para fora do projeto, regra do opencode.
+Main commitado (165 testes). README.md e CHANGELOG.md (0.2.0) criados. Revisão 10 (app inteiro; Codex, Cursor, Devin,
+opencode/muse, pi/glm, Grok, Hermes, omp) feita: 14 achados corrigidos (`b3c0b9a`, `52d7e30`), recusados e abertos com
+motivo em `docs/REPORT-2026-10-14.md`, seção "Revisão 10". Release/tag/push: outra etapa (não feito aqui).
 
 **Próximo (nesta ordem):**
-1. Revisão 9 FEITA e corrigida (8046a82, 175d0ce; 159 testes). Próxima: revisão 10 curta só se mudar editor.
-2. Config por PROJETO na tela FEITA (4607aa2, e53bf75) — não vista (usuário sem projeto aprovado).
-   pi de projeto fora.
-3. Copilot ignoredSkillsLocations e variantes de arquivo FEITOS (de1f4e6, bd2cbf7). Falta: barra lateral sem cor (precisa desenho aprovado), aplicar de verdade quando o usuário pedir.
+1. Ver na tela com o usuário (P-12): Aplicar da grade, Devolver, aba Atualizações rodando um update de verdade, config por projeto.
+2. Abertos da revisão 10: pasta de ferramenta que é atalho para a de outra (decisão: recusar quebra Codex × codex-home);
+   raiz quebrada some do inventário; editor lê SKILL.md na main thread.
+3. `scripts/package_app.sh` ainda grava `CFBundleShortVersionString` 0.1.0 (o CHANGELOG diz 0.2.0): a etapa de release decide.
 
-**Não verificado na tela:** ⌘/⇧ na grade (clique automático não manda modificador).
-**Não aplicado na máquina do usuário** (só quando ele pedir): grade, cópia→atalho (519), update das 3 desatualizadas.
+**Não aplicado na máquina do usuário** (só quando ele pedir): grade, cópia→atalho, update das 3 desatualizadas.
 
-**Tela:** `python3 -I .scratch/kcu.py batch '[[tool,{args}],...]' 'filtro'` ($SHOT/$SNAP); "user_intervened" = parar.
-**Pendente do usuário:** regra de testes no ~/.claude/CLAUDE.md (guard bloqueia escrita fora do repo).
+**Revisores:** cota do opencode-go esgotada → usar `openrouter/...` (docs/external-models.md).
+**Tela:** `python3 -I .scratch/kcu.py batch '[[tool,{args}],...]' 'filtro'`; "user_intervened" = parar.
 
 **Autostart:** no
