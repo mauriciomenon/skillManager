@@ -63,6 +63,7 @@ struct GridPlaceholder: View {
 @main struct SkillManagerApp: App {
     @State private var model = Model()
     @AppStorage("ui.newAtLaunch") private var newAtLaunch = false   // duas interfaces do mesmo app: a classica sempre; a nova se marcado
+    @AppStorage("cli.forwardGitHubToken") private var forwardGitHubToken = false
     // os comandos abrem a janela DIRETO: antes dependiam da classica aberta para observar o pedido (fechada, ⇧⌘C nao fazia nada)
     @Environment(\.openWindow) private var openWindow
     var body: some Scene {
@@ -75,6 +76,9 @@ struct GridPlaceholder: View {
                     Button("Backups") { model.sidebar = .history; model.historyTab = 2; openWindow(id: "main") }
                     Divider()
                     Toggle("Abrir a interface nova ao iniciar", isOn: $newAtLaunch)
+                    // padrao DESLIGADO: o app nao precisa de token; ligar so serve para repositorio privado. O app nao guarda token:
+                    // repassa o GITHUB_TOKEN/GH_TOKEN que ja estiver no ambiente, e so para o `skills` instalado e confiavel.
+                    Toggle("Repassar GITHUB_TOKEN do ambiente ao CLI skills", isOn: $forwardGitHubToken)
                     Button("Abrir a interface nova…") { openWindow(id: "central") }
                         .keyboardShortcut("c", modifiers: [.command, .shift])   // com 0 skills tambem: dali se instala a primeira
                     // na interface nova: todas (o filtro/selecao da classica nao vale la -- caca de 15/10)

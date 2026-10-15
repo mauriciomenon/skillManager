@@ -75,7 +75,9 @@ extension Model {
             defer { running = false }
             do {
                 let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
-                let r = try await db.runSkills(plan.command, launcher: l, allowDownloading: allowDownloading, lock: .standard(), backup: backup, archive: StateBackup.skillArchive)
+                // token do GitHub do ambiente: so se o usuario ligou em Skills > "Repassar GITHUB_TOKEN ao CLI" (padrao desligado)
+                let r = try await db.runSkills(plan.command, launcher: l, allowDownloading: allowDownloading, lock: .standard(), backup: backup, archive: StateBackup.skillArchive,
+                                               forwardGitHubToken: UserDefaults.standard.bool(forKey: "cli.forwardGitHubToken"))
                 cliReport = CLIReport(title: plan.title, report: r, error: nil)
                 status = r.restored ? "lock destruído e restaurado automaticamente" : r.suspect ? "lock suspeito depois do comando" : r.output.exit == 0 ? "comando concluído" : "comando saiu com \(r.output.exit)"
                 if !r.missingAfter.isEmpty { status += " — \(r.missingAfter.count) skill(s) sumiram depois do \(plan.command.argv.first ?? "comando"): \(r.missingAfter.map(\.name).joined(separator: ", ")) (veja Arquivo da skill)" }

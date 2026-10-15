@@ -77,3 +77,19 @@ private func setup() throws -> (base: URL, lock: LockFile) {
                                      lock: lf, backup: Backup(root: base.appendingPathComponent("bk")))
     #expect(r.restoreError != nil && !r.restored && r.backup != nil)
 }
+
+/// Token do GitHub: padrao DESLIGADO (o app nao precisa dele); so com a opcao ligada vai para o binario confiavel (15/10).
+@Test func githubTokenIsNotForwardedUnlessTheUserEnablesIt() async throws {
+    let (base, lf) = try setup()
+    defer { try? FileManager.default.removeItem(at: base) }
+    let exe = base.appendingPathComponent("bin/skills")
+    try FileManager.default.createDirectory(at: exe.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("#!/bin/sh\necho \"T=[${GITHUB_TOKEN:-}]\"\n".utf8).write(to: exe)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: exe.path)
+    let l = SkillsLauncher(kind: .installed, argv: [exe.path], origin: "teste", version: "1.0.0")
+    for (on, want) in [(false, "T=[]"), (true, "T=[abc]")] {
+        let r = try await GuardedRun.run(try SkillsCommands.update(names: ["a"]), launcher: l, lock: lf, backup: Backup(root: base.appendingPathComponent("bk")),
+                                         forwardGitHubToken: on, env: ["GITHUB_TOKEN": "abc", "PATH": "/usr/bin:/bin"])
+        #expect(r.output.stdout.contains(want), "\(on): \(r.output.stdout)")
+    }
+}

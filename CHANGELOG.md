@@ -2,6 +2,14 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
+## [0.2.3] - 2026-10-15
+
+### Changed
+- O app não repassa mais o `GITHUB_TOKEN`/`GH_TOKEN` ao CLI `skills` por padrão (não precisa: repositório público baixa
+  sem token). Para repositório privado, ligue em Skills > "Repassar GITHUB_TOKEN do ambiente ao CLI skills". O app não
+  guarda token nenhum.
+- Repositório: pastas de IA (`.clawness/`) e estado interno não são mais versionados; docs sem caminho pessoal.
+
 ## [0.2.2] - 2026-10-15
 
 ### Fixed

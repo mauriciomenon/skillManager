@@ -280,7 +280,7 @@ public enum GuardedRun {
     /// lock zerado; `remove` de N nomes aceita perder ate N entradas (perder MAIS que isso e suspeito). Se o lock saiu destruido
     /// (invalido, ausente ou zerado sem ser o pedido), com `autoRestore` o backup validado de ANTES volta na hora (e fica registrado).
     public static func run(_ command: SkillsCommands.Command, launcher: SkillsLauncher, allowDownloading: Bool = false, trustProjectLocal: Bool = false,
-                           lock: LockFile, backup: Backup, baseline: Int? = nil, autoRestore: Bool = true, archive: URL? = nil,
+                           lock: LockFile, backup: Backup, baseline: Int? = nil, autoRestore: Bool = true, archive: URL? = nil, forwardGitHubToken: Bool = false,
                            env: [String: String] = ProcessInfo.processInfo.environment, cwd: URL? = nil, timeout: TimeInterval = 600) async throws -> Report {
         if launcher.downloadsCode, !allowDownloading { throw Refused.launcherNeedsConfirmation(launcher.argv.joined(separator: " ")) }
         let argv = try validatedArgv(launcher, trustProjectLocal: trustProjectLocal)
@@ -304,7 +304,8 @@ public enum GuardedRun {
         var archived: [URL] = []
         if let archive, op == "update" || op == "remove" { archived = try SkillArchive.save(targets, op: op, lock: lock, root: archive) }
         let okBefore = op == "update" ? Set(targets).subtracting(SkillArchive.verify(targets, lock: lock).map(\.name)) : []
-        let forwardTokens = !launcher.downloadsCode && launcher.kind != .projectLocal
+        // token do GitHub: so com a opcao LIGADA pelo usuario (padrao desligado, 15/10) e so para binario instalado e confiavel
+        let forwardTokens = forwardGitHubToken && !launcher.downloadsCode && launcher.kind != .projectLocal
         let out = try await ProcessRunner.run(argv + command.argv, env: SkillsCLI.childEnvironment(from: env, forwardTokens: forwardTokens), cwd: cwd, timeout: timeout)
         var post = lock.inspect()
         var suspect = false, destroyed = false
@@ -336,12 +337,12 @@ public enum GuardedRun {
 public extension Database {
     /// Executa e registra no historico duravel (sucesso, suspeita ou restauracao automatica): a rastreabilidade nao depende do chamador lembrar.
     func runSkills(_ command: SkillsCommands.Command, launcher: SkillsLauncher, allowDownloading: Bool = false, trustProjectLocal: Bool = false,
-                   lock: LockFile, backup: Backup, autoRestore: Bool = true, archive: URL? = nil, timeout: TimeInterval = 600) async throws -> GuardedRun.Report {
+                   lock: LockFile, backup: Backup, autoRestore: Bool = true, archive: URL? = nil, forwardGitHubToken: Bool = false, timeout: TimeInterval = 600) async throws -> GuardedRun.Report {
         let baseline = try lastKnownLockCount()
         var r: GuardedRun.Report
         do {
             r = try await GuardedRun.run(command, launcher: launcher, allowDownloading: allowDownloading, trustProjectLocal: trustProjectLocal,
-                                         lock: lock, backup: backup, baseline: baseline, autoRestore: autoRestore, archive: archive, timeout: timeout)
+                                         lock: lock, backup: backup, baseline: baseline, autoRestore: autoRestore, archive: archive, forwardGitHubToken: forwardGitHubToken, timeout: timeout)
         } catch {
             do { try recordRecovery(kind: "skills-cli", skill: command.argv.first ?? "?", source: launcher.argv.joined(separator: " "), result: "refused", error: "\(error)") }
             catch let h { throw HistoryNotRecorded(done: "comando recusado (\(error))", underlying: h) }
