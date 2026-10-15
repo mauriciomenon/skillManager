@@ -345,7 +345,33 @@ extension ToolConfig {
                 }
             }
         }
+        // Copilot: `ignoredSkillsLocations` so na config do USUARIO (no repo a chave e ignorada, docs cli-config-dir-reference)
+        if let f = jsonFamily(copilotFamily), case let file = home.appendingPathComponent(f.file), FileManager.default.fileExists(atPath: file.path) {
+            do {
+                let v = try leaf(try jsonObject(try Data(contentsOf: file), f), ["ignoredSkillsLocations"], f)
+                guard v == nil || v is [String] else { throw EditError.unexpectedFormat("\(label(f)) (ignoredSkillsLocations não é lista de pastas)") }
+                for d in v as? [String] ?? [] {
+                    refs.append(ConfigRef(kind: .ignoredLocation, file: file.path, key: d, value: "pasta ignorada", orphan: false, family: f.family))
+                }
+            } catch { failed[f.family] = (failed[f.family].map { $0 + "; " } ?? "") + "\(error)" }
+        }
         return (refs, failed)
+    }
+    static let copilotFamily = "github-copilot"
+    /// Copilot nao carrega a skill: TODAS as copias reais dela estao numa pasta de `ignoredSkillsLocations` ("e descendentes"), ou
+    /// a pasta tem um atalho `<pasta>/<dir>` que leva a ela. Caminho com `~/` vale; os dois lados resolvidos (atalhos).
+    /// ponytail: caminho relativo nao conta; "todas as copias" inclui as que so outra ferramenta ve (na duvida, mostra ligada).
+    public static func ignoredByLocation(_ i: CatalogItem, refs: [ConfigRef]) -> Bool {
+        let locs = refs.filter { $0.kind == .ignoredLocation }
+        guard !locs.isEmpty, !i.broken, let f = jsonFamily(copilotFamily) else { return false }
+        let real = { (p: String) in URL(fileURLWithPath: p).resolvingSymlinksInPath().path }
+        return i.keys.allSatisfy { k in
+            let k = real(k)
+            return locs.contains { r in
+                guard case let l = expand(r.key, home: String(r.file.dropLast(f.file.count))), l.hasPrefix("/") else { return false }
+                return k.hasPrefix(real(l) + "/") || real(l + "/" + i.dir) == k
+            }
+        }
     }
 
     /// Nomes (dentre nome e pasta da skill) que esta familia desliga. Mesma ideia de `claudeOffCause`: religar tira os dois.

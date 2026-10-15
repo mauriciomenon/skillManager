@@ -7,7 +7,8 @@ import Foundation
 /// A edicao e textual (preserva o resto do arquivo como o usuario o escreveu) e CONFERIDA relendo; escrita so via `Backup.safeEdit`.
 public struct ConfigRef: Identifiable, Equatable, Sendable {
     /// `jsonOff`: nome desligado num settings JSON de outra ferramenta (`ToolConfig.jsonFamilies`; qual = `family`).
-    public enum Kind: String, Sendable { case codexSkillPath, claudeOverride, jsonOff }
+    /// `ignoredLocation`: pasta inteira em `ignoredSkillsLocations` do Copilot (`key` = a pasta). SO LEITURA: o app nao edita.
+    public enum Kind: String, Sendable { case codexSkillPath, claudeOverride, jsonOff, ignoredLocation }
     public var id: String { "\(kind.rawValue)|\(tool)|\(key)" + (project.map { "|" + $0 } ?? "") }
     public let kind: Kind
     public let file: String
@@ -328,6 +329,7 @@ public enum ToolConfig {
             for f in jsonFamilies where !jsonOffCause(i, family: f.family, refs: refs).isEmpty {
                 off.formUnion(i.harnesses.filter { $0.hasPrefix(f.family) })
             }
+            if ignoredByLocation(i, refs: refs) { off.formUnion(i.harnesses.filter { $0.hasPrefix(copilotFamily) }) }
             i.configOff = off
             return i
         }
@@ -435,7 +437,8 @@ public enum ToolConfig {
     @discardableResult
     public static func clean(_ refs: [ConfigRef], backup: Backup) throws -> Int {
         var n = 0
-        for (file, rs) in Dictionary(grouping: refs, by: \.file) {
+        // pasta ignorada do Copilot e so leitura; e divide o arquivo com `disabledSkills` (o grupo por arquivo nao pode mistura-las)
+        for (file, rs) in Dictionary(grouping: refs.filter { $0.kind != .ignoredLocation }, by: \.file) {
             let keys = Set(rs.map(\.key))
             if rs[0].kind == .jsonOff, let f = rs[0].family.flatMap(jsonFamily) {   // tirar da lista = religar
                 try backup.safeEdit(URL(fileURLWithPath: file), reason: "tool-config") { old in try editJSONOff(old, names: keys, off: false, family: f) }

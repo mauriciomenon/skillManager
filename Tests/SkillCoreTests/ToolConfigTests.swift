@@ -309,6 +309,24 @@ import Testing
     }
 }
 
+/// Copilot `ignoredSkillsLocations`: skill dentro da pasta ignorada conta como desligada no Copilot (so leitura); fora dela, nao.
+@Test func copilotIgnoredLocationShowsOff() throws {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent("ci-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: home) }
+    for d in [".copilot", ".agents/skills/pdf", "outra/x"] { try FileManager.default.createDirectory(at: home.appendingPathComponent(d), withIntermediateDirectories: true) }
+    try #"{"ignoredSkillsLocations": ["~/.agents/skills"]}"#.write(to: home.appendingPathComponent(".copilot/settings.json"), atomically: true, encoding: .utf8)
+    func item(_ rel: String) -> CatalogItem {
+        var i = CatalogItem(key: home.appendingPathComponent(rel).path, name: "s", kind: .pure, origin: nil, originInherited: false, verified: false, theme: nil,
+                            description: "", health: .ok, tools: ["agents", "github-copilot"], copies: 1, broken: false, restrictedTo: nil)
+        i.dir = URL(fileURLWithPath: rel).lastPathComponent
+        return i
+    }
+    let r = ToolConfig.jsonRefs(home: home, seen: [:])
+    #expect(r.failed.isEmpty && r.refs.map(\.kind) == [.ignoredLocation])
+    let out = ToolConfig.applyingConfigOff([item(".agents/skills/pdf"), item("outra/x")], refs: r.refs)
+    #expect(out.map(\.configOff) == [["github-copilot"], []])
+}
+
 /// pi: desliga pelo CAMINHO (`-<HOME>/.agents/skills/<pasta>`); religar tira so essas entradas e volta ao texto exato.
 @Test func piExcludePathsKeepUserText() throws {
     let pi = ToolConfig.jsonFamily("pi")!, home = URL(fileURLWithPath: "/h")

@@ -66,9 +66,13 @@ extension Model {
         let cause = { (i: CatalogItem) in ToolConfig.claudeOffCause(i, offKeys: offKeys, disabledPluginRoots: self.disabledPluginRoots) }
         let byPlugin = !claude || off ? [] : pick.filter { cause($0).plugin }
         pick.removeAll { i in byPlugin.contains { $0.id == i.id } }
-        let skipped = targets.count - pick.count - byPlugin.count
+        // Copilot: pasta em `ignoredSkillsLocations` e so leitura; religar pelo nome nao a traria de volta
+        let byLocation = family != "github-copilot" || off || project != nil ? [] : pick.filter { ToolConfig.ignoredByLocation($0, refs: refs) }
+        pick.removeAll { i in byLocation.contains { $0.id == i.id } }
+        let skipped = targets.count - pick.count - byPlugin.count - byLocation.count
         var msg: [String] = skipped > 0 ? ["\(skipped) skill(s) ficaram como estavam no \(name) (já estavam assim, protegidas, restritas ou sem pasta)"] : []
         if !byPlugin.isEmpty { msg.append("\(byPlugin.count) skill(s) seguem desligadas: o plugin delas está desligado (religue o plugin na aba Plugins)") }
+        if !byLocation.isEmpty { msg.append("\(byLocation.count) skill(s) seguem desligadas: a pasta está em ignoredSkillsLocations (edite ~/.copilot/settings.json à mão)") }
         defer { if !msg.isEmpty { note(msg.joined(separator: "; ")) } }
         guard !pick.isEmpty else { return ([], []) }
         let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))

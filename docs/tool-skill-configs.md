@@ -82,7 +82,7 @@ Pontos que importam para o app:
 
 ### GitHub Copilot CLI — docs
 - Arquivos: `~/.copilot/settings.json`. Desde 1.0.93 (2026-10-07), chaves de usuário deixadas em `config.json` são ignoradas. Repo: `.github/copilot/settings.json` e `settings.local.json` (o local sobrepõe; `disabledSkills` é união dos níveis). Com os dois presentes, o app lê ambos e recusa editar (religar exigiria mexer nos dois). `ignoredSkillsLocations` não é chave de repo (ignorada lá).
-- Desligar por nome: `{"disabledSkills": ["minha-skill"]}`. Por pasta: `{"ignoredSkillsLocations": ["/abs/dir"]}`. O repo pode acrescentar nomes, mas não tirar os do usuário.
+- Desligar por nome: `{"disabledSkills": ["minha-skill"]}`. Por pasta: `{"ignoredSkillsLocations": ["/abs/dir"]}` (pasta e descendentes; aceita `~`). O app só lê essa chave: a skill dentro da pasta aparece desligada no Copilot, e religar pelo app não é oferecido. O repo pode acrescentar nomes, mas não tirar os do usuário.
 - CLI: `copilot skill disable|enable NOME`, `/skills`.
 - Tudo off: não há.
 - Plugin: `{"enabledPlugins": {"nome@mkt": false}}` ou `copilot plugin disable`.
