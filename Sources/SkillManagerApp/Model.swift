@@ -389,7 +389,7 @@ import SkillCore
         let gen = generation
         // Mensagem da ACAO que pediu o rescan ("2 recusados", "sumiram depois do update"...) fica: o scan acrescenta, nao apaga
         // (antes o resultado parcial sumia atras de "escaneando…" e "669 skills" -- caca de 15/10)
-        let carried = status.isEmpty || status == lastScanStatus || status == "escaneando…" ? nil : status
+        let carried = status.isEmpty || status == lastScanStatus || status == "escaneando…" || status == "pronto" ? nil : status
         status = carried ?? "escaneando…"; scanning = true
         defer {
             if gen == generation {
