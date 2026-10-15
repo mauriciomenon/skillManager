@@ -48,20 +48,22 @@ extension Model {
             let linkBatch = UUID().uuidString
             if !p.removals.isEmpty, let db {
                 let include: Set<ToolRemovalPlan.Action> = [.removeLink, .removeBrokenLink, .trashCopy, .trashOwnFolder]
-                var links = 0, trashed = 0, refused: [String] = []
+                var links = 0, trashed = 0, refused: [String] = [], done: [ToolRemovalPlan] = []
                 for (tool, dirs) in p.removals.sorted(by: { $0.key < $1.key }) {
                     do {
                         let rp = try await db.toolRemovalPlan(tool: tool, dirs: dirs)
                         refused += rp.entries(.cannot).map { "\($0.dir) → \(tool): \($0.detail)" }
                         let r = try await db.applyToolRemoval(rp, include: include, batch: linkBatch)
                         links += r.linksRemoved; trashed += r.trashed; refused += r.refused
-                        try await rememberRemoval(rp, include: include)
+                        done.append(rp)
                     } catch { refused.append("\(tool): \(error)") }
                 }
                 if links + trashed > 0 { lastBatchConfigOnly = false }
                 note("grade: \(links) atalho(s) removido(s), \(trashed) pasta(s) no lixo do app" + (refused.isEmpty ? "" : "; \(refused.count) recusada(s): \(refused.prefix(3).joined(separator: "; "))"))
                 await logSafely("info", "grade removeu: \(links) atalhos, \(trashed) pastas" + (refused.isEmpty ? "" : "; recusas: \(refused.joined(separator: "; "))"))
                 await rescan(); await refreshActions()
+                // DEPOIS do rescan (so marca onde a ferramenta de fato deixou de ver a skill)
+                for rp in done { do { try await rememberRemoval(rp, include: include) } catch { note("\(rp.tool): tirada não registrada: \(error)") } }
             }
             if !its.isEmpty {
                 proposal = Proposal(kind: .removeMisplaced, items: its, plan: merged,

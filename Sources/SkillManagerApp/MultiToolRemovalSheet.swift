@@ -83,8 +83,9 @@ struct MultiToolRemovalSheet: View {
         .onAppear { chosen = (model.multiRemovalPreset.isEmpty ? model.criteria.tools : model.multiRemovalPreset).intersection(tools); model.multiRemovalPreset = [] }
         .task(id: chosen) {
             loading = true
-            plans = await model.multiToolPlans(items, tools: chosen.sorted())
-            loading = false
+            let p = await model.multiToolPlans(items, tools: chosen.sorted())
+            guard !Task.isCancelled else { return }   // selecao mudou no meio: o plano velho nao pode aparecer
+            plans = p; loading = false
         }
     }
 

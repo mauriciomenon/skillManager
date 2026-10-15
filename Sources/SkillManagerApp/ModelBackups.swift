@@ -54,6 +54,8 @@ extension Model {
     /// Restaura o lock de um snapshot (so `lock`): valida manifesto e bytes, guarda o estado atual antes (tambem reversivel).
     func restoreLock(from row: BackupRow) {
         confirmingLockRestore = nil
+        // o CLI escreve o lock: restaurar junto perderia o que ele acabou de gravar
+        guard !running else { status = "o `skills` está rodando e escreve o lock: restaure depois que ele terminar"; return }
         Task {
             do {
                 let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))

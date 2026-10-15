@@ -329,6 +329,7 @@ import SkillCore
     func applyRebuild(_ plan: LockRebuildPlan, names: Set<String>) {
         guard let db else { return }
         rebuilding = nil
+        guard !running else { status = "o `skills` está rodando e escreve o lock: reconstrua depois que ele terminar"; return }
         var p = plan; p.add = plan.add.filter { names.contains($0.name) }
         guard !p.add.isEmpty else { return }
         Task {
