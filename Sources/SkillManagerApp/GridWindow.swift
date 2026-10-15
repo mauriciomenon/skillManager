@@ -33,6 +33,12 @@ struct GridWindow: View {
         return onlyFavorites && !f.isEmpty ? tools.indices.filter { f.contains(tools[$0]) } : Array(tools.indices)
     }
     private var gridWidth: CGFloat { CGFloat(cols.count) * cellWidth }
+    /// Nome legivel da ferramenta (o id "codex-home" vira "Codex (~/.codex)"); id desconhecido fica como esta.
+    static let names = Dictionary(Harnesses.everything.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+    static func label(_ id: String) -> String {
+        if id.hasSuffix(":system") { return label(String(id.dropLast(7))) + " · embutidas" }   // root `<tool>:system` do Scanner
+        return names[id] ?? id
+    }
     /// Nome inclinado a -60 graus avanca para a DIREITA da propria coluna (ate headerHeight/tan 60): sem esta folga o Canvas cortava
     /// os nomes das ultimas colunas.
     private var labelOverhang: CGFloat { headerHeight / tan(.pi / 3) + 8 }
@@ -94,7 +100,7 @@ struct GridWindow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Cada clique avança: ligada → desligada na config (com backup) → removida → ligada. Remover tira o atalho; cópia ou pasta própria vai para o lixo do app (Application Support/SkillManager/trash, com diário) — dá para devolver com “Desfazer último”. Onde a ferramenta lê a pasta global direto, só dá para desligar na config. Nada muda até “Aplicar”. Clique direito no nome da skill ou da ferramenta: linha ou coluna inteira.")
+            Text("Cada clique avança: ligada → desligada na config (com backup) → removida → ligada. Remover tira o atalho; cópia ou pasta própria vai para o lixo do app (Application Support/SkillManager/trash, com diário) — dá para devolver com “Desfazer último”. Nome em destaque = a ferramenta lê a pasta global (~/.agents/skills) direto: ali só dá para desligar na config dela. Nada muda até “Aplicar”. Clique direito no nome da skill ou da ferramenta: linha ou coluna inteira.")
                 .font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 14) {
                 TextField("Filtrar skills", text: $search).textFieldStyle(.roundedBorder).frame(width: 240)
@@ -237,7 +243,7 @@ struct GridWindow: View {
                     var c = ctx
                     c.translateBy(x: nameWidth + CGFloat(pos) * cellWidth + cellWidth / 2, y: size.height - 6)
                     c.rotate(by: .degrees(-60))
-                    c.draw(Text(t).font(selCols.contains(col) ? .caption2.weight(.bold) : .caption2)
+                    c.draw(Text(Self.label(t)).font(selCols.contains(col) ? .caption2.weight(.bold) : .caption2)
                         .foregroundStyle(selCols.contains(col) || direct.contains(t) ? skin.accent : skin.fg), at: .zero, anchor: .leading)
                 }
             }

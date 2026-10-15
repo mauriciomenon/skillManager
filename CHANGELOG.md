@@ -10,6 +10,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões s
 ### Fixed
 - Tirar uma skill de uma ferramenta cuja pasta é a mesma de outra (ex.: `~/.bob/skills` atalho para `~/.augment/skills`)
   agora é recusado com o motivo; antes tirava das duas.
+- Grade: colunas com o nome da ferramenta em vez do id (`codex-home` → "Codex (~/.codex)", `codex-home:system` →
+  "… · embutidas"); a legenda diz que nome em destaque = lê a pasta global `~/.agents/skills` direto.
 
 ## [0.2.0] - 2026-10-14
 
