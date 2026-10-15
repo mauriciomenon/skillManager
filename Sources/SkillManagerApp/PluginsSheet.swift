@@ -5,6 +5,9 @@ import SkillCore
 /// numa edicao com backup; as pastas dos plugins nunca sao tocadas. O Claude so le de novo ao reiniciar.
 struct PluginsSheet: View {
     let model: Model
+    /// Aba da interface nova (nao folha): `dismiss()` ali FECHAVA a janela inteira (caca de 15/10). Na aba: descartar/aplicar
+    /// so limpa as marcacoes.
+    var inTab = false
     @Environment(\.skin) private var skin
     @Environment(\.dismiss) private var dismiss
     @State private var wanted: [String: Bool] = [:]
@@ -44,12 +47,17 @@ struct PluginsSheet: View {
             HStack {
                 Text("\(model.claudePlugins.filter(\.enabled).count) de \(model.claudePlugins.count) ligados").font(.caption).foregroundStyle(skin.muted)
                 Spacer()
-                Button("Cancelar", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Aplicar (\(changes.count))") { model.setClaudePlugins(changes); dismiss() }
-                    .keyboardShortcut(.defaultAction).disabled(changes.isEmpty)
+                if inTab {
+                    Button("Descartar marcações") { wanted = [:] }.disabled(changes.isEmpty)
+                    Button("Aplicar (\(changes.count))") { model.setClaudePlugins(changes); wanted = [:] }.disabled(changes.isEmpty)
+                } else {
+                    Button("Cancelar", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                    Button("Aplicar (\(changes.count))") { model.setClaudePlugins(changes); dismiss() }
+                        .keyboardShortcut(.defaultAction).disabled(changes.isEmpty)
+                }
             }
         }
-        .padding(20).frame(width: 620)
+        .padding(20).frame(maxWidth: inTab ? .infinity : 620, alignment: .leading).frame(width: inTab ? nil : 620)
         .task { await model.loadClaudePlugins() }
     }
 }

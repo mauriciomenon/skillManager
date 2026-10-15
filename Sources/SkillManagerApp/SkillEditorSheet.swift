@@ -9,7 +9,6 @@ struct SkillEditorSheet: View {
     let model: Model
     let item: CatalogItem
     @Environment(\.skin) private var skin
-    @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var original = ""
     @State private var readError: String?
@@ -57,7 +56,6 @@ struct SkillEditorSheet: View {
                 Button("Mostrar no Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.key).appendingPathComponent("SKILL.md")]) }
                 Spacer()
                 Button("Desfazer alterações") { text = original; descDraft = Frontmatter.parse(original).fields["description"] ?? "" }.disabled(text == original)
-                Button("Fechar") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(saving ? "Salvando…" : "Salvar (\(item.realCopies) cópia\(item.realCopies > 1 ? "s" : ""))") { save() }
                     .keyboardShortcut(.defaultAction).disabled(text == original || !blockers.isEmpty || saving || readError != nil)
             }.controlSize(.regular)

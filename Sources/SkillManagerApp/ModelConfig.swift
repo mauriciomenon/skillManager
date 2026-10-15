@@ -12,17 +12,28 @@ extension Model {
         for f in ToolConfig.jsonFamilies { seen[f.family] = Set(seenBy(items, f.family).flatMap { [$0.dir, $0.name] }) }
         let home = FileManager.default.homeDirectoryForCurrentUser
         let projects = approvedFolders.filter { $0.kind == .project }.map(\.path)   // config de projeto: so de projeto aprovado
-        do {
-            let (r, p, j) = try await Task.detached {
-                (try ToolConfig.refs(home: home, claudeSkills: claudeSees, projects: projects), try ToolConfig.disabledPluginRoots(home: home),
-                 ToolConfig.jsonRefs(home: home, seen: seen, projects: projects))
-            }.value
-            // JSON ilegivel (ex.: com comentarios) de UMA ferramenta: mantem o ultimo estado lido so dela; as outras seguem
-            // leitura parcial (global ok, projeto ilegivel): o que foi relido agora vence; o antigo so entra se nao repete o id
-            let fresh = r + j.refs, ids = Set(fresh.map(\.id))
-            let kept = configRefs.filter { ($0.family.map { j.failed[$0] != nil } ?? false) && !ids.contains($0.id) }
-            configRefs = fresh + kept;disabledPluginRoots = p; configRefsError = nil; jsonConfigErrors = j.failed
-        } catch { configRefsError = "\(error)" }   // config ilegivel: dizer, e MANTER o ultimo estado lido (vazio faria tudo parecer "ligado")
+        // Cada fonte por si: um settings.json do Claude ilegivel nao pode descartar o que foi lido do Gemini/OpenCode/... (antes um
+        // `try` unico jogava tudo fora e, na primeira abertura, tudo parecia "ligado" -- caca de 15/10).
+        let (r, p, j) = await Task.detached {
+            (Result { try ToolConfig.refs(home: home, claudeSkills: claudeSees, projects: projects) },
+             Result { try ToolConfig.disabledPluginRoots(home: home) },
+             ToolConfig.jsonRefs(home: home, seen: seen, projects: projects))
+        }.value
+        var errors: [String] = []
+        var fresh = j.refs
+        switch r {   // Claude/Codex ilegivel: dizer, e MANTER o ultimo estado lido deles (vazio faria tudo parecer "ligado")
+        case .success(let x): fresh += x
+        case .failure(let e): errors.append("Claude/Codex: \(e)"); fresh += configRefs.filter { $0.family == nil }
+        }
+        switch p {
+        case .success(let x): disabledPluginRoots = x
+        case .failure(let e): errors.append("plugins do Claude: \(e)")
+        }
+        // JSON ilegivel (ex.: com comentarios) de UMA ferramenta: mantem o ultimo estado lido so dela; as outras seguem
+        // leitura parcial (global ok, projeto ilegivel): o que foi relido agora vence; o antigo so entra se nao repete o id
+        let ids = Set(fresh.map(\.id))
+        let kept = configRefs.filter { ($0.family.map { j.failed[$0] != nil } ?? false) && !ids.contains($0.id) }
+        configRefs = fresh + kept; configRefsError = errors.isEmpty ? nil : errors.joined(separator: "; "); jsonConfigErrors = j.failed
         setItems(items)
     }
     /// Nomes desligados no Claude Code (`skillOverrides` = "off").

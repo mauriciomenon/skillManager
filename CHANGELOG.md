@@ -20,6 +20,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões s
 - Pasta global esvaziada de propósito (desinstalou a última skill): o app agora pergunta e, confirmado, atualiza a lista.
   Antes o scan era recusado para sempre e a skill removida ficava na lista.
 - Tema: Enter com o campo vazio não apaga mais o tema (remover é só pelo botão "Remover tema").
+- Editor do SKILL.md: arquivo com BOM agora salva (antes sempre dava "o arquivo mudou") e mantém o BOM.
+- Interface nova: "Aplicar"/Esc na aba Plugins e "Fechar"/Esc na aba Editor fechavam a janela inteira.
+- Um settings.json do Claude ilegível não apaga mais o estado lido das outras ferramentas (Gemini, OpenCode...).
 
 ### Added
 - Botão "Instalar skill…" no topo da interface nova.
