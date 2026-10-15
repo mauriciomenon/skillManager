@@ -37,6 +37,8 @@ Primeira versão para uso diário. Junta todo o trabalho desde o esqueleto inici
   skill atingida em `skill-archive/<nome>/<ISO>.json`; o detalhe da skill lista as versões com **Copiar SKILL.md**.
 - **Conferência depois do update**: depois de `skills update`/`add`, o relatório e a barra de estado dizem quais skills
   saíram do lock ou ficaram sem SKILL.md válido na pasta global.
+- **Exportar prompt para IA** no clique direito da skill: melhorar, corrigir (com os avisos do app) ou avaliar se é seguro
+  apagar; Markdown com os dados da skill e o SKILL.md (até 64 KB), copiado e com opção de salvar `.md`. Nada é enviado.
 - `skillctl` (somente leitura): `doctor`, `plan`, `outdated`, `state-backup`, `state-restore`.
 - Empacotamento sem Xcode: `scripts/package_app.sh` gera `build/SkillManager.app` com ícone.
 

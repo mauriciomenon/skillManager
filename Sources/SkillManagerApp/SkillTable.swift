@@ -85,7 +85,7 @@ struct SkillTable: View {
                     if seen.count > off.count { Button("Desligar só no \(name) (\(seen.count - off.count))") { model.setConfigOff(seen, family: fam, off: true) } }
                     if !off.isEmpty { Button("Religar no \(name) (\(off.count))") { model.setConfigOff(off, family: fam, off: false) } }
                 }
-                if picked.count == 1 { Button("Ler e corrigir o SKILL.md…") { model.openDoc = Model.ItemGroup(items: picked) } }
+                if picked.count == 1 { Button("Ler e corrigir o SKILL.md…") { model.openDoc = Model.ItemGroup(items: picked) }; AIPromptMenu(model: model, item: i) }
             }
         }
         .onAppear { if let c = try? JSONDecoder().decode(TableColumnCustomization<CatalogItem>.self, from: columnsData) { columns = c } }   // preferencia de tela: invalida = padrao

@@ -142,6 +142,11 @@ e o detalhe da skill oferece **Ligar neste projeto…** e **Tirar deste projeto�
 - **Proteger**: nenhuma ação tira a skill de ferramenta nem a desinstala.
 - **Instalar skill…** e **Desinstalar de todas as ferramentas…**: pelo CLI `skills`.
 - Aba **Editor**: o SKILL.md inteiro, com validação do cabeçalho antes de salvar.
+- **Exportar prompt para IA** (clique direito na linha da skill, nas duas interfaces): **Melhorar a skill…**,
+  **Corrigir a skill…** (com os avisos do app) e **Apagar a skill…** (pede à IA para avaliar dependências, duplicatas e
+  ferramentas e dar os passos seguros, sem apagar nada). O prompt em Markdown traz nome, caminhos, origem, ferramentas,
+  avisos e o SKILL.md (até 64 KB); vai para a área de transferência e, se quiser, para um `.md` (**Salvar .md…**).
+  O app nunca envia o texto a lugar nenhum.
 
 ## Modelo de segurança
 

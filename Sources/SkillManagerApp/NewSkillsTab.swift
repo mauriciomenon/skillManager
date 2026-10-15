@@ -79,6 +79,9 @@ struct NewSkillsTab: View {
                     TableColumn("Estado") { i in Text(i.healthTitle).foregroundStyle(skin.muted) }.width(170)
                     TableColumn("Ferramentas") { i in ToolChips(tools: i.harnesses, off: i.configOff) }
                 }
+                .contextMenu(forSelectionType: CatalogItem.ID.self) { ids in
+                    if ids.count == 1, let i = model.items.first(where: { ids.contains($0.id) }) { AIPromptMenu(model: model, item: i) }
+                }
             }.frame(minWidth: 480, maxHeight: .infinity, alignment: .top).padding(.trailing, 6)
 
             Group {
