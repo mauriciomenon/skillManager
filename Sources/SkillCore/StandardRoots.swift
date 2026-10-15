@@ -5,8 +5,12 @@ import Foundation
 public enum StandardRoots {
     public static func all(home: URL = FileManager.default.homeDirectoryForCurrentUser, lock: LockFile = .standard(),
                            env: [String: String] = ProcessInfo.processInfo.environment,
-                           approved: Approved = Approved()) -> [Root] {
-        let depot = Root(tool: "agents", url: lock.skillsDir, required: true)
+                           approved: Approved = Approved(), neverSawLock: Bool = false) -> [Root] {
+        // Maquina nova (o app NUNCA viu um lock, e nao existe nem lock nem pasta global): pasta ausente = vazia, nao "sumiu".
+        // Se o app ja viu um lock, a pasta ausente continua abortando o scan (o incidente de 12/10).
+        let fm = FileManager.default
+        let fresh = neverSawLock && !fm.fileExists(atPath: lock.skillsDir.path) && !fm.fileExists(atPath: lock.url.path)
+        let depot = Root(tool: "agents", url: lock.skillsDir, required: !fresh)
         let catalog = Harnesses.roots(home: home, env: env)
         let extras = approved.candidates.map { Root(tool: $0.tool, url: URL(fileURLWithPath: $0.path)) }
         let projects = approved.projects.flatMap { Harnesses.projectRoots(URL(fileURLWithPath: $0)) }

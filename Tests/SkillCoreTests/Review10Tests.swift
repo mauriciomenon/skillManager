@@ -99,3 +99,11 @@ import Testing
         #expect(p.entries.map(\.action) == [.cannot], "\(t): \(p.entries) \(r.exposures.map { "\($0.tool) \($0.path)" })")
     }
 }
+
+/// Maquina nova: sem pasta global e sem lock, e o app nunca viu lock -> scan NAO aborta. Ja viu lock -> pasta ausente aborta (12/10).
+@Test func missingGlobalFolderAbortsUnlessFreshMachine() {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent("fresh-\(UUID().uuidString)")
+    let lock = LockFile(url: home.appendingPathComponent(".agents/.skill-lock.json"), skillsDir: home.appendingPathComponent(".agents/skills"))
+    #expect(SkillScanner.inspect(StandardRoots.all(home: home, lock: lock, env: [:], neverSawLock: true)).unreadable.isEmpty)
+    #expect(!SkillScanner.inspect(StandardRoots.all(home: home, lock: lock, env: [:], neverSawLock: false)).unreadable.isEmpty)
+}

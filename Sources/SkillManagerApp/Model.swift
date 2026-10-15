@@ -402,7 +402,7 @@ import SkillCore
                 if !configs.isEmpty {
                     do { _ = try configBackup.dailyIfDue(configs) } catch { backupError = (backupError.map { $0 + "; " } ?? "") + "configs: \(error)" }
                 }
-                return Scan(scan: SkillScanner.inspect(StandardRoots.all(lock: lock, approved: approved), lint: rules), lock: insp, backupError: backupError)
+                return Scan(scan: SkillScanner.inspect(StandardRoots.all(lock: lock, approved: approved, neverSawLock: prev == nil), lint: rules), lock: insp, backupError: backupError)
             }.value
             guard gen == generation else { return }  // um rescan mais novo ja foi disparado: este resultado e velho
             if let e = s.backupError { try await db.log("error", "backup do lock falhou: \(e)") } // visivel no log, nao silencioso
