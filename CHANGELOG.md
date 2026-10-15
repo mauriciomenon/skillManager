@@ -1,0 +1,58 @@
+# Changelog
+
+Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões seguem [SemVer](https://semver.org/lang/pt-BR/).
+
+## [0.2.0] - 2026-10-14
+
+Primeira versão para uso diário. Junta todo o trabalho desde o esqueleto inicial.
+
+### Added
+- **Inventário de skills** de cerca de 80 ferramentas (catálogo gerado do upstream do CLI `skills`), da pasta global
+  `~/.agents/skills` e dos plugins do Claude. Cópias idênticas da mesma skill viram um item só (`×N`); origem real
+  (npx skills, plugin, cópia de plugin, embutida, pasta própria de uma ferramenta, desconhecida).
+- **Duas interfaces** no mesmo app: a clássica (3 colunas) e a nova (⇧⌘C) com abas Skills, Saúde, Ferramentas, Plugins,
+  Recuperação, Atualizações, Pastas e projetos, Inventário, Histórico e backups e Editor.
+- **Grade skills × ferramentas** (⇧⌘T) em três estados: ligada → desligada na config → removida. Seleção de várias
+  linhas e colunas, ações em lote, favoritas e exportar TXT/CSV/XLS/JSON. Nada muda até "Aplicar".
+- **Desligar uma skill na config da ferramenta**, sem tirá-la do disco, em 14 ferramentas: Claude Code, Codex, Gemini CLI,
+  Qwen Code, Droid, Copilot CLI, Crush, OpenCode, Kilo Code, Hermes, oh-my-pi, Mistral Vibe, pi e OpenClaw. Também na config
+  de um projeto aprovado. Plugins inteiros do Claude ligam e desligam em "Plugins do Claude…".
+- **Lixo do app** (`~/Library/Application Support/SkillManager/trash`) com diário e botão **Devolver**.
+- **Aba Atualizações**: verifica no GitHub quais skills do lock têm versão nova e atualiza pelo CLI `skills`.
+- **Cópia → atalho**: troca cópias idênticas espalhadas pelas ferramentas por atalhos para a pasta global.
+- **Projetos**: aprovar pastas de projeto, filtrar por projeto, ligar e tirar uma skill global num projeto.
+- Ligar/desligar o atalho de uma skill por ferramenta; tirar de várias ferramentas numa leva; restringir a ferramentas
+  ("Fora da regra"); proteger skill; favoritas; temas.
+- **Editor do SKILL.md** (arquivo inteiro, validação do cabeçalho) e correção rápida de nome e descrição; comparar cópias
+  divergentes.
+- **Saúde**: problemas por tipo com o que o app faz para cada um, regras de nome e descrição configuráveis, orçamento de
+  contexto (tokens) por ferramenta com limite.
+- Busca aproximada ou regex, inclusive no conteúdo do SKILL.md; colunas escolhíveis, agrupar por campo e visões salvas.
+- Instalar, atualizar e desinstalar pelo CLI `skills`, mostrando o comando antes, com conferência do lock antes e depois.
+- Backups verificáveis (manifesto SHA-256, ensaio de restauração) do lock, das configs principais e das decisões do app;
+  restaurar lock e configs com diff; reconstruir o lock a partir da evidência; restaurar skill perdida de cópia conferida
+  pelo hash do lock.
+- Histórico, log, gráficos de evolução; exportar a lista inteira; exportar e importar decisões para outra máquina.
+- `skillctl` (somente leitura): `doctor`, `plan`, `outdated`, `state-backup`, `state-restore`.
+- Empacotamento sem Xcode: `scripts/package_app.sh` gera `build/SkillManager.app` com ícone.
+
+### Changed
+- Pastas tiradas de uma ferramenta vão para o lixo do app, não mais para a Lixeira do macOS.
+- Editar config de ferramenta é textual mínimo: só as linhas da chave mudam; comentários, ordem e recuo ficam.
+- Janela principal de instância única; folhas abrem na janela que as pediu.
+- Textos da interface em português claro (pasta global, atalho, desinstalar), sem jargão.
+
+### Fixed
+- Dez rodadas de revisão externa (Codex, Cursor, Devin, pi, omp, opencode, Hermes, Grok) aplicadas, cada achado conferido
+  no código e os graves com teste de regressão. Entre eles:
+  - nunca mover a pasta global para o lixo, nem quando a pasta de uma ferramenta vira atalho para ela depois do plano;
+  - a grade não tira uma skill de projeto pelo nome (podia tirar outra global com o mesmo nome);
+  - restaurar ou reconstruir o lock recusa enquanto o CLI `skills` está rodando;
+  - histórico que não grava desfaz na hora o que a ação mudou;
+  - editores de TOML, YAML, JSON/JSONC e JSON5 respeitam strings de várias linhas, chaves com aspas e comentários, e recusam
+    o que não entendem;
+  - o cabeçalho do SKILL.md só termina num `---` na coluna 0;
+  - pasta ilegível não vira "vazia" nem "sem SKILL.md"; pasta oculta conhecida pelo lock (`.clawness`) não é órfã;
+  - diário do lixo sobrevive a uma linha cortada no meio;
+  - exportação CSV/XLS sem fórmulas; SKILL.md de terceiros só abre como texto.
+- Desempenho: lista, contagens e grade sem travar (caches, uma view de clique por linha da grade).
