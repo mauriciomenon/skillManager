@@ -162,6 +162,14 @@ extension Model {
                 let rest = keys.subtracting(r.items.map(\.key))
                 if !rest.isEmpty { left.json = (left.json ?? [:]).merging([fam: rest]) { $1 } }
             }
+            // desligadas na config de um PROJETO: religa no mesmo projeto
+            for (proj, fams) in (b.projects ?? [:]).sorted(by: { $0.key < $1.key }) {
+                for (fam, keys) in fams.sorted(by: { $0.key < $1.key }) {
+                    let r = await applyConfigOff(items.filter { keys.contains($0.key) }, family: fam, off: false, project: proj)
+                    let rest = keys.subtracting(r.items.map(\.key))
+                    if !rest.isEmpty { var p = left.projects ?? [:]; p[proj, default: [:]][fam] = rest; left.projects = p }
+                }
+            }
             // o que a leva RELIGOU (ex.: grade removeu uma celula desligada) volta a ficar desligado
             for (fam, keys) in (b.reenabled ?? [:]).sorted(by: { $0.key < $1.key }) {
                 let r = await applyConfigOff(items.filter { keys.contains($0.key) }, family: fam, off: true)

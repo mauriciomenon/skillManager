@@ -82,12 +82,18 @@ struct ConfigBatch: Codable, Equatable {
 
     /// Familia -> chaves que a leva RELIGOU (ex.: remover uma celula "desligada" limpa a linha da config): o desfazer desliga de novo.
     var reenabled: [String: Set<String>]? = nil
+    /// Raiz do projeto -> familia JSON -> chaves desligadas na config DESSE projeto. Opcional: lote antigo ainda decodifica.
+    var projects: [String: [String: Set<String>]]? = nil
 
-    var count: Int { claude.count + codex.count + (json ?? [:]).values.reduce(0) { $0 + $1.count } + (reenabled ?? [:]).values.reduce(0) { $0 + $1.count } }
+    var count: Int {
+        claude.count + codex.count + (json ?? [:]).values.reduce(0) { $0 + $1.count } + (reenabled ?? [:]).values.reduce(0) { $0 + $1.count }
+            + (projects ?? [:]).values.flatMap(\.values).reduce(0) { $0 + $1.count }
+    }
     var isEmpty: Bool { count == 0 }
-    /// Acrescenta o que `applyConfigOff(off: true)` DE FATO desligou nesta familia.
-    mutating func record(_ family: String, _ r: Model.ConfigOffResult) {
+    /// Acrescenta o que `applyConfigOff(off: true)` DE FATO desligou nesta familia (`project`: na config desse projeto).
+    mutating func record(_ family: String, _ r: Model.ConfigOffResult, project: String? = nil) {
         guard !r.items.isEmpty else { return }
+        if let project { var p = projects ?? [:]; p[project, default: [:]][family, default: []].formUnion(r.items.map(\.key)); projects = p; return }
         switch family {
         case "claude-code": claude.formUnion(r.items.map(\.name))
         case "codex": codex.formUnion(r.items.map(\.key)); codexFiles = (codexFiles ?? []).union(r.codexFiles)

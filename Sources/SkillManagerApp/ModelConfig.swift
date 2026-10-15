@@ -27,9 +27,10 @@ extension Model {
     var claudeOff: Set<String> { Set(configRefs.filter { $0.kind == .claudeOverride && $0.value == "off" }.map(\.key)) }
 
     /// Acao DIRETA (painel, aba Skills, menu): desligar vira a "ultima acao" que o Desfazer religa; religar tira do lote o que religou.
-    private func recordDirect(_ r: ConfigOffResult, family: String, off: Bool) {
+    private func recordDirect(_ r: ConfigOffResult, family: String, off: Bool, project: String? = nil) {
         guard !r.items.isEmpty else { return }
-        if off { var b = ConfigBatch(configOnly: true); b.record(family, r); lastConfigBatch = b; return }
+        if off { var b = ConfigBatch(configOnly: true); b.record(family, r, project: project); lastConfigBatch = b; return }
+        if let project { lastConfigBatch.projects?[project]?[family]?.subtract(r.items.map(\.key)); return }
         switch family {
         case "claude-code": lastConfigBatch.claude.subtract(r.items.map(\.name))
         case "codex": lastBatchCodexOff.subtract(r.items.map(\.key))
@@ -43,14 +44,23 @@ extension Model {
     /// Protegida nunca e desligada (religar continua livre). A mensagem e ACRESCENTADA a barra de estado (nao apaga a anterior).
     typealias ConfigOffResult = (items: [CatalogItem], codexFiles: Set<String>)
     @discardableResult
-    func applyConfigOff(_ targets: [CatalogItem], family: String, off: Bool, onlyCodexFiles: Set<String>? = nil) async -> ConfigOffResult {
+    /// `project`: raiz de projeto aprovado = edita a config DO PROJETO (so familias JSON com `project`); o estado global nao conta.
+    func applyConfigOff(_ targets: [CatalogItem], family: String, off: Bool, onlyCodexFiles: Set<String>? = nil, project: String? = nil) async -> ConfigOffResult {
         let codex = family == "codex", claude = family == "claude-code", json = ToolConfig.jsonFamily(family)
-        let name = Self.configName(family), file = Self.configFile(family)
+        let name = Self.configName(family)
         guard codex || claude || json != nil else { return ([], []) }
+        // Claude/Codex/pi/Hermes/OpenClaw: o app nao edita config de projeto deles (pi: `.pi/settings.json` fica de fora, ver ToolConfigJSON)
+        if let project, json?.project == nil {
+            note("\(name): o app não edita config de projeto desta ferramenta (\(URL(fileURLWithPath: project).lastPathComponent)); só a global")
+            return ([], [])
+        }
+        let file = project.flatMap { p in json?.project.map { "\($0) de \(URL(fileURLWithPath: p).lastPathComponent)" } } ?? Self.configFile(family)
+        let refs = configRefs
+        let isOff: (CatalogItem) -> Bool = { i in project.map { self.isProjectConfigOff(i, family, project: $0) } ?? self.isConfigOff(i, family) }
         // so TRANSICOES reais (desligar o que esta ligado / religar o que esta desligado): o desfazer nao pode religar o que ja estava
         // desligado antes; religar respeita a restricao (skill so do Claude nao volta no Codex)
         let allowed: (CatalogItem) -> Bool = { i in i.restrictedTo.map { $0.contains(family) } ?? true }
-        var pick = targets.filter { (!codex || !$0.broken) && (!off || !$0.isProtected) && isConfigOff($0, family) != off && (off || allowed($0)) }
+        var pick = targets.filter { (!codex || !$0.broken) && (!off || !$0.isProtected) && isOff($0) != off && (off || allowed($0)) }
         // Religar no Claude pela CAUSA: tira o override pelo nome E pela pasta; desligada pelo PLUGIN nao volta editando skillOverrides
         let offKeys = ToolConfig.claudeOffKeys(configRefs)
         let cause = { (i: CatalogItem) in ToolConfig.claudeOffCause(i, offKeys: offKeys, disabledPluginRoots: self.disabledPluginRoots) }
@@ -67,12 +77,11 @@ extension Model {
         // gravar a copia que so o Claude ve deixaria entrada orfa no config.toml
         // e so as copias que MUDAM (desligar pula a ja desligada a mao; o desfazer religa so o que a leva desligou)
         // religar pela CAUSA: tira o nome E a pasta (Claude: chaves de override; JSON: entradas da lista)
-        let refs = configRefs
         // pi desliga por caminho (`ToolConfig.offKey`); as outras pelo nome
         let names = off ? Set(pick.map { i in json.map { ToolConfig.offKey(i, family: $0, home: home) } ?? i.name })
             // so as chaves da CAUSA (o nome entra so se e a causa): tirar o nome sempre religava tambem uma homonima desligada a mao
             : Set(pick.flatMap { i -> [String] in
-                let c = Array(claude ? cause(i).keys : ToolConfig.jsonOffCause(i, family: family, refs: refs))
+                let c = Array(claude ? cause(i).keys : ToolConfig.jsonOffCause(i, family: family, refs: refs, project: project))
                 return c.isEmpty ? [i.name] : c
             })
         let files = ToolConfig.codexFiles(copies: pick.flatMap(\.codexCopies), off: off, refs: refs, only: onlyCodexFiles)
@@ -80,7 +89,7 @@ extension Model {
         do {
             try await configWriter.run {
                 if codex { try ToolConfig.setCodexOff(files, off: off, home: home, backup: backup) }
-                else if let json { try ToolConfig.setJSONOff(names, off: off, family: json, home: home, backup: backup) }
+                else if let json { try ToolConfig.setJSONOff(names, off: off, family: json, home: home, backup: backup, project: project.map { URL(fileURLWithPath: $0) }) }
                 else { try ToolConfig.setClaudeOff(names, off: off, home: home, backup: backup) }
             }
         } catch {
@@ -89,7 +98,7 @@ extension Model {
             return ([], [])
         }
         msg.append("\(pick.count) skill(s) \(off ? "desligada(s)" : "religada(s)") no \(name) (\(file); backup feito antes). Reinicie o \(name) para valer.")
-        await logSafely("info", "\(family) \(off ? "off" : "on"): \(names.sorted().joined(separator: ", "))")
+        await logSafely("info", "\(family) \(off ? "off" : "on")\(project.map { " (projeto \($0))" } ?? ""): \(names.sorted().joined(separator: ", "))")
         await loadConfigRefs()
         return (pick, codex && off ? files : [])
     }
@@ -109,9 +118,13 @@ extension Model {
     /// So as que essa ferramenta enxerga (desligar o que ela nem ve viraria "entrada orfa" na config).
     func seenBy(_ items: [CatalogItem], _ family: String) -> [CatalogItem] { items.filter { $0.harnesses.contains { $0.hasPrefix(family) } } }
     /// Desliga/religa SO nessa ferramenta (config dela, com backup). Nao mexe em pasta, link, lock nem outras ferramentas.
-    func setConfigOff(_ targets: [CatalogItem], family: String, off: Bool) {
+    func setConfigOff(_ targets: [CatalogItem], family: String, off: Bool, project: String? = nil) {
         let t = seenBy(targets, family)
-        Task { recordDirect(await applyConfigOff(t, family: family, off: off), family: family, off: off) }
+        Task { recordDirect(await applyConfigOff(t, family: family, off: off, project: project), family: family, off: off, project: project) }
+    }
+    /// Desligada na config DESTE projeto (familia JSON com config de projeto). Independe do estado global (`configOff`).
+    func isProjectConfigOff(_ i: CatalogItem, _ family: String, project: String) -> Bool {
+        !ToolConfig.jsonOffCause(i, family: family, refs: configRefs, project: project).isEmpty
     }
 
     // MARK: Plugins do Claude (`enabledPlugins`)
