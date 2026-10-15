@@ -21,7 +21,10 @@ public enum SkillsCLI {
     /// Pastas procuradas alem do PATH (um app GUI herda um PATH minimo, sem Homebrew/bun/pnpm).
     static func searchDirs(env: [String: String], home: URL, includeSystem: Bool = true) -> [URL] {
         // So entradas ABSOLUTAS do PATH: "." ou "bin" seriam resolvidos contra o diretorio atual e executariam binario de repo nao confiavel.
-        let fromPath = (env["PATH"] ?? "").split(separator: ":").filter { $0.hasPrefix("/") }.map { URL(fileURLWithPath: String($0)) }
+        // E nunca `<projeto>/node_modules/.bin` (direnv, `npm exec`, app aberto pelo terminal): ali o binario e do PROJETO e virava
+        // "instalado e confiavel", executado com --version e com GITHUB_TOKEN (caca de 15/10). Projeto so pelo caminho `projectLocal`.
+        let fromPath = (env["PATH"] ?? "").split(separator: ":").filter { $0.hasPrefix("/") && !$0.hasSuffix("/node_modules/.bin") && !$0.hasSuffix("/node_modules/.bin/") }
+            .map { URL(fileURLWithPath: String($0)) }
         let names: [String] = (includeSystem ? ["/opt/homebrew/bin", "/usr/local/bin"] : []) + [".bun/bin", "Library/pnpm", ".local/bin", ".npm-global/bin", ".volta/bin"]
         let extra = names.map { $0.hasPrefix("/") ? URL(fileURLWithPath: $0) : home.appendingPathComponent($0) }
         var seen = Set<String>()
@@ -125,7 +128,10 @@ public enum SkillsCLI {
     public static func childEnvironment(from env: [String: String], home: URL = FileManager.default.homeDirectoryForCurrentUser,
                                         forwardTokens: Bool = false) -> [String: String] {
         var keep = ["HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",
-                    "CODEX_HOME", "CLAUDE_CONFIG_DIR", "VIBE_HOME", "HERMES_HOME", "AUTOHAND_HOME", "GROK_HOME", "SARVAM_HOME"]
+                    "CODEX_HOME", "CLAUDE_CONFIG_DIR", "VIBE_HOME", "HERMES_HOME", "AUTOHAND_HOME", "GROK_HOME", "SARVAM_HOME",
+                    // rede do usuario: sem proxy/CA/agente SSH o `skills add` falhava no app e funcionava no terminal (caca de 15/10)
+                    "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy", "ALL_PROXY", "all_proxy",
+                    "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR", "SSH_AUTH_SOCK"]
         if forwardTokens { keep += ["GITHUB_TOKEN", "GH_TOKEN"] }
         var out = env.filter { keep.contains($0.key) }
         out["PATH"] = (searchDirs(env: env, home: home).filter { isTrustedPath($0) }.map(\.path) + ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]).joined(separator: ":")

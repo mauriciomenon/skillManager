@@ -513,6 +513,8 @@ private func fakeExe(_ dir: URL, _ name: String, _ body: String) throws -> URL {
     #expect(SkillsCLI.choose(found, trustProjectLocal: true)?.kind == .projectLocal)
     #expect(SkillsCLI.searchDirs(env: ["PATH": ".:rel:/abs"], home: home, includeSystem: false).filter { $0.path.hasSuffix("/abs") }.count == 1
         && !SkillsCLI.searchDirs(env: ["PATH": ".:rel"], home: home, includeSystem: false).contains { $0.lastPathComponent == "rel" })  // PATH relativo ignorado
+    // caca de 15/10: node_modules/.bin de projeto no PATH nunca vira lancador "instalado"
+    #expect(SkillsCLI.searchDirs(env: ["PATH": "/repo/node_modules/.bin:/abs"], home: home, includeSystem: false).map(\.path) .filter { $0.contains("node_modules") }.isEmpty)
     #expect(found.filter { $0.kind == .installed }.compactMap(\.version).sorted() == ["1.5.0", "1.7.2"])
     #expect(SkillsCLI.versionSkew(found).keys.sorted() == ["1.5.0", "1.7.2", "1.8.0"])         // versoes divergentes sao reportadas
     let npx = try #require(found.first { $0.kind == .runnerNpx })
