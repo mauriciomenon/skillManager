@@ -2,7 +2,7 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
-## [Unreleased]
+## [0.2.2] - 2026-10-15
 
 ### Fixed
 - "Instalar skill…": Enter com o campo vazio não roda mais o CLI com origem vazia (antes dava "comando recusado").
