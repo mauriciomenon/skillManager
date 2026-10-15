@@ -279,12 +279,17 @@ public enum GuardedRun {
         if launcher.downloadsCode, !allowDownloading { throw Refused.launcherNeedsConfirmation(launcher.argv.joined(separator: " ")) }
         let argv = try validatedArgv(launcher, trustProjectLocal: trustProjectLocal)
         let pre = lock.inspect(previousCount: baseline)
-        guard case .ok(let n) = pre.integrity else { throw Refused.lockNotOk(pre.integrity) }   // lock ruim: nao piorar
-        let saved = try backup.snapshot([lock.url], reason: "pre-skills-cli", validate: LockFile.isValidLock)
+        let op = command.argv.first ?? ""
+        // Maquina nova: sem lock E sem pasta global com conteudo, o primeiro `add` e o que cria o lock. Lock ausente com skills na pasta
+        // (o incidente de 12/10) continua recusado: ali rodar o CLI pode piorar. Pasta ilegivel -> nil -> existe -> NAO e nova (falha fechada).
+        let fresh = op == "add" && pre.integrity == .missing && (try? FileManager.default.contentsOfDirectory(atPath: lock.skillsDir.path))
+            .map { $0.allSatisfy { $0 == ".DS_Store" } } ?? !FileManager.default.fileExists(atPath: lock.skillsDir.path)
+        let n: Int
+        if case .ok(let c) = pre.integrity { n = c } else if fresh { n = 0 } else { throw Refused.lockNotOk(pre.integrity) }   // lock ruim: nao piorar
+        let saved = fresh ? nil : try backup.snapshot([lock.url], reason: "pre-skills-cli", validate: LockFile.isValidLock)
         // O lock pode ter mudado entre a checagem e o backup (escrita nao atomica de outro processo): o backup so vale se ainda for o mesmo.
         guard lock.inspect(previousCount: baseline).integrity == pre.integrity else { throw Refused.lockChangedDuringPrecheck }
         // Arquivo da skill (texto do SKILL.md + entrada do lock) ANTES de update/remove; falha ao gravar = o comando nao roda.
-        let op = command.argv.first ?? ""
         let lockNames = (pre.snapshot?.entries.keys).map { Array($0).sorted() } ?? []
         let targets = command.targets.isEmpty ? lockNames : command.targets
         var archived: [URL] = []
@@ -300,11 +305,11 @@ public enum GuardedRun {
             if command.expectedRemovals > 0 { suspect = count < allowedMin }
             else { suspect = (n >= 4 && count * 2 < n) || (n > 0 && count == 0) }
             destroyed = suspect && count == 0 && n > 0
-        case .invalid, .missing: suspect = true; destroyed = true
+        case .invalid, .missing: suspect = true; destroyed = !fresh   // maquina nova: nao havia lock para restaurar
         case .unreadable, .oldVersion, .newerVersion, .shrunk: suspect = true   // nao e a assinatura de destruicao: decisao do usuario
         }
         var restored = false
-        if destroyed, autoRestore {
+        if destroyed, autoRestore, let saved {
             try lock.restore(from: saved, backup: backup)        // backup validado de antes; o estado destruido tambem fica guardado
             restored = true
             post = lock.inspect()

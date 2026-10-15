@@ -43,3 +43,20 @@ private func setup() throws -> (base: URL, lock: LockFile) {
     #expect(big.skillMD == nil && big.skillMDBytes! > SkillArchive.maxText && big.note != nil && big.source == "o/big")
     #expect(throws: (any Error).self) { try SkillArchive.save(["../x"], op: "remove", lock: lf, root: root) }   // nome nunca sai da pasta
 }
+
+/// Maquina nova (sem lock, pasta global vazia): o primeiro `add` roda e cria o lock. Sem lock COM skills na pasta: recusa (12/10).
+@Test func firstAddRunsOnFreshMachineButMissingLockWithSkillsIsRefused() async throws {
+    let fm = FileManager.default
+    let base = fm.temporaryDirectory.appendingPathComponent("fresh-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: base) }
+    let lf = LockFile(url: base.appendingPathComponent("l.json"), skillsDir: base.appendingPathComponent("skills"))
+    let exe = base.appendingPathComponent("bin/skills")
+    try fm.createDirectory(at: exe.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("#!/bin/sh\nmkdir -p '\(lf.skillsDir.path)/a'\nprintf -- '---\\nname: a\\ndescription: d\\n---\\n' > '\(lf.skillsDir.path)/a/SKILL.md'\nprintf '{\"version\":3,\"skills\":{\"a\":{\"source\":\"o/a\"}}}' > '\(lf.url.path)'\n".utf8).write(to: exe)
+    try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: exe.path)
+    let launcher = SkillsLauncher(kind: .installed, argv: [exe.path], origin: "teste", version: "1.0.0")
+    let r = try await GuardedRun.run(try SkillsCommands.add(source: "o/a"), launcher: launcher, lock: lf, backup: Backup(root: base.appendingPathComponent("bk")))
+    #expect(r.backup == nil && !r.suspect && r.missingAfter.isEmpty)
+    try fm.removeItem(at: lf.url)   // lock some com a skill ainda na pasta
+    await #expect(throws: (any Error).self) { try await GuardedRun.run(try SkillsCommands.add(source: "o/b"), launcher: launcher, lock: lf, backup: Backup(root: base.appendingPathComponent("bk"))) }
+}
