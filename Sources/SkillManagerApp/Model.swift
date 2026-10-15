@@ -123,6 +123,7 @@ import SkillCore
     var suggestions: [Suggestion] = []
     var selection: Set<String> = [] { didSet { if selection != oldValue { Task { await loadDetail() } } } }
     var detail: CatalogDetail?
+    var detailID: String?   // a que skill o `detail` (ou o carregamento em curso) pertence
     var paletteName: String? = nil          // nil = visual nativo do macOS
     var status = "pronto"
     var scanning = false

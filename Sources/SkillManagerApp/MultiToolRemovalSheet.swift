@@ -80,7 +80,8 @@ struct MultiToolRemovalSheet: View {
             }
         }
         .padding(20).frame(width: 760)
-        .onAppear { chosen = (model.multiRemovalPreset.isEmpty ? model.criteria.tools : model.multiRemovalPreset).intersection(tools); model.multiRemovalPreset = [] }
+        // filtro de ferramentas da CLASSICA so pre-marca quando a folha vem dela (da interface nova vinha marcado sem o usuario ver o filtro)
+        .onAppear { chosen = (model.multiRemovalPreset.isEmpty && model.activeUI == .classic ? model.criteria.tools : model.multiRemovalPreset).intersection(tools); model.multiRemovalPreset = [] }
         .task(id: chosen) {
             loading = true
             let p = await model.multiToolPlans(items, tools: chosen.sorted())

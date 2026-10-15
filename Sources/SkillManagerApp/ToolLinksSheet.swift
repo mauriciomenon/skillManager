@@ -14,14 +14,10 @@ struct ToolLinksSheet: View {
     @State private var on: Set<String> = []
     @State private var query = ""
 
-    /// Ferramentas que leem a pasta global DIRETO: sempre veem a skill, nao ha atalho para criar/remover.
-    private var direct: Set<String> {
-        let depot = LockFile.standard().skillsDir.resolvingSymlinksInPath().path
-        return Set((model.detail?.exposures ?? []).compactMap { e -> String? in
-            guard let p = e["path"]?.string, let t = e["tool"]?.string else { return nil }
-            return URL(fileURLWithPath: p).deletingLastPathComponent().resolvingSymlinksInPath().path == depot ? t : nil
-        })
-    }
+    /// Ferramentas que leem a pasta global DIRETO: sempre veem a skill, nao ha atalho para criar/remover. Calculado UMA vez, fora da
+    /// main thread (`model.directTools`, o mesmo da grade). Antes vinha de `model.detail` -- o detalhe da CLASSICA, de outra skill
+    /// quando a folha abria pela interface nova -- e resolvia atalhos a cada redesenho (caca de 15/10).
+    @State private var direct: Set<String> = []
     private var initial: Set<String> { Set(item.harnesses) }
     /// Fora da restricao ("so estas ferramentas"): ligar criaria na hora o alerta "fora da regra". O plano tambem recusa.
     private func outside(_ t: String) -> Bool {
@@ -73,5 +69,6 @@ struct ToolLinksSheet: View {
         .padding(20)
         .frame(width: 520, height: 560)
         .onAppear { on = initial }
+        .task { direct = await model.directTools() }
     }
 }

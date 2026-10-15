@@ -167,6 +167,9 @@ extension Model {
     func loadDetail() async {
         guard let db, let item = selected else { detail = nil; return }
         let id = item.id
+        // detalhe de OUTRA skill nao fica na tela enquanto este carrega (avisos/"Tirar so de X" da anterior sob o nome da nova)
+        if detailID != id { detail = nil }   // mesma skill (rescan): mantem, sem piscar
+        detailID = id
         do {
             let d = try await db.detail(of: item)
             if selected?.id == id { detail = d }

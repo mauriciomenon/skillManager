@@ -124,6 +124,8 @@ struct CandidateRow: View {
 
 struct RecoveryView: View {
     @Bindable var model: Model
+    /// Aba da interface nova: a janela ja tem a barra de status (duas = dois "Revisar…" e dois "Desfazer").
+    var statusBar = true
     @Environment(\.skin) private var skin
 
     var body: some View {
@@ -146,7 +148,7 @@ struct RecoveryView: View {
         .overlay {
             if model.lostNames.isEmpty { ContentUnavailableView("Nada a recuperar", systemImage: "checkmark.circle", description: Text("A pasta global tem tudo o que o lock conhece (ou não há cópia em outro lugar).")) }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { StatusBar(model: model) }
+        .safeAreaInset(edge: .bottom, spacing: 0) { if statusBar { StatusBar(model: model) } }
         .navigationSplitViewColumnWidth(min: 340, ideal: 520)
     }
 }
