@@ -165,17 +165,23 @@ public enum SkillsCommands {
     }
     /// Comando JA VALIDADO: so estas funcoes constroem um `Command`, e o `GuardedRun` so aceita ele (nunca argv cru).
     /// `expectedRemovals`: quantas skills este comando deve tirar do lock (0 = nenhuma): o pos-check usa isso.
+    /// `targets`: nomes que o comando atinge (vazio no `update` = todas do lock): o `GuardedRun` arquiva antes e confere depois.
     public struct Command: Sendable, Equatable {
         public let argv: [String]
         public let expectedRemovals: Int
-        fileprivate init(_ argv: [String], removals: Int = 0) { self.argv = argv; self.expectedRemovals = removals }
+        public let targets: [String]
+        fileprivate init(_ argv: [String], removals: Int = 0, targets: [String] = []) { self.argv = argv; self.expectedRemovals = removals; self.targets = targets }
     }
 
-    public static func update(names: [String] = []) throws -> Command { Command(["update", "-g", "-y"] + (try names.map { try safe($0, allowLeadingDot: true) })) }
+    public static func update(names: [String] = []) throws -> Command {
+        let n = try names.map { try safe($0, allowLeadingDot: true) }
+        return Command(["update", "-g", "-y"] + n, targets: n)
+    }
     public static func add(source: String) throws -> Command { Command(["add", try safe(source), "-g", "-y", "--json"]) }
     public static func remove(names: [String]) throws -> Command {
         guard !names.isEmpty else { throw Invalid.argument("(vazio)") }   // erro tipado, nunca crash do app
-        return Command(["remove", "-g", "-y"] + (try names.map { try safe($0, allowLeadingDot: true) }), removals: Set(names).count)
+        let n = try names.map { try safe($0, allowLeadingDot: true) }
+        return Command(["remove", "-g", "-y"] + n, removals: Set(names).count, targets: n)
     }
     public static let list = Command(["ls", "-g", "--json"])
 }
@@ -244,6 +250,7 @@ public enum GuardedRun {
         public let suspect: Bool                // algo fora do esperado aconteceu com o lock
         public let restored: Bool               // assinatura de destruicao (invalido/ausente/zerado): o app JA devolveu o backup
         public var historyError: String? = nil  // o comando rodou, mas o historico duravel nao foi gravado (dizer, nunca virar "falhou")
+        public var archived: [URL] = []         // registros do `SkillArchive` gravados ANTES de update/remove
     }
 
     /// Todo executavel absoluto do prefixo do lancador (`skills`, ou `socket` + `npx`) precisa existir e ser confiavel NA HORA de
@@ -266,7 +273,7 @@ public enum GuardedRun {
     /// lock zerado; `remove` de N nomes aceita perder ate N entradas (perder MAIS que isso e suspeito). Se o lock saiu destruido
     /// (invalido, ausente ou zerado sem ser o pedido), com `autoRestore` o backup validado de ANTES volta na hora (e fica registrado).
     public static func run(_ command: SkillsCommands.Command, launcher: SkillsLauncher, allowDownloading: Bool = false, trustProjectLocal: Bool = false,
-                           lock: LockFile, backup: Backup, baseline: Int? = nil, autoRestore: Bool = true,
+                           lock: LockFile, backup: Backup, baseline: Int? = nil, autoRestore: Bool = true, archive: URL? = nil,
                            env: [String: String] = ProcessInfo.processInfo.environment, cwd: URL? = nil, timeout: TimeInterval = 600) async throws -> Report {
         if launcher.downloadsCode, !allowDownloading { throw Refused.launcherNeedsConfirmation(launcher.argv.joined(separator: " ")) }
         let argv = try validatedArgv(launcher, trustProjectLocal: trustProjectLocal)
@@ -275,6 +282,12 @@ public enum GuardedRun {
         let saved = try backup.snapshot([lock.url], reason: "pre-skills-cli", validate: LockFile.isValidLock)
         // O lock pode ter mudado entre a checagem e o backup (escrita nao atomica de outro processo): o backup so vale se ainda for o mesmo.
         guard lock.inspect(previousCount: baseline).integrity == pre.integrity else { throw Refused.lockChangedDuringPrecheck }
+        // Arquivo da skill (texto do SKILL.md + entrada do lock) ANTES de update/remove; falha ao gravar = o comando nao roda.
+        let op = command.argv.first ?? ""
+        let lockNames = (pre.snapshot?.entries.keys).map { Array($0).sorted() } ?? []
+        let targets = command.targets.isEmpty ? lockNames : command.targets
+        var archived: [URL] = []
+        if let archive, op == "update" || op == "remove" { archived = try SkillArchive.save(targets, op: op, lock: lock, root: archive) }
         let forwardTokens = !launcher.downloadsCode && launcher.kind != .projectLocal
         let out = try await ProcessRunner.run(argv + command.argv, env: SkillsCLI.childEnvironment(from: env, forwardTokens: forwardTokens), cwd: cwd, timeout: timeout)
         var post = lock.inspect()
@@ -294,19 +307,19 @@ public enum GuardedRun {
             restored = true
             post = lock.inspect()
         }
-        return Report(launcher: launcher, output: out, before: n, after: post, backup: saved, suspect: suspect, restored: restored)
+        return Report(launcher: launcher, output: out, before: n, after: post, backup: saved, suspect: suspect, restored: restored, archived: archived)
     }
 }
 
 public extension Database {
     /// Executa e registra no historico duravel (sucesso, suspeita ou restauracao automatica): a rastreabilidade nao depende do chamador lembrar.
     func runSkills(_ command: SkillsCommands.Command, launcher: SkillsLauncher, allowDownloading: Bool = false, trustProjectLocal: Bool = false,
-                   lock: LockFile, backup: Backup, autoRestore: Bool = true, timeout: TimeInterval = 600) async throws -> GuardedRun.Report {
+                   lock: LockFile, backup: Backup, autoRestore: Bool = true, archive: URL? = nil, timeout: TimeInterval = 600) async throws -> GuardedRun.Report {
         let baseline = try lastKnownLockCount()
         var r: GuardedRun.Report
         do {
             r = try await GuardedRun.run(command, launcher: launcher, allowDownloading: allowDownloading, trustProjectLocal: trustProjectLocal,
-                                         lock: lock, backup: backup, baseline: baseline, autoRestore: autoRestore, timeout: timeout)
+                                         lock: lock, backup: backup, baseline: baseline, autoRestore: autoRestore, archive: archive, timeout: timeout)
         } catch {
             do { try recordRecovery(kind: "skills-cli", skill: command.argv.first ?? "?", source: launcher.argv.joined(separator: " "), result: "refused", error: "\(error)") }
             catch let h { throw HistoryNotRecorded(done: "comando recusado (\(error))", underlying: h) }

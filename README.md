@@ -109,6 +109,14 @@ Cada linha diz **nova versão**, **em dia** ou **sem resposta**; **Atualizar…*
 **Atualizar todas as desatualizadas (N)…** roda `skills update` pelo CLI, mostrando o comando antes. Enquanto o CLI roda os
 botões ficam travados. Se o lock não estiver íntegro, nada é consultado.
 
+### Arquivo da skill
+
+Antes de cada `skills update` ou `skills remove`, o app grava para cada skill atingida um JSON pequeno em
+`~/Library/Application Support/SkillManager/skill-archive/<nome>/<data ISO>.json`: nome, descrição, pasta, a entrada do lock
+(source, sourceUrl, skillPath, skillFolderHash), o hash da pasta e o **texto do SKILL.md** (até 256 KB; acima disso, só os
+metadados). Só o SKILL.md, nunca os outros arquivos. Se gravar falhar, o comando não roda. No detalhe da skill (aba
+**Skills**), a seção **Arquivo da skill** lista as versões guardadas com **Copiar SKILL.md** e **Mostrar no Finder**.
+
 ### Cópia → atalho
 
 Cópias idênticas de uma skill da pasta global espalhadas pelas pastas das ferramentas podem virar atalho:

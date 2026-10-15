@@ -75,7 +75,7 @@ extension Model {
             defer { running = false }
             do {
                 let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
-                let r = try await db.runSkills(plan.command, launcher: l, allowDownloading: allowDownloading, lock: .standard(), backup: backup)
+                let r = try await db.runSkills(plan.command, launcher: l, allowDownloading: allowDownloading, lock: .standard(), backup: backup, archive: StateBackup.skillArchive)
                 cliReport = CLIReport(title: plan.title, report: r, error: nil)
                 status = r.restored ? "lock destruído e restaurado automaticamente" : r.suspect ? "lock suspeito depois do comando" : r.output.exit == 0 ? "comando concluído" : "comando saiu com \(r.output.exit)"
                 if let h = r.historyError { status += " — histórico não gravado: \(h)" }
@@ -158,6 +158,7 @@ struct CLIReportSheet: View {
                       systemImage: ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(ok ? skin.ok : skin.warn)
                 Text("Lock: \(r.before) entradas antes · depois: \(String(describing: r.after.integrity))").font(.caption).foregroundStyle(skin.muted)
                 if let b = r.backup { Text("Backup de antes: \(b.path)").font(.caption.monospaced()).foregroundStyle(skin.muted).textSelection(.enabled) }
+                if !r.archived.isEmpty { Text("Arquivo da skill: \(r.archived.count) registro(s) com o SKILL.md de antes em \(StateBackup.skillArchive.path)").font(.caption).foregroundStyle(skin.muted).textSelection(.enabled) }
                 ScrollView {
                     Text(([r.output.stdout, r.output.stderr].filter { !$0.isEmpty }.joined(separator: "\n")).isEmpty ? "(sem saída)" : [r.output.stdout, r.output.stderr].filter { !$0.isEmpty }.joined(separator: "\n"))
                         .font(.caption.monospaced()).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)

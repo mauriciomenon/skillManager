@@ -13,6 +13,8 @@ struct NewSkillsTab: View {
     @State private var show: Show = .all
     @State private var detail: CatalogDetail?
     @State private var detailError: String?
+    @State private var archive: [(url: URL, record: SkillArchive.Record)] = []
+    @State private var archiveError: String?
 
     enum Show: String, CaseIterable, Identifiable {
         case all = "Todas", problems = "Com problema", favorites = "Favoritas", protected = "Protegidas", configOff = "Desligadas na config"
@@ -89,8 +91,13 @@ struct NewSkillsTab: View {
     }
 
     private func loadDetail() async {
-        detail = nil; detailError = nil
+        detail = nil; detailError = nil; archive = []; archiveError = nil
         guard let i = item, let db = model.db else { return }
+        if i.kind == .pure {
+            let dir = i.dir
+            do { let a = try await Task.detached { try SkillArchive.list(dir, root: StateBackup.skillArchive) }.value; if !Task.isCancelled { archive = a } }
+            catch { if !Task.isCancelled { archiveError = "\(error)" } }
+        }
         do { let d = try await db.detail(of: i); if !Task.isCancelled { detail = d } }   // trocou de skill no meio: resultado velho nao entra
         catch { if !Task.isCancelled { detailError = "\(error)" } }
     }
@@ -176,6 +183,29 @@ struct NewSkillsTab: View {
                         }
                     }
                 } else { ProgressView().controlSize(.small) }
+            }
+
+            if i.kind == .pure {
+                section("Arquivo da skill (\(archive.count))") {
+                    Text("Antes de cada atualizar/desinstalar pelo CLI, o app guarda o SKILL.md e a entrada do lock. Só o texto do SKILL.md, não os outros arquivos.")
+                        .font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
+                    if let e = archiveError { Text("Arquivo ilegível: \(e)").font(.caption).foregroundStyle(skin.bad) }
+                    else if archive.isEmpty { Text("Nenhuma versão guardada ainda.").font(.caption).foregroundStyle(skin.muted) }
+                    ForEach(archive, id: \.url) { a in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("\(a.record.savedAt) · \(a.record.op)").font(.callout.monospacedDigit())
+                                Text(a.record.note ?? a.record.source ?? "sem origem no lock").font(.caption).foregroundStyle(skin.muted).lineLimit(1)
+                            }
+                            Spacer()
+                            Button("Copiar SKILL.md") {
+                                NSPasteboard.general.clearContents(); NSPasteboard.general.setString(a.record.skillMD ?? "", forType: .string)
+                                model.status = "SKILL.md de \(a.record.savedAt) copiado"
+                            }.disabled(a.record.skillMD == nil).help(a.record.skillMD == nil ? "Este registro só tem metadados" : "Copia o texto guardado")
+                            Button("Mostrar no Finder") { NSWorkspace.shared.activateFileViewerSelecting([a.url]) }
+                        }.controlSize(.small)
+                    }
+                }
             }
         }
     }

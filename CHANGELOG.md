@@ -33,6 +33,8 @@ Primeira versão para uso diário. Junta todo o trabalho desde o esqueleto inici
   restaurar lock e configs com diff; reconstruir o lock a partir da evidência; restaurar skill perdida de cópia conferida
   pelo hash do lock.
 - Histórico, log, gráficos de evolução; exportar a lista inteira; exportar e importar decisões para outra máquina.
+- **Arquivo da skill**: antes de `skills update`/`remove`, o app guarda o SKILL.md (até 256 KB) e a entrada do lock de cada
+  skill atingida em `skill-archive/<nome>/<ISO>.json`; o detalhe da skill lista as versões com **Copiar SKILL.md**.
 - `skillctl` (somente leitura): `doctor`, `plan`, `outdated`, `state-backup`, `state-restore`.
 - Empacotamento sem Xcode: `scripts/package_app.sh` gera `build/SkillManager.app` com ícone.
 

@@ -16,6 +16,7 @@ public enum StateBackup {
     public static var databaseURL: URL { appSupport.appendingPathComponent("skills.db") }
     public static var stateFile: URL { appSupport.appendingPathComponent("state.json") }
     public static var backupRoot: URL { appSupport.appendingPathComponent("backups-state") }
+    public static var skillArchive: URL { appSupport.appendingPathComponent("skill-archive") }
 
     /// JSON do snapshot MAIS RECENTE de `backup` (o snapshot guarda o arquivo pelo caminho relativo ao HOME), ou nil.
     public static func latestSnapshotFile(_ backup: Backup = Backup(root: backupRoot), original: URL = stateFile) -> URL? {
