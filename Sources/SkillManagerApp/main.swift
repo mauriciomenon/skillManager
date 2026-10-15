@@ -74,7 +74,7 @@ struct GridPlaceholder: View {
                     Divider()
                     Toggle("Abrir a interface nova ao iniciar", isOn: $newAtLaunch)
                     Button("Abrir a interface nova…") { model.centralRequest = UUID() }
-                        .keyboardShortcut("c", modifiers: [.command, .shift]).disabled(model.items.isEmpty)
+                        .keyboardShortcut("c", modifiers: [.command, .shift])   // com 0 skills tambem: dali se instala a primeira
                     Button("Grade skills × ferramentas…") { model.gridItems = Model.ItemGroup(items: model.selection.isEmpty ? model.visible : model.selectedItems) }
                         .disabled(model.items.isEmpty)   // catalogo ainda nao carregou: grade vazia nao ajuda
                         .keyboardShortcut("t", modifiers: [.command, .shift])

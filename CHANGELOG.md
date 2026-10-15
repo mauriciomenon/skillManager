@@ -8,7 +8,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões s
 - "Instalar skill…": Enter com o campo vazio não roda mais o CLI com origem vazia (antes dava "comando recusado").
 - Máquina nova (sem `~/.agents/skills`, sem lock e o app nunca viu um lock): o scan não aborta mais com "root ilegível" e
   o primeiro "Instalar skill…" roda e cria o lock. Lock ausente com skills na pasta continua recusado.
-- A interface nova abre mesmo com 0 skills (antes mostrava só o aviso da grade).
+- A interface nova abre mesmo com 0 skills (antes mostrava só o aviso da grade), e o ⇧⌘C funciona sem skills.
+- "Desligar só no Claude" com `settings.json` igual a `{}` não dá mais "Formato inesperado".
+- Detalhe da skill: o nome de um projeto aprovado só aparece quando há ação para ele (antes ficava solto acima do
+  "Desligar só no Claude", que é a config global).
 
 ### Added
 - Botão "Instalar skill…" no topo da interface nova.

@@ -133,7 +133,8 @@ struct NewSkillsTab: View {
                 }
                 // linha por projeto aprovado: atalhos (so skill da pasta global) e config DO PROJETO (onde a skill ja aparece nele)
                 let links = i.inDepot && i.kind == .pure
-                ForEach(model.approvedFolders.filter { $0.kind == .project && (links || i.projects.contains($0.path)) }) { p in
+                // so projeto com alguma acao: um nome solto acima de "Desligar so no Claude" parecia a config do projeto (e e a global)
+                ForEach(model.approvedFolders.filter { $0.kind == .project && (links || !projectConfigFamilies(i, project: $0.path).isEmpty) }) { p in
                     HStack {
                         Text(URL(fileURLWithPath: p.path).lastPathComponent).font(.callout)
                         if links { Button("Ligar neste projeto…") { model.proposeProjectLinks(i, project: p.path, add: true) } }
