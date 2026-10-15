@@ -95,7 +95,7 @@ Limite conhecido: revogar uma pasta apaga a linha; importar um estado ANTIGO rea
 - `swift run skillctl plan` (simulação do reparo de links; nada é aplicado).
 - `swift run skillctl doctor [--baseline N]` (mesmo código do app, não escreve nada; sai 1 se o lock não estiver `.ok`).
 - `gh repo view <repo> --json pushedAt,...`; `gh api "repos/<r>/contents/<path>" -H "Accept: application/vnd.github.raw"`
-- Quebrados por harness: `find /Users/menon -maxdepth 3 -path "*/skills/*" -type l -xtype l -printf "%h\n" | sort | uniq -c | sort -rn`
+- Quebrados por harness: `find ~ -maxdepth 3 -path "*/skills/*" -type l -xtype l -printf "%h\n" | sort | uniq -c | sort -rn`
 - Drift do lock: `comm -23 <(grep -oE '^    "[^"]+": \{' ~/.agents/.skill-lock.json | sed -E 's/^    "([^"]+)".*/\1/' | sort) <(ls ~/.agents/skills | sort)`
 
 ## Achados corrigidos (ciclo 2)

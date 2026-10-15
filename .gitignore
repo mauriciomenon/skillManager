@@ -6,3 +6,11 @@
 .clawness/sessions.json
 .scratch/
 build/
+
+# pastas de IA / estado interno: nunca sobem (pedido do usuario, 15/10)
+.clawness/
+.claude/
+.remember/
+*.db
+*.db-shm
+*.db-wal

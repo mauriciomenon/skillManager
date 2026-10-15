@@ -1,6 +1,6 @@
 # Prompt para o próximo agente (copiar e colar inteiro)
 
-Você vai continuar o SkillManager, app macOS (SwiftUI + SwiftPM) em `/Users/menon/git/skillManager`, branch `main`. Trabalhe em português com o usuário. Não pare pela metade: termine cada item com teste e verificação na tela antes de passar ao próximo, e não termine o turno perguntando "qual vem agora?". A lista abaixo já é a ordem.
+Você vai continuar o SkillManager, app macOS (SwiftUI + SwiftPM) em a pasta do repositório, branch `main`. Trabalhe em português com o usuário. Não pare pela metade: termine cada item com teste e verificação na tela antes de passar ao próximo, e não termine o turno perguntando "qual vem agora?". A lista abaixo já é a ordem.
 
 ## Antes de tudo (5 min)
 1. Leia `CLAUDE.md` (invariantes: escrita em arquivo de terceiros só via `Backup.safeEdit`; nunca `try?` em inventário ou escrita no banco; erro nunca vira "vazio"; delegar ao CLI `skills`, nunca ser dono do conteúdo).
