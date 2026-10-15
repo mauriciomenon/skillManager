@@ -304,7 +304,11 @@ public enum ToolConfig {
     public static func addClaudeOverrides(_ text: String, names: Set<String>) throws -> String {
         guard !names.isEmpty else { return text }
         var base = text
-        if !text.contains("\"skillOverrides\"") {
+        // `{}` numa linha so (settings.json recem-criado): nao ha linha "{" para ancorar; objeto vazio vira o bloco direto
+        if (try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])?.isEmpty == true {
+            base = "{\n  \"skillOverrides\": {\n  }\n}" + (text.hasSuffix("\n") ? "\n" : "")
+        }
+        if !base.contains("\"skillOverrides\"") {
             // bloco novo logo depois da primeira linha "{"
             var lines = text.components(separatedBy: "\n")
             guard let open = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "{" }) else { throw EditError.unexpectedFormat("settings.json") }

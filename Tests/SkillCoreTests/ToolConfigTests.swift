@@ -70,6 +70,8 @@ import Testing
     let created = try ToolConfig.addClaudeOverrides("{\n  \"model\": \"opus\"\n}\n", names: ["a"])
     #expect(try ToolConfig.claudeOverrides(created) == ["a": "off"])
     #expect(created.contains("\"model\": \"opus\""))
+    // `{}` numa linha so (achado no teste de tela): antes dava "Formato inesperado"
+    #expect(try ToolConfig.claudeOverrides(try ToolConfig.addClaudeOverrides("{}\n", names: ["a"])) == ["a": "off"])
 }
 
 @Test func codexOffAddsAndRemovesBlocksKeepingTheRest() throws {
