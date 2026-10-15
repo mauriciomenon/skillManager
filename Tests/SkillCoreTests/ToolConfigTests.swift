@@ -311,7 +311,7 @@ import Testing
 
 /// Copilot `ignoredSkillsLocations`: skill dentro da pasta ignorada conta como desligada no Copilot (so leitura); fora dela, nao.
 @Test func copilotIgnoredLocationShowsOff() throws {
-    let home = FileManager.default.temporaryDirectory.appendingPathComponent("ci-\(UUID().uuidString)")
+    let home = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("ci-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: home) }
     for d in [".copilot", ".agents/skills/pdf", "outra/x"] { try FileManager.default.createDirectory(at: home.appendingPathComponent(d), withIntermediateDirectories: true) }
     try #"{"ignoredSkillsLocations": ["~/.agents/skills"]}"#.write(to: home.appendingPathComponent(".copilot/settings.json"), atomically: true, encoding: .utf8)
@@ -359,11 +359,11 @@ import Testing
     }
     let src = "// openclaw\n{\n  gateway: { port: 0x1F90, r: +.5, t: 'a\"b\\'c', },\n  skills: {\n    entries: {\n      keep: { apiKey: 'k' }\n    },\n  },\n}\n"
     let off = try edit(src, true)
-    #expect(off == "// openclaw\n{\n  gateway: { port: 0x1F90, r: +.5, t: 'a\"b\\'c', },\n  skills: {\n    entries: {\n      keep: { apiKey: 'k' },\n      \"pdf\": { enabled: false }\n    },\n  },\n}\n")
+    #expect(off == "// openclaw\n{\n  gateway: { port: 0x1F90, r: +.5, t: 'a\"b\\'c', },\n  skills: {\n    entries: {\n      keep: { apiKey: 'k' },\n      \"pdf\": { \"enabled\": false }\n    },\n  },\n}\n")
     #expect(try edit(off, false) == src)
     // entrada com outros membros: so `enabled` entra/sai (ou troca de true para false)
     let other = "{ skills: { entries: { pdf: { apiKey: 'k' } } } }"
-    #expect(try edit(other, true) == "{ skills: { entries: { pdf: { apiKey: 'k', enabled: false } } } }")
+    #expect(try edit(other, true) == "{ skills: { entries: { pdf: { apiKey: 'k', \"enabled\": false } } } }")
     #expect(try edit(try edit(other, true), false) == other)
     #expect(try edit("{ skills: { entries: { pdf: { enabled: true, env: {} } } } }", true) == "{ skills: { entries: { pdf: { enabled: false, env: {} } } } }")
     #expect(try edit("{ skills: { entries: { pdf: { enabled: false, env: {} } } } }", false) == "{ skills: { entries: { pdf: { env: {} } } } }")

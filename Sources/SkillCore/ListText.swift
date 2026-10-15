@@ -141,7 +141,8 @@ struct ListText {
             t.items!.append(val); t.block.append(s..<next); t.insertAt = next
         }
         if openQ != 0 { throw bad("aspas sem fechar") }
-        if parentSeen && kidIndent == nil { throw bad("\(parent) vazio (null), não é mapa") }
+        // `pai:` sem valor nem filhos (null): a lista falta; nasce logo abaixo dele (`pai: null`/`~`/escalar continua recusado acima)
+        if parentSeen && kidIndent == nil { kidIndent = 2 }
         if t.items == nil {
             if parentSeen {
                 let ki = [UInt8](repeating: space, count: kidIndent!)

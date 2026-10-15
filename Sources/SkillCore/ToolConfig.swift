@@ -9,7 +9,7 @@ public struct ConfigRef: Identifiable, Equatable, Sendable {
     /// `jsonOff`: nome desligado num settings JSON de outra ferramenta (`ToolConfig.jsonFamilies`; qual = `family`).
     /// `ignoredLocation`: pasta inteira em `ignoredSkillsLocations` do Copilot (`key` = a pasta). SO LEITURA: o app nao edita.
     public enum Kind: String, Sendable { case codexSkillPath, claudeOverride, jsonOff, ignoredLocation }
-    public var id: String { "\(kind.rawValue)|\(tool)|\(key)" + (project.map { "|" + $0 } ?? "") }
+    public var id: String { "\(kind.rawValue)|\(tool)|\(key)|\(file)" + (project.map { "|" + $0 } ?? "") }
     public let kind: Kind
     public let file: String
     public let key: String        // caminho do SKILL.md (Codex) ou nome da skill (Claude e JSON)
@@ -18,6 +18,8 @@ public struct ConfigRef: Identifiable, Equatable, Sendable {
     public var family: String? = nil
     /// Raiz do projeto aprovado cuja config (`JSONSkillConfig.project`) tem a entrada; nil = config global.
     public var project: String? = nil
+    /// `ignoredLocation`: a pasta resolvida e o alvo resolvido de cada item dela (calculados UMA vez, fora da main thread, em `jsonRefs`).
+    public var resolved: [String]? = nil
     /// Familia de config (= id da ferramenta) dona da entrada.
     public var tool: String { family ?? (kind == .codexSkillPath ? "codex" : "claude-code") }
 }
@@ -84,10 +86,12 @@ public enum ToolConfig {
 
     /// Aspas da string TOML de varias linhas (`"""`/`'''`) aberta no INICIO de cada linha (0 = fora) e no fim do texto.
     /// Cabecalho e chave so valem em linha que comeca fora de string (`[[skills.config]]` dentro de `"""` e texto, nao tabela).
-    static func tomlStringStates(_ lines: [String]) -> (starts: [UInt8], end: UInt8) {
-        var q: UInt8 = 0, starts: [UInt8] = []
+    /// `depth`: colchetes/chaves abertos no INICIO de cada linha (valor de varias linhas: `x = [\n [1],\n]`); so com 0 a linha e
+    /// cabecalho ou chave. `end` != 0 tambem quando algum colchete ficou sem fechar.
+    static func tomlStringStates(_ lines: [String]) -> (starts: [UInt8], depth: [Int], end: UInt8) {
+        var q: UInt8 = 0, starts: [UInt8] = [], d = 0, depth: [Int] = []
         for l in lines {
-            starts.append(q)
+            starts.append(q); depth.append(d)
             let c = Array(l.utf8)
             var i = 0
             func triple(_ x: UInt8) -> Bool { i + 2 < c.count && c[i] == x && c[i + 1] == x && c[i + 2] == x }
@@ -103,6 +107,7 @@ public enum ToolConfig {
                 }
                 let ch = c[i]
                 if ch == 0x23 { break }
+                if ch == 0x5B || ch == 0x7B { d += 1 } else if ch == 0x5D || ch == 0x7D { d -= 1 }
                 guard ch == 0x22 || ch == 0x27 else { i += 1; continue }
                 if triple(ch) { q = ch; i += 3; continue }
                 i += 1                                                // string de uma linha
@@ -110,22 +115,77 @@ public enum ToolConfig {
                 i += 1
             }
         }
-        return (starts, q)
+        return (starts, depth, q != 0 ? q : d != 0 ? 0x5B : 0)
+    }
+    /// U+0000–U+001F ou DEL: invalido cru em string TOML/YAML; nome/caminho assim e recusado (o app nao grava o que nao confere).
+    static func hasControl(_ s: String) -> Bool { s.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7F } }
+    /// Linha que comeca fora de string e de valor de varias linhas.
+    static func tomlTop(_ lines: [String]) -> [Bool] {
+        let s = tomlStringStates(lines)
+        return zip(s.starts, s.depth).map { $0 == 0 && $1 == 0 }
+    }
+
+    /// O editor textual so entende `skills.config` como blocos `[[skills.config]]` sem subtabela. `[skills]` + `"config" = []`,
+    /// `skills.config = ...`, `skills = {...}`, `[skills.config]` ou `[skills.config.x]` (subtabela de um bloco): RECUSA.
+    static func checkCodexShape(_ lines: [String], _ top: [Bool]) throws {
+        let bad = EditError.unexpectedFormat("config.toml do Codex (skills.config escrito em outra forma; edite à mão)")
+        var table = ""
+        for (n, raw) in lines.enumerated() where top[n] {      // dentro de `"""`/`'''` ou de valor de varias linhas: nao e chave
+            if let t = tomlTable(raw) {                        // `[ skills ] # comentario` tambem e a tabela skills
+                guard let name = t.name else { throw bad }     // chave com escape: o app nao normaliza
+                table = name
+                if (name == "skills.config" && !t.array) || name.hasPrefix("skills.config.") { throw bad }
+                continue
+            }
+            let l = stripTomlComment(raw)
+            guard !l.isEmpty else { continue }
+            guard let key = tomlKey(String(l.split(separator: "=", maxSplits: 1).first ?? "")) else { throw bad }
+            if (table == "skills" && (key == "config" || key.hasPrefix("config.")))
+                || (table.isEmpty && (key == "skills" || key == "skills.config" || key.hasPrefix("skills.config."))) { throw bad }
+        }
+    }
+    /// Chave TOML normalizada: `"skills" . config` / `'skills'.config` -> `skills.config` (pontas sem espaco, aspas tiradas).
+    /// Escape (`\`) ou aspas sem fechar: nil (quem chama recusa ou ignora).
+    static func tomlKey(_ s: String) -> String? {
+        guard !s.contains("\\") else { return nil }
+        var parts: [String] = [], cur = "", q: Character?
+        for c in s {
+            if let open = q { if c == open { q = nil } else { cur.append(c) }; continue }
+            if c == "\"" || c == "'" { q = c } else if c == "." { parts.append(cur.trimmingCharacters(in: .whitespaces)); cur = "" } else { cur.append(c) }
+        }
+        guard q == nil else { return nil }
+        return (parts + [cur.trimmingCharacters(in: .whitespaces)]).joined(separator: ".")
+    }
+    /// Cabecalho `[x]` / `[[x]]` com o nome normalizado (`tomlKey`; nil = escape). nil = a linha nao e cabecalho.
+    static func tomlTable(_ line: String) -> (name: String?, array: Bool)? {
+        guard let h = tomlHeader(line) else { return nil }
+        let array = h.hasPrefix("[[") && h.hasSuffix("]]"), n = array ? 2 : 1
+        return (tomlKey(String(h.dropFirst(n).dropLast(n))), array)
+    }
+    /// String TOML de uma linha sem escape (`"x"` ou `'x'`); outra coisa: nil.
+    static func tomlString(_ v: String) -> String? {
+        guard v.count >= 2, let q = v.first, q == "\"" || q == "'", v.last == q, !v.hasPrefix(String(repeating: q, count: 3)) else { return nil }
+        let s = String(v.dropFirst().dropLast())
+        return s.contains(q) || (q == "\"" && s.contains("\\")) ? nil : s
     }
 
     private struct Block { var range: Range<Int>; var path: String?; var enabled: String }
     private static func codexBlocks(_ lines: [String]) -> [Block] {
         var out: [Block] = [], i = 0
-        let st = tomlStringStates(lines).starts
+        let top = tomlTop(lines)
         while i < lines.count {
-            guard st[i] == 0, tomlHeader(lines[i]) == "[[skills.config]]" else { i += 1; continue }
+            guard top[i], let h = tomlTable(lines[i]), h.array, h.name == "skills.config" else { i += 1; continue }
             var j = i + 1, path: String?, enabled = ""
-            while j < lines.count, !(st[j] == 0 && lines[j].trimmingCharacters(in: .whitespaces).hasPrefix("[")) {
+            // o bloco vai ate o proximo cabecalho; `[` dentro de um valor de varias linhas (`extra = [\n [1],\n]`) nao e cabecalho
+            while j < lines.count, !(top[j] && lines[j].trimmingCharacters(in: .whitespaces).hasPrefix("[")) {
                 defer { j += 1 }
-                guard st[j] == 0 else { continue }
-                let t = lines[j].trimmingCharacters(in: .whitespaces)
-                if t.hasPrefix("path"), let q1 = t.firstIndex(of: "\""), let q2 = t.lastIndex(of: "\""), q1 < q2 { path = String(t[t.index(after: q1)..<q2]) }
-                if t.hasPrefix("enabled") { enabled = stripTomlComment(t) }   // `enabled = false # nota` tambem e desligado
+                guard top[j] else { continue }
+                // so a chave EXATA (`path2`/`enabledx` nao); `enabled = false # nota` tambem e desligado
+                let kv = stripTomlComment(lines[j]).split(separator: "=", maxSplits: 1)
+                guard kv.count == 2, let k = tomlKey(String(kv[0])) else { continue }
+                let v = kv[1].trimmingCharacters(in: .whitespaces)
+                if k == "path" { path = tomlString(v) }
+                if k == "enabled" { enabled = "enabled = " + v }
             }
             out.append(Block(range: i..<j, path: path, enabled: enabled))
             i = j
@@ -137,7 +197,8 @@ public enum ToolConfig {
     public static func removeCodexRefs(_ text: String, paths: Set<String>) throws -> String {
         let orig = text.components(separatedBy: "\n")
         let st0 = tomlStringStates(orig)
-        guard st0.end == 0 else { throw EditError.unexpectedFormat("config.toml do Codex (string de várias linhas sem fechar)") }
+        guard st0.end == 0 else { throw EditError.unexpectedFormat("config.toml do Codex (string ou lista de várias linhas sem fechar)") }
+        try checkCodexShape(orig, tomlTop(orig))
         var lines = orig
         let drop = codexBlocks(lines).filter { $0.path.map(paths.contains) == true }
         for b in drop.reversed() { lines.removeSubrange(b.range) }
@@ -146,29 +207,22 @@ public enum ToolConfig {
         guard codexRefs(out).map(\.path) == before else { throw EditError.verifyFailed("config.toml do Codex") }
         // Conferencia estrutural: fora dos blocos tirados, cada linha igual byte a byte e no MESMO estado de string; nada aberto.
         let kept = orig.indices.filter { k in !drop.contains { $0.range.contains(k) } }
-        let st1 = tomlStringStates(out.components(separatedBy: "\n"))
-        guard out.components(separatedBy: "\n") == kept.map({ orig[$0] }), st1.starts == kept.map({ st0.starts[$0] }), st1.end == 0 else {
+        // tirou o unico bloco (sem linha em branco antes): "" e zero linhas, nao uma linha vazia
+        let outLines = out.isEmpty && kept.isEmpty ? [] : out.components(separatedBy: "\n")
+        let st1 = tomlStringStates(outLines)
+        guard outLines == kept.map({ orig[$0] }), st1.starts == kept.map({ st0.starts[$0] }), st1.depth == kept.map({ st0.depth[$0] }), st1.end == 0 else {
             throw EditError.verifyFailed("config.toml do Codex")
         }
         return out
     }
 
     /// Acrescenta um bloco `enabled = false` por caminho (tira antes os blocos ja existentes desses caminhos).
-    /// Caminho com aspas, barra invertida ou quebra de linha e recusado: evita injetar TOML (o leitor tambem nao desescapa).
+    /// Caminho com aspas, barra invertida ou caractere de controle e recusado: evita injetar TOML (o leitor tambem nao desescapa).
+    /// `skills.config` escrito de outro jeito (`checkCodexShape`, feito em `removeCodexRefs`): acrescentar blocos deixaria o TOML invalido.
     public static func addCodexOff(_ text: String, paths: Set<String>) throws -> String {
         guard !paths.isEmpty else { return text }
-        guard !paths.contains(where: { $0.contains { "\"\\\n\r".contains($0) } }) else { throw EditError.unexpectedFormat("caminho da skill (aspas, barra invertida ou quebra de linha)") }
-        // `skills.config` ja definido de OUTRO jeito (`config = [...]` em [skills], `skills.config = ...` ou `skills = {...}`):
-        // acrescentar [[skills.config]] deixaria o TOML invalido. O editor textual so preserva a forma de blocos: recusa.
-        var table = ""
-        let rawLines = text.components(separatedBy: "\n"), st = tomlStringStates(rawLines).starts
-        for (n, raw) in rawLines.enumerated() where st[n] == 0 {      // dentro de `"""`/`'''` e texto
-            let l = raw.trimmingCharacters(in: .whitespaces)
-            if let h = tomlHeader(raw) { table = h; continue }   // `[skills] # comentario` tambem e a tabela [skills]
-            let key = l.split(separator: "=", maxSplits: 1).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
-            if (table == "[skills]" && key == "config") || (table.isEmpty && (key == "skills" || key == "skills.config")) {
-                throw EditError.unexpectedFormat("config.toml do Codex (skills.config escrito em outra forma; edite à mão)")
-            }
+        guard !paths.contains(where: { hasControl($0) || $0.contains { "\"\\".contains($0) } }) else {
+            throw EditError.unexpectedFormat("caminho da skill (aspas, barra invertida ou caractere de controle)")
         }
         var out = try removeCodexRefs(text, paths: paths)
         let base = out, before = codexRefs(out).map(\.path)
@@ -221,7 +275,10 @@ public enum ToolConfig {
                 if l.trimmingCharacters(in: .whitespaces).isEmpty { continue }
                 throw EditError.unexpectedFormat("settings.json (linha não reconhecida em skillOverrides)")
             }
-            if names.contains(ns.substring(with: m.range(at: 2))) { continue }
+            // compara o nome DECODIFICADO (`"a\"b"` e a skill a"b), como `claudeOverrides` o leu
+            guard let name = try JSONSerialization.jsonObject(with: Data(("\"" + ns.substring(with: m.range(at: 2)) + "\"").utf8), options: .fragmentsAllowed) as? String
+            else { throw EditError.unexpectedFormat("settings.json (chave em skillOverrides)") }
+            if names.contains(name) { continue }
             kept.append(ns.substring(with: m.range(at: 1)) + "\"" + ns.substring(with: m.range(at: 2)) + "\": " + ns.substring(with: m.range(at: 3)))
         }
         let body = kept.enumerated().map { $0.offset < kept.count - 1 ? $0.element + "," : $0.element }
@@ -433,23 +490,40 @@ public enum ToolConfig {
         return out
     }
 
-    /// Remove as referencias escolhidas, um arquivo por vez, com backup antes. Devolve quantas foram removidas.
+    /// Remove as referencias escolhidas, um arquivo por vez, com backup antes. Devolve quantas DE FATO sairam (relido no arquivo).
     @discardableResult
     public static func clean(_ refs: [ConfigRef], backup: Backup) throws -> Int {
         var n = 0
         // pasta ignorada do Copilot e so leitura; e divide o arquivo com `disabledSkills` (o grupo por arquivo nao pode mistura-las)
         for (file, rs) in Dictionary(grouping: refs.filter { $0.kind != .ignoredLocation }, by: \.file) {
-            let keys = Set(rs.map(\.key))
+            let keys = Set(rs.map(\.key)), url = URL(fileURLWithPath: file)
+            if let p = rs[0].project { try confine(url, to: URL(fileURLWithPath: p)) }   // config de projeto: mesma regra de `setJSONOff`
             if rs[0].kind == .jsonOff, let f = rs[0].family.flatMap(jsonFamily) {   // tirar da lista = religar
-                try backup.safeEdit(URL(fileURLWithPath: file), reason: "tool-config") { old in try editJSONOff(old, names: keys, off: false, family: f) }
-                n += rs.count
+                // a ferramenta mescla os arquivos irmaos: a mesma entrada no outro continuaria valendo (ambiguo: recusa)
+                for other in mergedSiblings(rs[0], f) where FileManager.default.fileExists(atPath: other.path) {
+                    let dup = keys.intersection(try offList(try Data(contentsOf: other), f))
+                    guard dup.isEmpty else {
+                        throw EditError.unexpectedFormat("\(dup.sorted().joined(separator: ", ")) também está em \(other.path) (o \(f.name) lê e mescla os dois): edite à mão")
+                    }
+                }
+                try backup.safeEdit(url, reason: "tool-config") { old in
+                    let new = try editJSONOff(old, names: keys, off: false, family: f)
+                    n += keys.intersection(try offList(old, f)).subtracting(try offList(new, f)).count
+                    return new
+                }
                 continue
             }
-            try backup.safeEdit(URL(fileURLWithPath: file), reason: "tool-config") { old in
+            try backup.safeEdit(url, reason: "tool-config") { old in
                 guard let s = String(data: old, encoding: .utf8) else { throw EditError.unexpectedFormat(file) }
-                return Data((rs[0].kind == .codexSkillPath ? try removeCodexRefs(s, paths: keys) : try removeClaudeOverrides(s, names: keys)).utf8)
+                if rs[0].kind == .codexSkillPath {
+                    let out = try removeCodexRefs(s, paths: keys)
+                    n += codexRefs(s).count - codexRefs(out).count
+                    return Data(out.utf8)
+                }
+                let out = try removeClaudeOverrides(s, names: keys)
+                n += try claudeOverrides(s).count - claudeOverrides(out).count
+                return Data(out.utf8)
             }
-            n += rs.count
         }
         return n
     }

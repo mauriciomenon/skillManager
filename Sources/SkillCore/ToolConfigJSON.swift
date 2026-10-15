@@ -176,6 +176,7 @@ extension ToolConfig {
 
     /// Como `editJSONOff`, para YAML/TOML: um passo por vez relendo; conferido relendo (so a lista mudou, e como esperado).
     static func editListOff(_ old: Data?, names: Set<String>, off: Bool, family f: JSONSkillConfig) throws -> Data {
+        if off, names.contains(where: hasControl) { throw EditError.unexpectedFormat("\(label(f)) (nome com caractere de controle)") }
         let start = old.map { [UInt8]($0) } ?? []
         let t0 = try listText(start, f)
         let cur = t0.items ?? []
@@ -263,7 +264,7 @@ extension ToolConfig {
                     let idx = v.items.indices.filter { v.items[$0].key == name }
                     guard idx.count <= 1 else { throw bad("\(name) repetida") }
                     guard let i = idx.first else {
-                        if off { return t.inserting(lit(name) + colon + Array("{ enabled: false }".utf8), into: v, multiIfEmpty: multi) }
+                        if off { return t.inserting(lit(name) + colon + Array("{ \"enabled\": false }".utf8), into: v, multiIfEmpty: multi) }
                         continue
                     }
                     let e = v.items[i].value
@@ -274,7 +275,7 @@ extension ToolConfig {
                     let text = en.first.map { String(decoding: t.b[e.items[$0].value.start..<e.items[$0].value.end], as: UTF8.self) }
                     if let text, text != "true" && text != "false" { throw bad("\(name).enabled não é booleano (o app não sobrescreve)") }
                     if off, let k = en.first, text == "true" { return t.replacing(e.items[k].value.start..<e.items[k].value.end, Array("false".utf8)) }
-                    if off, en.isEmpty { return t.inserting(Array("enabled: false".utf8), into: e, multiIfEmpty: false) }
+                    if off, en.isEmpty { return t.inserting(lit("enabled") + colon + Array("false".utf8), into: e, multiIfEmpty: false) }
                     // religar: tira SO `enabled`; a entrada inteira so se ela nao tem mais nada
                     if !off, let k = en.first, text == "false" { return e.items.count == 1 ? t.removing(i, from: v) : t.removing(k, from: e) }
                 }
@@ -290,25 +291,34 @@ extension ToolConfig {
     public static func setJSONOff(_ names: Set<String>, off: Bool, family f: JSONSkillConfig, home: URL, backup: Backup, project: URL? = nil) throws {
         guard !names.isEmpty else { return }
         guard let file = try configURL(f, home: home, project: project) else { throw EditError.unexpectedFormat("\(f.name) não tem config de projeto") }
-        // Projeto = repositorio de terceiros: o arquivo (ou uma pasta no caminho) pode ser um ATALHO para fora dele (ex.: para um
-        // dotfile do usuario) e o safeEdit escreve no alvo resolvido. So edita se o caminho resolvido continua DENTRO do projeto.
-        // (Na config GLOBAL seguir atalho e o certo: dotfiles linkados por stow/chezmoi.)
-        if let project {
-            let root = project.resolvingSymlinksInPath().path + "/"
-            let fm = FileManager.default
-            // pasta existente mais proxima no caminho: o que for criado nasce embaixo dela
-            var probe = file
-            while !fm.fileExists(atPath: probe.path), probe.path != project.path { probe = probe.deletingLastPathComponent() }
-            guard probe.resolvingSymlinksInPath().path.hasPrefix(root) || probe.resolvingSymlinksInPath().path + "/" == root else {
-                throw EditError.unexpectedFormat("\(file.path) aponta para fora do projeto (atalho): o app não grava")
-            }
-        }
+        if let project { try confine(file, to: project) }
         guard FileManager.default.fileExists(atPath: file.path) else {
             if off { try Backup.createNew(file, try editJSONOff(nil, names: names, off: true, family: f)) }
             return
         }
         try backup.safeEdit(file, reason: "\(f.family)-\(off ? "off" : "on")") { old in try editJSONOff(old, names: names, off: off, family: f) }
     }
+    /// Projeto = repositorio de terceiros: o arquivo (ou uma pasta no caminho) pode ser um ATALHO para fora dele (ex.: para um
+    /// dotfile do usuario) e o safeEdit escreve no alvo resolvido. So edita se o caminho resolvido continua DENTRO do projeto.
+    /// (Na config GLOBAL seguir atalho e o certo: dotfiles linkados por stow/chezmoi.) Porta unica: `setJSONOff` e `clean`.
+    static func confine(_ file: URL, to project: URL) throws {
+        let root = project.resolvingSymlinksInPath().path + "/"
+        let fm = FileManager.default
+        // pasta existente mais proxima no caminho: o que for criado nasce embaixo dela
+        var probe = file
+        while !fm.fileExists(atPath: probe.path), probe.path != project.path, probe.path != "/" { probe = probe.deletingLastPathComponent() }
+        guard probe.resolvingSymlinksInPath().path.hasPrefix(root) || probe.resolvingSymlinksInPath().path + "/" == root else {
+            throw EditError.unexpectedFormat("\(file.path) aponta para fora do projeto (atalho): o app não grava")
+        }
+    }
+    /// Os OUTROS arquivos que a ferramenta mescla com o desta entrada (global: `file` + `alts`; projeto: `project` + `projectAlts`).
+    static func mergedSiblings(_ r: ConfigRef, _ f: JSONSkillConfig) -> [URL] {
+        let rels = r.project == nil ? [f.file] + f.alts : f.project.map { [$0] + f.projectAlts } ?? []
+        guard let me = rels.first(where: { r.file.hasSuffix("/" + $0) }) else { return [] }
+        let base = URL(fileURLWithPath: String(r.file.dropLast(me.count)))
+        return rels.filter { $0 != me }.map { base.appendingPathComponent($0) }
+    }
+
     /// Arquivos que a ferramenta le: global (HOME) ou do projeto (vazio = sem config de projeto). O 1o e o que nasce se nenhum existir.
     static func configURLs(_ f: JSONSkillConfig, home: URL, project: URL?) -> [URL] {
         guard let project else { return ([f.file] + f.alts).map { home.appendingPathComponent($0) } }
@@ -339,7 +349,8 @@ extension ToolConfig {
                         let r = ConfigRef(kind: .jsonOff, file: file.path, key: n, value: f.kind == .permissionDeny ? "deny" : "disabled",
                                           orphan: !f.byPath ? !(seen[f.family]?.contains(n) ?? false)
                                               : !FileManager.default.fileExists(atPath: expand(n, home: home.path + "/")), family: f.family, project: p)
-                        if !refs.contains(where: { $0.id == r.id }) { refs.append(r) }   // mesmo nome nos dois arquivos: uma entrada (id unico)
+                        // mesmo nome nos dois arquivos mesclados: uma entrada POR ARQUIVO (o id inclui o arquivo); `clean` recusa ambiguo
+                        if !refs.contains(where: { $0.id == r.id }) { refs.append(r) }
                     }
                 } catch { failed[f.family] = (failed[f.family].map { $0 + "; " } ?? "") + (p == nil ? "\(error)" : "\(file.path): \(error)") }
                 }
@@ -351,7 +362,10 @@ extension ToolConfig {
                 let v = try leaf(try jsonObject(try Data(contentsOf: file), f), ["ignoredSkillsLocations"], f)
                 guard v == nil || v is [String] else { throw EditError.unexpectedFormat("\(label(f)) (ignoredSkillsLocations não é lista de pastas)") }
                 for d in v as? [String] ?? [] {
-                    refs.append(ConfigRef(kind: .ignoredLocation, file: file.path, key: d, value: "pasta ignorada", orphan: false, family: f.family))
+                    var r = ConfigRef(kind: .ignoredLocation, file: file.path, key: d, value: "pasta ignorada", orphan: false, family: f.family)
+                    let l = expand(d, home: home.path + "/")
+                    if l.hasPrefix("/") { r.resolved = try resolvedLocation(l) }   // ponytail: caminho relativo nao conta
+                    refs.append(r)
                 }
             } catch { failed[f.family] = (failed[f.family].map { $0 + "; " } ?? "") + "\(error)" }
         }
@@ -361,17 +375,22 @@ extension ToolConfig {
     /// Copilot nao carrega a skill: TODAS as copias reais dela estao numa pasta de `ignoredSkillsLocations` ("e descendentes"), ou
     /// a pasta tem um atalho `<pasta>/<dir>` que leva a ela. Caminho com `~/` vale; os dois lados resolvidos (atalhos).
     /// ponytail: caminho relativo nao conta; "todas as copias" inclui as que so outra ferramenta ve (na duvida, mostra ligada).
+    /// Sem tocar no disco (roda na main thread, por item): `keys` ja sao caminhos reais (catalogo) e as pastas vem resolvidas de `jsonRefs`.
     public static func ignoredByLocation(_ i: CatalogItem, refs: [ConfigRef]) -> Bool {
-        let locs = refs.filter { $0.kind == .ignoredLocation }
-        guard !locs.isEmpty, !i.broken, let f = jsonFamily(copilotFamily) else { return false }
-        let real = { (p: String) in URL(fileURLWithPath: p).resolvingSymlinksInPath().path }
+        let locs = refs.filter { $0.kind == .ignoredLocation }.compactMap(\.resolved).filter { !$0.isEmpty }
+        guard !locs.isEmpty, !i.broken else { return false }
         return i.keys.allSatisfy { k in
-            let k = real(k)
-            return locs.contains { r in
-                guard case let l = expand(r.key, home: String(r.file.dropLast(f.file.count))), l.hasPrefix("/") else { return false }
-                return k.hasPrefix(real(l) + "/") || real(l + "/" + i.dir) == k
-            }
+            // a pasta ignorada pode ser a da skill, conte-la, ou ter um atalho que leva a ela
+            locs.contains { r in k == r[0] || k.hasPrefix(r[0] + "/") || r.dropFirst().contains(k) }
         }
+    }
+    /// Pasta de `ignoredSkillsLocations` resolvida + o alvo resolvido de cada item dela. Ausente = so ela; ilegivel PROPAGA.
+    static func resolvedLocation(_ l: String) throws -> [String] {
+        let real = { (p: String) in URL(fileURLWithPath: p).resolvingSymlinksInPath().path }
+        let root = real(l)
+        var dir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: root, isDirectory: &dir), dir.boolValue else { return [root] }
+        return [root] + (try FileManager.default.contentsOfDirectory(atPath: root)).map { real(root + "/" + $0) }
     }
 
     /// Nomes (dentre nome e pasta da skill) que esta familia desliga. Mesma ideia de `claudeOffCause`: religar tira os dois.
