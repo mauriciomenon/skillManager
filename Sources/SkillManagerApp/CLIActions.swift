@@ -80,6 +80,7 @@ extension Model {
                 status = r.restored ? "lock destruído e restaurado automaticamente" : r.suspect ? "lock suspeito depois do comando" : r.output.exit == 0 ? "comando concluído" : "comando saiu com \(r.output.exit)"
                 if !r.missingAfter.isEmpty { status += " — \(r.missingAfter.count) skill(s) sumiram depois do \(plan.command.argv.first ?? "comando"): \(r.missingAfter.map(\.name).joined(separator: ", ")) (veja Arquivo da skill)" }
                 if let h = r.historyError { status += " — histórico não gravado: \(h)" }
+                if let e = r.restoreError { status = "LOCK DESTRUÍDO e a restauração automática FALHOU (\(e)); backup de antes: \(r.backup?.path ?? "?")" }
                 await rescan(); await refreshActions()
             } catch {
                 cliReport = CLIReport(title: plan.title, report: nil, error: Self.explain(error))
@@ -157,6 +158,10 @@ struct CLIReportSheet: View {
                 let ok = r.output.exit == 0 && !r.suspect && r.missingAfter.isEmpty
                 Label(r.restored ? "O lock foi destruído e o app o restaurou do backup" : r.suspect ? "O lock ficou suspeito: revise antes de rodar de novo" : r.output.exit == 0 ? "Concluído" : "O comando saiu com código \(r.output.exit)\(r.output.timedOut ? " (tempo esgotado)" : "")",
                       systemImage: ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(ok ? skin.ok : skin.warn)
+                if let e = r.restoreError {
+                    Label("O lock foi destruído e a restauração automática FALHOU: \(e). Backup de antes: \(r.backup?.path ?? "?")", systemImage: "xmark.octagon.fill")
+                        .foregroundStyle(skin.bad).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                }
                 Text("Lock: \(r.before) entradas antes · depois: \(String(describing: r.after.integrity))").font(.caption).foregroundStyle(skin.muted)
                 if let b = r.backup { Text("Backup de antes: \(b.path)").font(.caption.monospaced()).foregroundStyle(skin.muted).textSelection(.enabled) }
                 if !r.missingAfter.isEmpty {

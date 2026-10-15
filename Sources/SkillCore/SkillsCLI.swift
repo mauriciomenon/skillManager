@@ -249,6 +249,7 @@ public enum GuardedRun {
         public let backup: URL?                 // lock de ANTES (validado)
         public let suspect: Bool                // algo fora do esperado aconteceu com o lock
         public let restored: Bool               // assinatura de destruicao (invalido/ausente/zerado): o app JA devolveu o backup
+        public var restoreError: String? = nil  // destruido e a devolucao do backup FALHOU: dizer com o caminho do backup
         public var historyError: String? = nil  // o comando rodou, mas o historico duravel nao foi gravado (dizer, nunca virar "falhou")
         public var archived: [URL] = []         // registros do `SkillArchive` gravados ANTES de update/remove
         public var missingAfter: [SkillArchive.Missing] = []   // alvos de update/add que sumiram ou quebraram depois do comando
@@ -311,10 +312,11 @@ public enum GuardedRun {
         case .invalid, .missing: suspect = true; destroyed = !fresh   // maquina nova: nao havia lock para restaurar
         case .unreadable, .oldVersion, .newerVersion, .shrunk: suspect = true   // nao e a assinatura de destruicao: decisao do usuario
         }
-        var restored = false
+        var restored = false, restoreError: String?
         if destroyed, autoRestore, let saved {
-            try lock.restore(from: saved, backup: backup)        // backup validado de antes; o estado destruido tambem fica guardado
-            restored = true
+            // O comando JA rodou: falha ao restaurar vira parte do relatorio, nunca "comando recusado" (antes o erro saia daqui e a
+            // saida do CLI e o estado do lock se perdiam -- caca de 15/10)
+            do { try lock.restore(from: saved, backup: backup); restored = true } catch { restoreError = "\(error)" }
             post = lock.inspect()
         }
         // update: os alvos continuam no lock e na pasta global? add: as entradas NOVAS do lock tem SKILL.md valido?
@@ -322,7 +324,7 @@ public enum GuardedRun {
         let after = Set(post.snapshot.map { Array($0.entries.keys) } ?? [])
         let check = op == "update" ? targets.filter(okBefore.contains) : op == "add" ? after.subtracting(lockNames).sorted() : []
         return Report(launcher: launcher, output: out, before: n, after: post, backup: saved, suspect: suspect, restored: restored,
-                      archived: archived, missingAfter: SkillArchive.verify(check, lock: lock))
+                      restoreError: restoreError, archived: archived, missingAfter: SkillArchive.verify(check, lock: lock))
     }
 }
 
@@ -344,7 +346,8 @@ public extension Database {
         do {
             try recordRecovery(kind: "skills-cli", skill: command.argv.first ?? "?", source: launcher.argv.joined(separator: " "),
                                evidence: launcher.version, backup: r.backup?.path, before: "\(r.before)", after: "\(r.after.integrity)",
-                               result: r.restored ? "restored" : (r.suspect ? "suspect" : "ok"), error: r.output.exit == 0 ? nil : "exit \(r.output.exit)")
+                               result: r.restoreError != nil ? "restore-failed" : r.restored ? "restored" : (r.suspect ? "suspect" : "ok"),
+                               error: r.restoreError ?? (r.output.exit == 0 ? nil : "exit \(r.output.exit)"))
         } catch { r.historyError = "\(error)" }
         return r
     }

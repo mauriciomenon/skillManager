@@ -63,3 +63,17 @@ private func setup() throws -> (base: URL, lock: LockFile) {
     // nunca viu lock (skills postas a mao): roda e cria o lock (antes: "restaure o lock" sem lock nenhum)
     #expect(!(try await GuardedRun.run(try SkillsCommands.add(source: "o/b"), launcher: launcher, lock: lf, backup: Backup(root: base.appendingPathComponent("bk")))).suspect)
 }
+
+/// Caca de 15/10 (C2): o CLI troca o lock por uma PASTA; restaurar falha (EISDIR). Antes o erro saia do GuardedRun e o comando que
+/// JA rodou aparecia como "recusado"; agora volta o relatorio com `restoreError`.
+@Test func failedAutoRestoreIsReportedNotThrown() async throws {
+    let (base, lf) = try setup()
+    defer { try? FileManager.default.removeItem(at: base) }
+    let exe = base.appendingPathComponent("bin/skills")
+    try FileManager.default.createDirectory(at: exe.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("#!/bin/sh\nrm -f '\(lf.url.path)'\nmkdir '\(lf.url.path)'\n".utf8).write(to: exe)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: exe.path)
+    let r = try await GuardedRun.run(try SkillsCommands.update(names: ["a"]), launcher: SkillsLauncher(kind: .installed, argv: [exe.path], origin: "teste", version: "1.0.0"),
+                                     lock: lf, backup: Backup(root: base.appendingPathComponent("bk")))
+    #expect(r.restoreError != nil && !r.restored && r.backup != nil)
+}
