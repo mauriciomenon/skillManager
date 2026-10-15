@@ -40,6 +40,11 @@ public extension Database {
         var out: [ToolRemovalPlan.Entry] = []
         let rows = try query("SELECT * FROM exposure WHERE tool = ? AND scope = 'global' ORDER BY skill_dir, path", [.text(tool)])
         let protected = try protectedDirs()
+        // pasta real -> outras ferramentas que tambem a leem (ex.: ~/.bob/skills atalho para ~/.augment/skills): tirar de uma tiraria das duas
+        var sharers: [String: Set<String>] = [:]
+        for o in try query("SELECT * FROM exposure WHERE tool != ? AND scope = 'global'", [.text(tool)]).compactMap(Self.exposure) {
+            sharers[URL(fileURLWithPath: o.path).deletingLastPathComponent().resolvingSymlinksInPath().path, default: []].insert(o.tool)
+        }
         for e in rows.compactMap(Self.exposure) {
             if let dirs, !dirs.contains(e.skillDir) { continue }
             if protected.contains(e.skillDir) {
@@ -48,6 +53,9 @@ public extension Database {
             let parent = URL(fileURLWithPath: e.path).deletingLastPathComponent().resolvingSymlinksInPath().path
             func entry(_ a: ToolRemovalPlan.Action, _ d: String) -> ToolRemovalPlan.Entry { .init(dir: e.skillDir, path: e.path, action: a, detail: d) }
             if parent == depot { out.append(entry(.cannot, "esta ferramenta lê a pasta global direto: não existe atalho dela para remover")); continue }
+            if let others = sharers[parent], !others.isEmpty {
+                out.append(entry(.cannot, "a pasta é a mesma de \(others.sorted().joined(separator: ", ")): tirar daqui tiraria de lá também")); continue
+            }
             // Skill de PLUGIN: a pasta pertence ao plugin. Mandar para a Lixeira quebra o plugin e a atualizacao a traz de volta.
             // No Claude o jeito certo e desligar no settings.json (skillOverrides); a tela oferece isso para os `.cannot`.
             if e.kind == .plugin { out.append(entry(.cannot, "skill de plugin: a pasta é do plugin (no Claude: desligar no settings.json)")); continue }

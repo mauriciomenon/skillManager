@@ -2,6 +2,15 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
+## [Unreleased]
+
+### Added
+- Licença GPL v2 (`LICENSE`).
+
+### Fixed
+- Tirar uma skill de uma ferramenta cuja pasta é a mesma de outra (ex.: `~/.bob/skills` atalho para `~/.augment/skills`)
+  agora é recusado com o motivo; antes tirava das duas.
+
 ## [0.2.0] - 2026-10-14
 
 Primeira versão para uso diário. Junta todo o trabalho desde o esqueleto inicial.

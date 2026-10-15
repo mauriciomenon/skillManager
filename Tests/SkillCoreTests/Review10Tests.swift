@@ -78,3 +78,24 @@ import Testing
     _ = try AppTrash.move(b, reason: "t", root: trash)
     #expect(try AppTrash.pending(root: trash).count == 2)
 }
+
+/// Codex 6: ~/.bob/skills e atalho para ~/.augment/skills. Tirar de uma tiraria das duas: o plano recusa nas duas.
+@Test func toolRemovalRefusesFolderSharedWithAnotherTool() async throws {
+    let fm = FileManager.default
+    let home = fm.temporaryDirectory.appendingPathComponent("sm-shared-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: home) }
+    let depot = home.appendingPathComponent(".agents/skills"), lock = LockFile(url: home.appendingPathComponent(".agents/.skill-lock.json"), skillsDir: depot)
+    let aug = home.appendingPathComponent(".augment/skills"), bob = home.appendingPathComponent(".bob")
+    try fm.createDirectory(at: aug.appendingPathComponent("b"), withIntermediateDirectories: true)
+    try fm.createDirectory(at: bob, withIntermediateDirectories: true)
+    try fm.createDirectory(at: depot, withIntermediateDirectories: true)
+    try Data("---\nname: b\ndescription: d\n---\n".utf8).write(to: aug.appendingPathComponent("b/SKILL.md"))
+    try fm.createSymbolicLink(at: bob.appendingPathComponent("skills"), withDestinationURL: aug)
+    let r = SkillScanner.inspect(StandardRoots.all(home: home, lock: lock, env: [:]))
+    let db = try Database(path: ":memory:")
+    try await db.ingest(r.infos, origins: [:], lock: LockFile.Snapshot(version: 3, entries: [:]), exposures: r.exposures)
+    for t in ["augment", "bob"] {
+        let p = try await db.toolRemovalPlan(tool: t, lock: lock)
+        #expect(p.entries.map(\.action) == [.cannot], "\(t): \(p.entries) \(r.exposures.map { "\($0.tool) \($0.path)" })")
+    }
+}
