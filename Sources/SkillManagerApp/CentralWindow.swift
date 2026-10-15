@@ -16,6 +16,8 @@ struct CentralWindow: View {
             // grade sempre a um clique (pedido do usuario): todas as skills; filtrar e selecionar em lote dentro dela
             HStack {
                 Spacer()
+                Button { model.installing = true } label: { Label("Instalar skill…", systemImage: "square.and.arrow.down") }
+                    .disabled(model.running).help("Instala pelo CLI skills (dono/repositório); o comando aparece antes de rodar")
                 Button { model.gridItems = Model.ItemGroup(items: model.items) } label: { Label("Grade skills × ferramentas", systemImage: "square.grid.3x3") }
                     .disabled(model.items.isEmpty).help("Abre a grade com todas as skills (⇧⌘T)")
             }.controlSize(.small).padding(.horizontal, 12).padding(.top, 8)

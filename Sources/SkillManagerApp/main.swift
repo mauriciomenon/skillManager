@@ -91,9 +91,8 @@ struct GridPlaceholder: View {
             }
         // Depois da principal: a primeira cena e a que abre ao iniciar.
         Window("Skill Manager (nova interface)", id: "central") {
-            Group {
-                if model.items.isEmpty { GridPlaceholder() } else { CentralWindow(model: model) }
-            }.modifier(Themed(skin: model.skin))
+            // sempre a janela de verdade: com 0 skills (maquina nova) e dali que se instala a primeira
+            CentralWindow(model: model).modifier(Themed(skin: model.skin))
         }
         .defaultSize(width: 1200, height: 800)
         Window("Grade skills × ferramentas", id: "grid") {
