@@ -44,6 +44,19 @@ struct GridWindow: View {
     }
     @State private var folders: [String: String] = [:]
     @State private var hoverCol: Int?
+    @State private var showHelp = false
+    private var help: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Grade skills × ferramentas").font(.headline)
+            Text("• Cada coluna é uma pasta de onde uma ferramenta lê skills. Uma ferramenta pode ter mais de uma (o Codex lê ~/.agents/skills, ~/.codex/skills e as embutidas dele).")
+            (Text("• ") + Text("Nome em azul").foregroundColor(skin.accent).bold()
+             + Text(": lê a pasta global ~/.agents/skills direto e vê tudo que está lá. Só dá para desligar na config dela; remover tiraria de todas. Nome em preto: pasta própria da ferramenta."))
+            Text("• Clique na bolinha avança: ligada → desligada na config (com backup) → removida → ligada. Removido vai para o lixo do app (Application Support/SkillManager/trash) e volta com “Desfazer último”.")
+            Text("• Nada muda até “Aplicar”.")
+            Text("• Clique no nome seleciona (⌘ alterna, ⇧ intervalo); clique direito: ações na linha ou coluna. Passe o mouse no nome da ferramenta para ver a pasta dela.")
+        }
+        .font(.callout).fixedSize(horizontal: false, vertical: true).frame(width: 460).padding(16)
+    }
     /// Pasta da coluna; `<tool>:system` e a `.system` dentro da pasta da ferramenta.
     private func folder(_ t: String) -> String {
         if t.hasSuffix(":system") { return (folders[String(t.dropLast(7))] ?? "?") + "/.system" }
@@ -123,17 +136,6 @@ struct GridWindow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("• Cada coluna é uma pasta de onde uma ferramenta lê skills. Uma ferramenta pode ter mais de uma coluna (ex.: o Codex lê ~/.agents/skills, ~/.codex/skills e as embutidas dele).")
-                (Text("• ") + Text("Nome em azul").foregroundColor(skin.accent).bold()
-                 + Text(": a ferramenta lê a pasta global ~/.agents/skills direto — vê tudo que está instalado lá; só dá para desligar na config dela, não remover (tiraria de todas). Nome em preto: pasta própria da ferramenta."))
-                Text("• Cada clique na bolinha avança: ligada → desligada na config (com backup) → removida → ligada. Removido vai para o lixo do app e volta com “Desfazer último”. Nada muda até “Aplicar”.")
-                Text("• Clique no nome: seleciona (⌘ alterna, ⇧ intervalo). Clique direito: ações na linha ou coluna inteira.")
-            }
-            .font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
-            Text(hoverCol.map { about(tools[$0]) } ?? selCols.first.map { about(tools[$0]) } ?? "Passe o mouse no nome de uma ferramenta para ver a pasta dela e o que cada ação faz ali.")
-                .font(.caption.weight(.medium)).foregroundStyle(hoverCol == nil && selCols.isEmpty ? skin.muted : skin.fg)
-                .fixedSize(horizontal: false, vertical: true).frame(minHeight: 30, alignment: .topLeading)
             HStack(spacing: 14) {
                 TextField("Filtrar skills", text: $search).textFieldStyle(.roundedBorder).frame(width: 240)
                 legend("checkmark.circle.fill", skin.ok, "ligada")
@@ -143,9 +145,16 @@ struct GridWindow: View {
                 legend("checkmark.circle", skin.accent, "ligar")
                 legend("power.circle", skin.accent, "desligar")
                 legend("trash.circle", skin.accent, "remover")
+                (Text("Nome").foregroundColor(skin.accent).bold() + Text(" = lê a pasta global")).font(.caption)
                 Spacer()
                 Text("\(rows.count) skills · \(tools.count) ferramentas").font(.caption).foregroundStyle(skin.muted)
+                Button { showHelp.toggle() } label: { Image(systemName: "questionmark.circle") }
+                    .buttonStyle(.borderless).help("Ajuda da grade")
+                    .popover(isPresented: $showHelp, arrowEdge: .bottom) { help }
             }.controlSize(.small)
+            if let c = hoverCol ?? selCols.first {   // so enquanto o mouse esta (ou o clique caiu) num nome de ferramenta
+                Text(about(tools[c])).font(.caption).fixedSize(horizontal: false, vertical: true)
+            }
             selectionBar
             grid
             footer
