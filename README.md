@@ -108,6 +108,9 @@ desligou na config.
 Cada linha diz **nova versão**, **em dia** ou **sem resposta**; **Atualizar…** numa skill ou
 **Atualizar todas as desatualizadas (N)…** roda `skills update` pelo CLI, mostrando o comando antes. Enquanto o CLI roda os
 botões ficam travados. Se o lock não estiver íntegro, nada é consultado.
+Depois de `skills update` (e de `skills add`), o app confere se cada skill atingida continua no lock e na pasta global com
+um SKILL.md legível e cabeçalho válido. As que sumiram ou quebraram aparecem no relatório do comando e na barra de estado
+("N skill(s) sumiram depois do update: …"); o texto de antes está no **Arquivo da skill**.
 
 ### Arquivo da skill
 

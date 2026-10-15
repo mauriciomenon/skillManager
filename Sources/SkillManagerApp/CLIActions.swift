@@ -78,6 +78,7 @@ extension Model {
                 let r = try await db.runSkills(plan.command, launcher: l, allowDownloading: allowDownloading, lock: .standard(), backup: backup, archive: StateBackup.skillArchive)
                 cliReport = CLIReport(title: plan.title, report: r, error: nil)
                 status = r.restored ? "lock destruído e restaurado automaticamente" : r.suspect ? "lock suspeito depois do comando" : r.output.exit == 0 ? "comando concluído" : "comando saiu com \(r.output.exit)"
+                if !r.missingAfter.isEmpty { status += " — \(r.missingAfter.count) skill(s) sumiram depois do \(plan.command.argv.first ?? "comando"): \(r.missingAfter.map(\.name).joined(separator: ", ")) (veja Arquivo da skill)" }
                 if let h = r.historyError { status += " — histórico não gravado: \(h)" }
                 await rescan(); await refreshActions()
             } catch {
@@ -153,11 +154,18 @@ struct CLIReportSheet: View {
             if let e = report.error {
                 Label(e, systemImage: "xmark.octagon.fill").foregroundStyle(skin.bad).fixedSize(horizontal: false, vertical: true)
             } else if let r = report.report {
-                let ok = r.output.exit == 0 && !r.suspect
+                let ok = r.output.exit == 0 && !r.suspect && r.missingAfter.isEmpty
                 Label(r.restored ? "O lock foi destruído e o app o restaurou do backup" : r.suspect ? "O lock ficou suspeito: revise antes de rodar de novo" : r.output.exit == 0 ? "Concluído" : "O comando saiu com código \(r.output.exit)\(r.output.timedOut ? " (tempo esgotado)" : "")",
                       systemImage: ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(ok ? skin.ok : skin.warn)
                 Text("Lock: \(r.before) entradas antes · depois: \(String(describing: r.after.integrity))").font(.caption).foregroundStyle(skin.muted)
                 if let b = r.backup { Text("Backup de antes: \(b.path)").font(.caption.monospaced()).foregroundStyle(skin.muted).textSelection(.enabled) }
+                if !r.missingAfter.isEmpty {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label("\(r.missingAfter.count) skill(s) sumiram ou quebraram depois do comando", systemImage: "exclamationmark.triangle.fill").foregroundStyle(skin.bad)
+                        ForEach(r.missingAfter, id: \.name) { m in Text("• \(m.name): \(m.reason)").font(.caption).textSelection(.enabled) }
+                        Text("O texto de antes está no Arquivo da skill (detalhe da skill na aba Skills): Copiar SKILL.md.").font(.caption).foregroundStyle(skin.muted)
+                    }
+                }
                 if !r.archived.isEmpty { Text("Arquivo da skill: \(r.archived.count) registro(s) com o SKILL.md de antes em \(StateBackup.skillArchive.path)").font(.caption).foregroundStyle(skin.muted).textSelection(.enabled) }
                 ScrollView {
                     Text(([r.output.stdout, r.output.stderr].filter { !$0.isEmpty }.joined(separator: "\n")).isEmpty ? "(sem saída)" : [r.output.stdout, r.output.stderr].filter { !$0.isEmpty }.joined(separator: "\n"))

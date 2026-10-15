@@ -17,6 +17,24 @@ public enum SkillArchive {
         public var note: String?
     }
 
+    public struct Missing: Sendable, Equatable { public let name: String; public let reason: String }
+
+    /// Depois do CLI: cada nome ainda esta no lock E na pasta global com SKILL.md legivel e cabecalho valido?
+    public static func verify(_ names: [String], lock: LockFile) -> [Missing] {
+        let entries: [String: [String: Any]]
+        do { entries = try lock.entries() } catch { return names.map { Missing(name: $0, reason: "lock ilegível depois do comando") } }
+        return names.compactMap { n in
+            guard entries[n] != nil else { return Missing(name: n, reason: "saiu do lock") }
+            let text: String
+            do { text = try SkillDoc.read(dir: lock.skillsDir.appendingPathComponent(n).path) }
+            catch { return Missing(name: n, reason: "sem SKILL.md legível na pasta global") }
+            let p = Frontmatter.parse(text)
+            if let bad = p.problems.first { return Missing(name: n, reason: "cabeçalho inválido (\(bad))") }
+            if (p.fields["name"] ?? "").isEmpty { return Missing(name: n, reason: "cabeçalho sem name") }
+            return nil
+        }
+    }
+
     /// Nome vira pasta: so nome simples (o lock ja recusa "/", "." e ".."; aqui vale tambem para nomes vindos do comando).
     static func folder(_ root: URL, _ name: String) throws -> URL {
         guard !name.isEmpty, !name.contains("/"), name != ".", name != "..", !name.contains("\0") else { throw SkillsCommands.Invalid.argument(name) }

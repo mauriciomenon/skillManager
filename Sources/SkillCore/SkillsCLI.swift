@@ -251,6 +251,7 @@ public enum GuardedRun {
         public let restored: Bool               // assinatura de destruicao (invalido/ausente/zerado): o app JA devolveu o backup
         public var historyError: String? = nil  // o comando rodou, mas o historico duravel nao foi gravado (dizer, nunca virar "falhou")
         public var archived: [URL] = []         // registros do `SkillArchive` gravados ANTES de update/remove
+        public var missingAfter: [SkillArchive.Missing] = []   // alvos de update/add que sumiram ou quebraram depois do comando
     }
 
     /// Todo executavel absoluto do prefixo do lancador (`skills`, ou `socket` + `npx`) precisa existir e ser confiavel NA HORA de
@@ -288,6 +289,7 @@ public enum GuardedRun {
         let targets = command.targets.isEmpty ? lockNames : command.targets
         var archived: [URL] = []
         if let archive, op == "update" || op == "remove" { archived = try SkillArchive.save(targets, op: op, lock: lock, root: archive) }
+        let okBefore = op == "update" ? Set(targets).subtracting(SkillArchive.verify(targets, lock: lock).map(\.name)) : []
         let forwardTokens = !launcher.downloadsCode && launcher.kind != .projectLocal
         let out = try await ProcessRunner.run(argv + command.argv, env: SkillsCLI.childEnvironment(from: env, forwardTokens: forwardTokens), cwd: cwd, timeout: timeout)
         var post = lock.inspect()
@@ -307,7 +309,12 @@ public enum GuardedRun {
             restored = true
             post = lock.inspect()
         }
-        return Report(launcher: launcher, output: out, before: n, after: post, backup: saved, suspect: suspect, restored: restored, archived: archived)
+        // update: os alvos continuam no lock e na pasta global? add: as entradas NOVAS do lock tem SKILL.md valido?
+        // So o que estava BOM antes conta (entrada orfa de antes nao "sumiu depois do update").
+        let after = Set(post.snapshot.map { Array($0.entries.keys) } ?? [])
+        let check = op == "update" ? targets.filter(okBefore.contains) : op == "add" ? after.subtracting(lockNames).sorted() : []
+        return Report(launcher: launcher, output: out, before: n, after: post, backup: saved, suspect: suspect, restored: restored,
+                      archived: archived, missingAfter: SkillArchive.verify(check, lock: lock))
     }
 }
 

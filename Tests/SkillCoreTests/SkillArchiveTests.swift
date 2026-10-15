@@ -16,6 +16,19 @@ private func setup() throws -> (base: URL, lock: LockFile) {
     return (base, LockFile(url: lock, skillsDir: skills))
 }
 
+/// `update` que apaga a pasta de uma skill: o relatorio diz qual sumiu (e o arquivo de antes ja foi gravado).
+@Test func updateReportsSkillThatVanished() async throws {
+    let (base, lf) = try setup()
+    defer { try? FileManager.default.removeItem(at: base) }
+    let exe = base.appendingPathComponent("bin/skills")
+    try FileManager.default.createDirectory(at: exe.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("#!/bin/sh\nrm -rf '\(lf.skillsDir.appendingPathComponent("a").path)'\n".utf8).write(to: exe)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: exe.path)
+    let r = try await GuardedRun.run(try SkillsCommands.update(names: ["a", "big"]), launcher: SkillsLauncher(kind: .installed, argv: [exe.path], origin: "teste", version: "1.0.0"),
+                                     lock: lf, backup: Backup(root: base.appendingPathComponent("bk")), archive: base.appendingPathComponent("arch"))
+    #expect(r.archived.count == 2 && r.missingAfter.map(\.name) == ["a"])
+}
+
 /// Registro com os campos do lock e o texto do SKILL.md; acima do teto so metadados.
 @Test func archiveRecordsLockFieldsAndRespectsCap() throws {
     let (base, lf) = try setup()
