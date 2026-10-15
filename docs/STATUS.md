@@ -1,7 +1,16 @@
-# Estado da implementação (2026-10-14, revisão 10)
+# Estado da implementação (2026-10-15, versão 0.2.3)
 
 Legenda: **feito** = existe, testado e visto no app · **parcial** = existe mas incompleto · **falta** = não existe.
-Testes automatizados: 165 (core). Visão geral e uso: `README.md`; mudanças: `CHANGELOG.md`. A UI é verificada à mão no app empacotado (`scripts/package_app.sh`).
+Visão geral e uso: `README.md`; mudanças: `CHANGELOG.md`. A UI é verificada à mão no app empacotado (`scripts/package_app.sh`).
+
+## Resumo (15/10)
+- **Publicado:** 0.2.3 no GitHub e instalada em /Applications. Zip da release = só o `.app` (sem dado pessoal, banco ou pasta de IA).
+- **Hoje:** teste de tela em HOME isolado + duas caças de falhas (corrigidas; lista no CHANGELOG 0.2.2: backups do lock podados, lixo/desfazer,
+  editores de config, janelas da interface nova, CLI/lock). Claude por projeto. Token do GitHub desligado por padrão.
+- **Pendente (decisão do usuário):** limpar `.clawness/` e caminhos pessoais dos commits ANTIGOS (reescrever histórico +
+  force push); `docs/review-prompt*.md` e `next-agent-prompt.md` são textos para IA versionados (manter ou tirar?).
+- **Pendente (técnico, P3):** grade trabalha sobre foto antiga se a lista muda com ela aberta; ⌘A na busca da clássica
+  não conferido; "Trocar por atalho…" + desfazer não visto na tela; restaurar config APAGADA segue desligado (decisão).
 
 ## Ver e entender as skills
 | Item | Estado | Observação |
@@ -32,7 +41,7 @@ Testes automatizados: 165 (core). Visão geral e uso: `README.md`; mudanças: `C
 ## Agir
 | Item | Estado | Observação |
 |---|---|---|
-| Instalar / atualizar / desinstalar pelo `npx skills` (comando mostrado antes, backup e conferência do lock) | **feito** | Visto até a folha de confirmação; nunca executado de verdade pela tela |
+| Instalar / atualizar / desinstalar pelo `npx skills` (comando mostrado antes, backup e conferência do lock) | **feito** | Executado de verdade pela tela em 15/10 (instalar, atualizar) num HOME de teste isolado; botão Instalar também na interface nova |
 | Reapontar / remover atalhos quebrados, remover atalhos fora da regra, com plano e desfazer | **feito** | |
 | Correções automáticas em lote (banner) | **feito** | |
 | Restaurar skill perdida de cópia verificada pelo hash do lock | **feito** | Hoje nenhuma skill sua está nessa situação |
@@ -40,7 +49,7 @@ Testes automatizados: 165 (core). Visão geral e uso: `README.md`; mudanças: `C
 | Backups com manifesto, ensaio de restauração, restaurar lock | **feito** | |
 | Converter cópia → atalho (ciclo D) | **feito** | Atalho → cópia não existe de propósito (duplicaria a pasta global) |
 | Editar SKILL.md | **feito** | Arquivo inteiro na aba Editor; descrição e nome em "Ler e corrigir o SKILL.md…"; todas as cópias idênticas, com backup |
-| Projetos: ver e gerir as skills de um projeto aprovado | **feito** | Filtro na lateral; ligar/tirar skill global no projeto (atalhos); desligar na config do projeto. Só provado por teste (nenhum projeto aprovado na máquina) |
+| Projetos: ver e gerir as skills de um projeto aprovado | **feito** | Filtro na lateral; ligar/tirar skill global no projeto (atalhos); desligar na config do projeto. Visto na tela em 15/10 (projeto de teste): inclui desligar no Claude por projeto (`.claude/settings.local.json`). Codex não tem config de projeto para skills |
 
 ## Segurança e robustez
 Lock tratado como entrada não confiável, backup antes de qualquer escrita, aprovação de pastas por um portão único, importação de estado validada, pasta real só para o lixo do app (com diário), dez rodadas de revisão externa aplicadas (`docs/REPORT-2026-10-14.md`): **feito**.
@@ -81,8 +90,8 @@ Em ordem de gravidade. Marcar aqui ao entregar.
 7. ~~Orçamento de contexto~~ FEITO (item 16): limite por ferramenta e alerta.
 8. ~~Convenções de nome/tamanho configuráveis~~ FEITO 14/10 (`06275ca`): aba Saúde → "Regras de nome e descrição"; banco valida; scan e editores usam.
 9. ~~Converter cópia → atalho~~ FEITO 14/10 (`dbd6e89`): cópia idêntica vai para o lixo do app e vira atalho para a pasta global; desfazer devolve. Atalho → cópia NÃO foi feito de propósito (duplicaria o depósito; invariante 2). Não aplicado na máquina real (560 exposições do tipo cópia: decisão do usuário).
-10. ~~Projetos: ações por projeto~~ FEITO 14/10 (`73804d1`): ligar/tirar skill global num projeto aprovado (só atalhos). Nenhum projeto aprovado na máquina: só provado por teste.
-11. Instalar/atualizar pela tela: rodar de verdade uma vez (com o usuário). A aba Atualizações (P-11) mostra 3 desatualizadas; atualizar NÃO foi executado.
+10. ~~Projetos: ações por projeto~~ FEITO 14/10 (`73804d1`): ligar/tirar skill global num projeto aprovado (só atalhos). Visto na tela em 15/10 num projeto de teste.
+11. ~~Instalar/atualizar pela tela~~ FEITO 15/10 (HOME de teste isolado, nunca nas skills reais). A aba Atualizações (P-11) mostra 3 desatualizadas; atualizar NÃO foi executado.
 
 Também entregue nesta rodada (visto com a janela ativa): favoritas; Claude sem duplicatas (`ClaudePlugins`: só `installed_plugins.json` e geração com `.meta.json`; nunca `.trash`/`marketplaces`); desligar só no Claude (`skillOverrides`); tirar de várias ferramentas numa leva (plugin nunca vai para o lixo do app); clique direito na lista (filtrar/excluir por coluna), em "Onde aparece" e nas ferramentas da barra lateral; busca na lista do meio; colunas que encolhem; painel da skill à direita (a opção "embaixo" foi tentada e REMOVIDA a pedido: o usuário quer 3 colunas verticais); ícone do app.
 **Layout**: a barra lateral esquerda NÃO deve ser mexida (pedido explícito do usuário).

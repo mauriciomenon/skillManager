@@ -4,7 +4,7 @@ Você vai continuar o SkillManager, app macOS (SwiftUI + SwiftPM) em a pasta do 
 
 ## Antes de tudo (5 min)
 1. Leia `CLAUDE.md` (invariantes: escrita em arquivo de terceiros só via `Backup.safeEdit`; nunca `try?` em inventário ou escrita no banco; erro nunca vira "vazio"; delegar ao CLI `skills`, nunca ser dono do conteúdo).
-2. Leia `docs/STATUS.md`, seção "Auditoria" (itens 1–14), e `.clawness/memory.md` (armadilhas reais desta base).
+2. Leia `docs/STATUS.md`, seção "Auditoria" (itens 1–14), e `.clawness/memory.md` se existir no disco (armadilhas reais; local, não versionado).
 3. `git status`: há cerca de 34 arquivos **não commitados** (fases 1–3, grade, plugins, Codex, painel de problemas, revisão 3). Rode `swift build 2>&1 | grep -E "error:|Build"` e `swift test 2>&1 | grep -E "issue|Test run" | tail -2` (esperado: 112 testes passando). **Commit só quando o usuário aprovar.** Mensagem por tema, com `git commit -m "título" -m "corpo"` (sem heredoc).
 
 ## Regras do usuário (custaram caro)
@@ -25,4 +25,4 @@ Ver docs/REPORT-2026-10-14.md (pendências P-1..P-12). 5, 7, 8. FEITOS por teste
 11. **Item 11 (instalar/atualizar pela tela de verdade)**: só com o usuário presente.
 12. Menor: a migração v9 semeia `skill_protected` com nomes pessoais; pergunte ao usuário se fica (é o app dele).
 
-Ao fim de cada item: marcar em `docs/STATUS.md`, lição nova (se houver) numa linha em `.clawness/memory.md`, e atualizar `.clawness/handoff.md` (curto: próxima ação, não commitado, perguntas em aberto).
+Ao fim de cada item: marcar em `docs/STATUS.md`, lição nova (se houver) numa linha em `.clawness/memory.md` (local), e atualizar `.clawness/handoff.md` (curto: próxima ação, não commitado, perguntas em aberto).

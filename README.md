@@ -159,6 +159,9 @@ e o detalhe da skill oferece **Ligar neste projeto…** e **Tirar deste projeto�
   Pasta real só sai para o lixo do app, com diário.
 - **Lock do `skills`**: tratado como entrada não confiável; integridade conferida antes e depois de cada comando do CLI;
   backup validado e restauração automática se o CLI o destruir.
+- **Ambiente do CLI**: o `skills` roda só com HOME, idioma e as pastas das ferramentas. Nunca recebe proxy, agente SSH
+  nem certificados. Token do GitHub: desligado por padrão (Skills > "Repassar GITHUB_TOKEN do ambiente ao CLI skills",
+  só para repositório privado); o app não guarda token. Binário de projeto (`node_modules/.bin`) nunca roda sem confiança.
 - **Pasta ilegível ≠ vazia**: scan com raiz ilegível ou com encolhimento suspeito não substitui o inventário.
 - **O banco é só índice**: apagar `~/Library/Application Support/SkillManager/skills.db` nunca perde skill nem lock.
   Backups ficam em `backups/` (lock), `tool-configs/` (configs principais) e `backups-state/` (decisões do app).
@@ -174,7 +177,7 @@ swift run skillctl state-backup            # salva as decisões do app (aprovaç
 swift run skillctl state-restore [arquivo] # importa um snapshot de decisões (só o que falta)
 ```
 
-`doctor` não abre o banco do app.
+`doctor` não abre o banco do app. `outdated` sai com 0 (tudo em dia), 3 (há desatualizadas) ou 4 (alguma sem resposta).
 
 ## Documentação
 
