@@ -331,7 +331,11 @@ struct GridWindow: View {
             private var actions: [() -> Void] = []
             override var isFlipped: Bool { true }
             override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+            private var lastDown: TimeInterval = -1
             override func mouseDown(with e: NSEvent) {
+                // o MESMO clique pode chegar duas vezes (mesmo carimbo de tempo): com ⌘ isso marcava e desmarcava na hora
+                guard e.timestamp != lastDown else { return }
+                lastDown = e.timestamp
                 if let pos = column?(convert(e.locationInWindow, from: nil)) { onClick?(pos) }
             }
             override func menu(for e: NSEvent) -> NSMenu? {
