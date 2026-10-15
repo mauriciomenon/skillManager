@@ -107,3 +107,25 @@ import Testing
     #expect(SkillScanner.inspect(StandardRoots.all(home: home, lock: lock, env: [:], neverSawLock: true)).unreadable.isEmpty)
     #expect(!SkillScanner.inspect(StandardRoots.all(home: home, lock: lock, env: [:], neverSawLock: false)).unreadable.isEmpty)
 }
+
+/// Caca de 15/10 (A2): tirar (vai para o lixo do app) e depois "Devolver" pela aba Lixo -- o lote nao pode travar o "Desfazer ultimo".
+@Test func undoSkipsItemsAlreadyReturnedFromTheAppTrash() async throws {
+    let fm = FileManager.default
+    let home = fm.temporaryDirectory.appendingPathComponent("sm-undo-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: home) }
+    let depot = home.appendingPathComponent(".agents/skills"), lock = LockFile(url: home.appendingPathComponent(".agents/.skill-lock.json"), skillsDir: depot)
+    let aug = home.appendingPathComponent(".augment/skills"), trash = home.appendingPathComponent("app-trash")
+    for d in [depot.appendingPathComponent("b"), aug.appendingPathComponent("b")] {
+        try fm.createDirectory(at: d, withIntermediateDirectories: true)
+        try Data("---\nname: b\ndescription: d\n---\n".utf8).write(to: d.appendingPathComponent("SKILL.md"))
+    }
+    let r = SkillScanner.inspect(StandardRoots.all(home: home, lock: lock, env: [:]))
+    let db = try Database(path: ":memory:")
+    try await db.ingest(r.infos, origins: [:], lock: LockFile.Snapshot(version: 3, entries: [:]), exposures: r.exposures)
+    let plan = try await db.toolRemovalPlan(tool: "augment", lock: lock)
+    #expect(try await db.applyToolRemoval(plan, include: [.trashCopy], lock: lock, home: home, trash: trash).trashed == 1)
+    try AppTrash.restore(try AppTrash.pending(root: trash)[0], allowed: [Root(tool: "augment", url: aug)], root: trash, depot: depot)
+    let u = try await db.undoLastBatch(lock: lock, home: home, trash: trash)
+    #expect(u.refused == 0)
+    #expect(try await db.lastBatchRows().isEmpty)   // nada preso na fila
+}

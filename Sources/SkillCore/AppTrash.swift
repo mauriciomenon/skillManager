@@ -27,9 +27,14 @@ public enum AppTrash {
         return dest
     }
 
-    /// Devolve `dest` para `from` se o lugar de origem continua livre (nunca sobrescreve).
-    public static func restore(from: String, dest: String, root: URL = root) throws {
+    /// Devolve `dest` para `from` se o lugar de origem continua livre (nunca sobrescreve) e NAO cai dentro da pasta global: a pasta
+    /// da ferramenta pode ter virado atalho para `~/.agents/skills` depois de tirada; devolver criaria ali uma skill fora do lock,
+    /// vista por todas as ferramentas (caca de 15/10). Porta unica de "Devolver" e do "Desfazer ultimo".
+    public static func restore(from: String, dest: String, root: URL = root, depot: URL = LockFile.standard().skillsDir) throws {
         let fm = FileManager.default
+        let parent = URL(fileURLWithPath: from).deletingLastPathComponent().resolvingSymlinksInPath().path
+        let d = depot.resolvingSymlinksInPath().path
+        guard parent != d, !parent.hasPrefix(d + "/") else { throw RestoreRefused.insideDepot }
         guard (try? fm.attributesOfItem(atPath: from)) == nil else { throw CocoaError(.fileWriteFileExists) }
         try fm.moveItem(atPath: dest, toPath: from)
         try journal(Entry(at: isoStamp(), op: "restore", from: dest, to: from, reason: "desfazer"), root: root)
@@ -42,17 +47,27 @@ public enum AppTrash {
         return all.filter { $0.op == "move" && !back.contains($0.to) && FileManager.default.fileExists(atPath: $0.to) }.reversed()
     }
 
-    public enum RestoreRefused: Error, Equatable { case notInTrash, destinationNotAllowed, occupied }
+    public enum RestoreRefused: Error, Equatable, LocalizedError {
+        case notInTrash, destinationNotAllowed, occupied, insideDepot
+        public var errorDescription: String? {
+            switch self {
+            case .notInTrash: "o item não está no lixo do app"
+            case .destinationNotAllowed: "o lugar de origem não é uma pasta de skills conhecida"
+            case .occupied: "o lugar de origem está ocupado (o app nunca sobrescreve)"
+            case .insideDepot: "o lugar de origem agora fica dentro da pasta global (~/.agents/skills): devolver criaria uma skill fora do lock"
+            }
+        }
+    }
     /// Devolve um item do diario. O diario e um arquivo em disco: so devolve de DENTRO deste lixo e para uma pasta de skills conhecida
     /// (`allowed`), e nunca sobrescreve (lugar ocupado, ex.: virou atalho -> use o "Desfazer ultimo").
-    public static func restore(_ e: Entry, allowed: [Root], root: URL = root) throws {
+    public static func restore(_ e: Entry, allowed: [Root], root: URL = root, depot: URL = LockFile.standard().skillsDir) throws {
         guard contains(e.to, root: root) else { throw RestoreRefused.notInTrash }
         guard LinkOps.inside(e.from, allowed) else { throw RestoreRefused.destinationNotAllowed }
         // lstat: so "nao existe" (ENOENT) conta como livre; permissao/IO NAO vira "livre"
         var st = stat()
         if lstat(e.from, &st) == 0 { throw RestoreRefused.occupied }
         guard errno == ENOENT else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-        try restore(from: e.from, dest: e.to, root: root)
+        try restore(from: e.from, dest: e.to, root: root, depot: depot)
     }
 
     /// `path` esta DENTRO deste lixo (resolvendo atalhos)?
@@ -63,12 +78,12 @@ public enum AppTrash {
     public static func entries(root: URL = root) throws -> [Entry] {
         let f = root.appendingPathComponent("journal.jsonl")
         guard FileManager.default.fileExists(atPath: f.path) else { return [] }
-        let text = try String(contentsOf: f, encoding: .utf8)
-        let lines = text.split(separator: "\n")
+        // POR LINHA, em bytes: ler o arquivo inteiro como UTF-8 falhava todo se a linha cortada parasse no meio de um "ó" (caca de 15/10)
+        let lines = try Data(contentsOf: f).split(separator: 10)
         // Linha rasgada = append interrompido; `move` devolve a pasta quando o diario nao grava inteiro, entao ela nao aponta para
         // nada no lixo: pula so ela (as outras valem). Nenhuma linha legivel = erro (ilegivel != vazio).
-        let ok = lines.compactMap { try? JSONDecoder().decode(Entry.self, from: Data($0.utf8)) }
-        if ok.isEmpty, let first = lines.first { _ = try JSONDecoder().decode(Entry.self, from: Data(first.utf8)) }
+        let ok = lines.compactMap { try? JSONDecoder().decode(Entry.self, from: Data($0)) }
+        if ok.isEmpty, let first = lines.first { _ = try JSONDecoder().decode(Entry.self, from: Data(first)) }
         return ok
     }
 

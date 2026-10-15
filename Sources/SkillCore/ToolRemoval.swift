@@ -147,10 +147,14 @@ public extension Database {
         let steps = try lastLinkBatch().filter { !($0.step.kind == .create && stuck.contains($0.step.path)) }
         let lr = try undoLinkSteps(steps, lock: lock, home: home)
         var back = 0, refused = lr.refused.count
+        // ja DEVOLVIDO pela aba Lixo (o diario registra o "restore"): conta como desfeito e sai da fila. Antes ficava "applied" e
+        // travava o "Desfazer ultimo" nesse lote para sempre (caca de 15/10). O resto recusado continua tentavel (sumico temporario).
+        let returned = Set(try AppTrash.entries(root: appTrash).filter { $0.op == "restore" }.map(\.from))
         for t in trash.reversed() {
+            if returned.contains(t.to) { try markLinkSteps([t.id], result: "undone"); continue }
             guard recoverable.contains(t.id), (try? fm.attributesOfItem(atPath: t.from)) == nil else { refused += 1; continue }
             do {
-                if AppTrash.contains(t.to, root: appTrash) { try AppTrash.restore(from: t.from, dest: t.to, root: appTrash) } else { try fm.moveItem(atPath: t.to, toPath: t.from) }
+                if AppTrash.contains(t.to, root: appTrash) { try AppTrash.restore(from: t.from, dest: t.to, root: appTrash, depot: lock.skillsDir) } else { try fm.moveItem(atPath: t.to, toPath: t.from) }
                 try markLinkSteps([t.id], result: "undone"); back += 1
             } catch { refused += 1 }
         }
