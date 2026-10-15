@@ -33,11 +33,34 @@ struct GridWindow: View {
         return onlyFavorites && !f.isEmpty ? tools.indices.filter { f.contains(tools[$0]) } : Array(tools.indices)
     }
     private var gridWidth: CGFloat { CGFloat(cols.count) * cellWidth }
-    /// Nome legivel da ferramenta (o id "codex-home" vira "Codex (~/.codex)"); id desconhecido fica como esta.
+    /// Nome legivel e CURTO da coluna (cabe inclinado): "codex-home" -> "Codex (~/.codex)", "codex-home:system" -> "Codex · embutidas".
     static let names = Dictionary(Harnesses.everything.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
     static func label(_ id: String) -> String {
-        if id.hasSuffix(":system") { return label(String(id.dropLast(7))) + " · embutidas" }   // root `<tool>:system` do Scanner
+        if id.hasSuffix(":system") {   // root `<tool>:system` do Scanner
+            let base = label(String(id.dropLast(7)))
+            return (base.components(separatedBy: " (").first ?? base) + " · embutidas"
+        }
         return names[id] ?? id
+    }
+    @State private var folders: [String: String] = [:]
+    @State private var hoverCol: Int?
+    /// Pasta da coluna; `<tool>:system` e a `.system` dentro da pasta da ferramenta.
+    private func folder(_ t: String) -> String {
+        if t.hasSuffix(":system") { return (folders[String(t.dropLast(7))] ?? "?") + "/.system" }
+        return folders[t] ?? "?"
+    }
+    /// O que a coluna e e o que cada acao faz nela (linha de detalhe sob a legenda).
+    private func about(_ t: String) -> String {
+        let name = Self.label(t), base = t.components(separatedBy: ":").first ?? t
+        let also = tools.filter { $0 != t && ($0 == base || $0.hasPrefix(base + "-") || $0.hasPrefix(base + ":") || base.hasPrefix($0 + "-")) }
+        let siblings = also.isEmpty ? "" : " Esta ferramenta também lê: " + also.map { "\(Self.label($0)) (\(folder($0)))" }.joined(separator: "; ") + "."
+        if t.hasSuffix(":system") {
+            return "\(name) — \(folder(t)): skills que já vêm com a ferramenta. O app não liga nem remove nada aqui; só dá para desligar na config dela.\(siblings)"
+        }
+        if direct.contains(t) {
+            return "\(name) — lê a pasta global \(folder(t)) direto: toda skill instalada lá ela vê. Ligar: já está. Desligar: na config dela. Remover: não dá aqui (tiraria de todas as ferramentas).\(siblings)"
+        }
+        return "\(name) — pasta própria \(folder(t)). Ligar: cria um atalho para a skill da pasta global. Desligar: na config dela (quando o app sabe editar). Remover: tira o atalho; cópia ou pasta própria vai para o lixo do app.\(siblings)"
     }
     /// Nome inclinado a -60 graus avanca para a DIREITA da propria coluna (ate headerHeight/tan 60): sem esta folga o Canvas cortava
     /// os nomes das ultimas colunas.
@@ -100,8 +123,17 @@ struct GridWindow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Cada clique avança: ligada → desligada na config (com backup) → removida → ligada. Remover tira o atalho; cópia ou pasta própria vai para o lixo do app (Application Support/SkillManager/trash, com diário) — dá para devolver com “Desfazer último”. Nome em destaque = a ferramenta lê a pasta global (~/.agents/skills) direto: ali só dá para desligar na config dela. Nada muda até “Aplicar”. Clique direito no nome da skill ou da ferramenta: linha ou coluna inteira.")
-                .font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("• Cada coluna é uma pasta de onde uma ferramenta lê skills. Uma ferramenta pode ter mais de uma coluna (ex.: o Codex lê ~/.agents/skills, ~/.codex/skills e as embutidas dele).")
+                (Text("• ") + Text("Nome em azul").foregroundColor(skin.accent).bold()
+                 + Text(": a ferramenta lê a pasta global ~/.agents/skills direto — vê tudo que está instalado lá; só dá para desligar na config dela, não remover (tiraria de todas). Nome em preto: pasta própria da ferramenta."))
+                Text("• Cada clique na bolinha avança: ligada → desligada na config (com backup) → removida → ligada. Removido vai para o lixo do app e volta com “Desfazer último”. Nada muda até “Aplicar”.")
+                Text("• Clique no nome: seleciona (⌘ alterna, ⇧ intervalo). Clique direito: ações na linha ou coluna inteira.")
+            }
+            .font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
+            Text(hoverCol.map { about(tools[$0]) } ?? selCols.first.map { about(tools[$0]) } ?? "Passe o mouse no nome de uma ferramenta para ver a pasta dela e o que cada ação faz ali.")
+                .font(.caption.weight(.medium)).foregroundStyle(hoverCol == nil && selCols.isEmpty ? skin.muted : skin.fg)
+                .fixedSize(horizontal: false, vertical: true).frame(minHeight: 30, alignment: .topLeading)
             HStack(spacing: 14) {
                 TextField("Filtrar skills", text: $search).textFieldStyle(.roundedBorder).frame(width: 240)
                 legend("checkmark.circle.fill", skin.ok, "ligada")
@@ -121,7 +153,7 @@ struct GridWindow: View {
         .padding(16)
         .frame(minWidth: 900, minHeight: 500)
         .onAppear(perform: prepare)
-        .task { direct = await model.directTools(); plan = ToolGrid.plan(items, wanted: wanted, direct: direct) }
+        .task { direct = await model.directTools(); folders = await model.toolFolders(); plan = ToolGrid.plan(items, wanted: wanted, direct: direct) }
         .onChange(of: wanted) { _, w in plan = ToolGrid.plan(items, wanted: w, direct: direct) }   // so quando muda, nao a cada desenho
     }
 
@@ -229,7 +261,7 @@ struct GridWindow: View {
             Color.clear.frame(width: gridWidth + labelOverhang, height: headerHeight).contentShape(Rectangle())
                 .overlay {
                     HeaderCatcher(column: headerColumn, onClick: { pos in pick(cols[pos], in: cols, sel: &selCols, anchor: &anchorCol) },
-                                  menu: headerMenu)
+                                  menu: headerMenu, onHover: { pos in let c = pos.map { cols[$0] }; if c != hoverCol { hoverCol = c } })
                 }   // sem .help aqui: a camada de dica do SwiftUI ficava com o clique (dica vai no proprio NSView)
         }
         .frame(width: contentWidth, alignment: .leading)   // o Canvas do fundo ganha a folga dos nomes inclinados
@@ -325,17 +357,22 @@ struct GridWindow: View {
         let column: (CGPoint) -> Int?
         let onClick: (Int) -> Void
         let menu: (Int) -> [(String, () -> Void)]
-        func makeNSView(context: Context) -> V {
-            let v = V(); update(v)
-            v.toolTip = "Clique no nome da ferramenta seleciona a coluna (⌘ alterna, ⇧ intervalo); clique direito: ações em lote"
-            return v
-        }
+        let onHover: (Int?) -> Void
+        func makeNSView(context: Context) -> V { let v = V(); update(v); return v }
         func updateNSView(_ v: V, context: Context) { update(v) }
-        private func update(_ v: V) { v.column = column; v.onClick = onClick; v.items = menu }
+        private func update(_ v: V) { v.column = column; v.onClick = onClick; v.items = menu; v.onHover = onHover }
         final class V: NSView {
-            var column: ((CGPoint) -> Int?)?, onClick: ((Int) -> Void)?, items: ((Int) -> [(String, () -> Void)])?
+            var column: ((CGPoint) -> Int?)?, onClick: ((Int) -> Void)?, items: ((Int) -> [(String, () -> Void)])?, onHover: ((Int?) -> Void)?
             private var actions: [() -> Void] = []
             override var isFlipped: Bool { true }
+            // passar o mouse no nome mostra a pasta da coluna na linha de detalhe (a dica nativa nao muda por coluna)
+            override func updateTrackingAreas() {
+                super.updateTrackingAreas()
+                trackingAreas.forEach(removeTrackingArea)
+                addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow], owner: self))
+            }
+            override func mouseMoved(with e: NSEvent) { onHover?(column?(convert(e.locationInWindow, from: nil))) }
+            override func mouseExited(with e: NSEvent) { onHover?(nil) }
             override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
             private var lastDown: TimeInterval = -1
             override func mouseDown(with e: NSEvent) {

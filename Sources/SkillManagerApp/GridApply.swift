@@ -12,6 +12,16 @@ extension Model {
         }.value
     }
 
+    /// Pasta global de cada ferramenta (com ~), so para a grade explicar a coluna.
+    func toolFolders() async -> [String: String] {
+        await Task.detached {
+            let home = FileManager.default.homeDirectoryForCurrentUser.path
+            return Dictionary(StandardRoots.all(lock: .standard()).filter { $0.scope == "global" }.map { r in
+                (r.tool, r.url.path.hasPrefix(home + "/") ? "~" + r.url.path.dropFirst(home.count) : r.url.path)
+            }, uniquingKeysWith: { a, _ in a })
+        }.value
+    }
+
     /// Ordem: 1) PLANEJA os atalhos (so leitura) -- se falhar, nada e gravado; 2) config, uma edicao por vez, cada falha dita
     /// (as que deram certo continuam valendo e o "Desfazer ultimo" sabe religar); 3) abre UMA proposta de atalhos.
     func applyGrid(_ p: ToolGrid.Plan) {
