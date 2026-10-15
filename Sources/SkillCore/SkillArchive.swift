@@ -50,7 +50,7 @@ public enum SkillArchive {
         do { entries = try lock.entries() } catch { lockNote = "lock ilegível: \(error)" }
         let stamp = isoStamp(now)
         var out: [URL] = []
-        for n in names {
+        for n in Array(Set(names)).sorted() {   // repetido abortava o comando com EEXIST (mesmo carimbo de segundo) -- caca de 15/10
             let dir = lock.skillsDir.appendingPathComponent(n)
             let e = entries[n] ?? [:]
             var r = Record(name: n, description: "", dir: dir.path, op: op, savedAt: stamp,

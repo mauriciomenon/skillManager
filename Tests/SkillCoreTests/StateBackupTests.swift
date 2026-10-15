@@ -22,6 +22,14 @@ import Testing
     #expect(try await b.query("SELECT tools FROM skill_compat WHERE skill_name='clawness'").first?["tools"]?.string == "claude")
     #expect(try await b.importState(json) == 0)
 
+    // caca de 15/10: banco recriado ja com eventos NOVOS (ids 1..k): o historico antigo nao pode ser descartado pela colisao de id
+    let hist = try Database(path: ":memory:")
+    try await hist.recordRecovery(kind: "novo", skill: "x", result: "ok")
+    try await hist.importState(json)
+    #expect(try await hist.query("SELECT COUNT(*) AS n FROM recovery_history").first?["n"]?.int == 2)
+    try await hist.importState(json)
+    #expect(try await hist.query("SELECT COUNT(*) AS n FROM recovery_history").first?["n"]?.int == 2)   // sem duplicar
+
     // o que o usuario decidiu DEPOIS do backup vence
     let c = try Database(path: ":memory:")
     try await c.setTheme("foo", "outro")

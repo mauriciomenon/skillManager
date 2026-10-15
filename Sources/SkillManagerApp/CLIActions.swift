@@ -92,6 +92,8 @@ extension Model {
     static func explain(_ e: Error) -> String {
         guard let r = e as? GuardedRun.Refused else { return "\(e)" }
         switch r {
+        // encolhido depois de uma remocao DE PROPOSITO: o certo e aceitar a nova contagem, nao "restaurar" (caca de 15/10)
+        case .lockNotOk(.shrunk(let a, let b)): return "O lock caiu de \(a) para \(b) entradas. Se foi você (desinstalou), aceite a nova contagem em “Revisar…” na barra de baixo e rode de novo; se não foi, restaure o lock na aba Histórico e backups."
         case .lockNotOk(let i): return "O lock do npx skills não está íntegro (\(i)). Por segurança o app não executa nada: rodar o CLI agora poderia piorar. Restaure o lock primeiro."
         case .launcherNeedsConfirmation(let c): return "Este lançador baixa código da rede e exige confirmação explícita: \(c)"
         case .launcherNotTrusted(let p): return "O executável não é confiável (dono estranho ou gravável por outros): \(p)"

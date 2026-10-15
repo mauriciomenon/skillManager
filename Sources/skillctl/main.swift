@@ -41,13 +41,18 @@ if args.first == "outdated" {
             }
         }
         print("resumo: \(count.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " "))")
-        exit(0)
+        // 0 = tudo respondido; 3 = ha desatualizadas; 4 = alguma sem resposta (rede/limite): script nao confunde "nao sei" com "em dia"
+        exit(count["sem resposta", default: 0] > 0 ? 4 : count["desatualizada", default: 0] > 0 ? 3 : 0)
     } catch { print("lock ilegivel: \(error)"); exit(1) }
 }
 guard args.first == "doctor" || args.first == "plan" || args.isEmpty else { print("uso: skillctl doctor|plan [--baseline N] | outdated | state-backup | state-restore [arquivo]"); exit(2) }
 let planOnly = args.first == "plan"
 var baseline: Int?
-if let i = args.firstIndex(of: "--baseline"), i + 1 < args.count { baseline = Int(args[i + 1]) }
+if let i = args.firstIndex(of: "--baseline") {
+    // valor ausente/invalido DESLIGAVA o guard "shrunk" em silencio (caca de 15/10): erro de uso
+    guard i + 1 < args.count, let n = Int(args[i + 1]), n >= 0 else { print("--baseline precisa de um numero >= 0"); exit(2) }
+    baseline = n
+}
 
 var failed = false
 let lock = LockFile.standard()

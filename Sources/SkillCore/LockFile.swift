@@ -128,7 +128,8 @@ public struct LockFile: Sendable {
         var out: [String: [String: Any]] = [:]
         for (k, v) in raw {
             guard !k.isEmpty, k.count <= maxKeyLength, !k.contains("\0"), !k.contains("/"), k != ".", k != "..",
-                  !k.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }),
+                  // controle E formato (U+202E inverte o texto, U+200B some): nome falso/indistinguivel na tela (caca de 15/10)
+                  !k.unicodeScalars.contains(where: { $0.properties.generalCategory == .control || $0.properties.generalCategory == .format }),
                   let d = v as? [String: Any],
                   clean(d["source"], max: 512), clean(d["skillFolderHash"], max: 128),
                   clean(d["sourceUrl"], max: 1024), clean(d["skillPath"], max: 1024),

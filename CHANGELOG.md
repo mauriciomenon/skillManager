@@ -31,6 +31,24 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões s
 - Interface nova: uma barra de status só (Pastas e Histórico traziam a deles) e contagem sem o filtro da clássica.
 - Config YAML (Hermes, omp) com tab depois de `:` não é mais recusada inteira.
 
+- Backups: edições de SKILL.md e de configs não apagam mais os backups do lock (a limpeza agora é por tipo) e não impedem
+  o backup diário do lock.
+- Lixo do app: "Devolver"/"Desfazer" nunca gravam dentro da pasta global; uma linha cortada não deixa o diário inteiro
+  ilegível; devolver pela aba Lixo não trava mais o "Desfazer último".
+- Atalhos: expor/consertar funciona quando a pasta da ferramenta passa por um atalho (dotfiles/stow) e quando a skill da
+  pasta global é ela própria um atalho (skill local em desenvolvimento).
+- Lock destruído com falha na restauração automática: o app mostra o erro e o caminho do backup (antes dizia "comando
+  recusado" e perdia a saída do CLI).
+- Segurança: pasta `node_modules/.bin` de projeto no PATH não é mais usada como `skills` "instalado". Proxy e agente SSH
+  só vão para o binário instalado e confiável.
+- Interface nova: o Editor guarda o rascunho não salvo (trocar de skill/aba ou fechar a janela não perde mais o texto);
+  ⇧⌘C e "Ver log" funcionam com a clássica fechada; a janela nova inicia o app sozinha; ⇧⌘T, "Tirar de ferramentas…" e
+  "Ferramentas desta skill…" não usam mais o filtro/seleção da clássica; a aba Recuperação tem uma barra só.
+- A mensagem de uma ação (ex.: "2 recusados") não some mais atrás do rescan que vem depois.
+- Lock encolhido depois de desinstalar: a mensagem diz para aceitar a nova contagem, não para restaurar.
+- skillctl: `--baseline` inválido é erro (antes desligava o guard); `outdated` sai com 3 (desatualizadas) ou 4 (sem resposta).
+- Restaurar o estado num banco recriado não descarta mais o histórico antigo.
+
 ### Added
 - Botão "Instalar skill…" no topo da interface nova.
 - Desligar no Claude por projeto: grava em `.claude/settings.local.json` do projeto (pessoal, não muda o settings.json

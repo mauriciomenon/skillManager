@@ -110,6 +110,16 @@ public extension Database {
                 if table == "recovery_history", let ri = cols.firstIndex(of: "result"), row["result"] as? String == "applied" {
                     args[ri] = .text("imported")
                 }
+                if table == "recovery_history", let idi = cols.firstIndex(of: "id") {
+                    // SEM o id antigo: num banco recriado os ids 1..k ja sao de eventos novos e o OR IGNORE descartava o historico antigo
+                    // em silencio (caca de 15/10). Duplicata = mesmo (ts, kind, skill, source_path, dest_path, batch).
+                    var c = cols, a = args; c.remove(at: idi); a.remove(at: idi)
+                    let key = ["ts", "kind", "skill", "source_path", "dest_path", "batch"].filter(c.contains)
+                    let same = key.map { "\($0) IS ?" }.joined(separator: " AND ")
+                    plan.append(("INSERT INTO recovery_history (\(c.joined(separator: ","))) SELECT \(c.map { _ in "?" }.joined(separator: ",")) WHERE NOT EXISTS (SELECT 1 FROM recovery_history WHERE \(same))",
+                                 a + key.map { a[c.firstIndex(of: $0)!] }))
+                    continue
+                }
                 plan.append(("INSERT OR IGNORE INTO \(table) (\(cols.joined(separator: ","))) VALUES (\(cols.map { _ in "?" }.joined(separator: ",")))", args))
             }
         }
