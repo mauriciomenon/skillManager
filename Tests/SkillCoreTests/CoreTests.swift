@@ -658,6 +658,11 @@ private func fakeExe(_ dir: URL, _ name: String, _ body: String) throws -> URL {
     let childEnv = SkillsCLI.childEnvironment(from: ["NODE_OPTIONS": "--require /tmp/evil", "NODE_PATH": "/tmp", "HOME": "/Users/x", "SECRET": "s"], home: dir)
     #expect(childEnv["NODE_OPTIONS"] == nil && childEnv["NODE_PATH"] == nil && childEnv["SECRET"] == nil && childEnv["HOME"] == "/Users/x" && childEnv["CI"] == "1")
     #expect(childEnv["PATH"]?.contains("/usr/bin") == true && childEnv["PATH"]?.split(separator: ":").allSatisfy { $0.hasPrefix("/") } == true)
+    // proxy (pode ter usuario:senha) e agente SSH so com forwardTokens (binario confiavel); CA sempre
+    let net = ["HTTPS_PROXY": "http://u:p@px", "SSH_AUTH_SOCK": "/s", "NODE_EXTRA_CA_CERTS": "/ca.pem"]
+    #expect(SkillsCLI.childEnvironment(from: net, home: dir)["HTTPS_PROXY"] == nil && SkillsCLI.childEnvironment(from: net, home: dir)["SSH_AUTH_SOCK"] == nil)
+    #expect(SkillsCLI.childEnvironment(from: net, home: dir)["NODE_EXTRA_CA_CERTS"] == "/ca.pem")
+    #expect(SkillsCLI.childEnvironment(from: net, home: dir, forwardTokens: true)["HTTPS_PROXY"] == "http://u:p@px")
     let out = try await ProcessRunner.run([envDump.path], env: childEnv, timeout: 10)
     #expect(out.stdout.contains("NODE=|") && out.stdout.contains("pathok") && !out.timedOut)
     // saida gigante e truncada no limite, sem estourar memoria
