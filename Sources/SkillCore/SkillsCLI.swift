@@ -128,12 +128,10 @@ public enum SkillsCLI {
     public static func childEnvironment(from env: [String: String], home: URL = FileManager.default.homeDirectoryForCurrentUser,
                                         forwardTokens: Bool = false) -> [String: String] {
         var keep = ["HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME",
-                    "CODEX_HOME", "CLAUDE_CONFIG_DIR", "VIBE_HOME", "HERMES_HOME", "AUTOHAND_HOME", "GROK_HOME", "SARVAM_HOME",
-                    // CA da rede do usuario (caminhos, nao segredos): sem isso o `skills add` falhava no app e funcionava no terminal
-                    "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "SSL_CERT_DIR", "NO_PROXY", "no_proxy"]
-        // Proxy (a URL pode ter usuario:senha) e agente SSH (acesso as chaves) sao CREDENCIAIS: como o token, so para binario instalado
-        // e confiavel -- nunca para runner que baixa codigo da rede nem para binario de projeto (revisao de seguranca de 15/10).
-        if forwardTokens { keep += ["GITHUB_TOKEN", "GH_TOKEN", "HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "ALL_PROXY", "all_proxy", "SSH_AUTH_SOCK"] }
+                    "CODEX_HOME", "CLAUDE_CONFIG_DIR", "VIBE_HOME", "HERMES_HOME", "AUTOHAND_HOME", "GROK_HOME", "SARVAM_HOME"]
+        // NUNCA repassar proxy (HTTPS_PROXY pode ter usuario:senha) nem SSH_AUTH_SOCK (acesso as chaves SSH) nem certificados:
+        // decisao do usuario (15/10). Nao reintroduzir sem ele pedir explicitamente.
+        if forwardTokens { keep += ["GITHUB_TOKEN", "GH_TOKEN"] }
         var out = env.filter { keep.contains($0.key) }
         out["PATH"] = (searchDirs(env: env, home: home).filter { isTrustedPath($0) }.map(\.path) + ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]).joined(separator: ":")
         out["CI"] = "1"; out["NO_COLOR"] = "1"        // sem prompts/cores (o CLI trata CI como nao interativo)

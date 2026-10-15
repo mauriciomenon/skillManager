@@ -39,8 +39,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões s
   pasta global é ela própria um atalho (skill local em desenvolvimento).
 - Lock destruído com falha na restauração automática: o app mostra o erro e o caminho do backup (antes dizia "comando
   recusado" e perdia a saída do CLI).
-- Segurança: pasta `node_modules/.bin` de projeto no PATH não é mais usada como `skills` "instalado". Proxy e agente SSH
-  só vão para o binário instalado e confiável.
+- Segurança: pasta `node_modules/.bin` de projeto no PATH não é mais usada como `skills` "instalado". O app nunca repassa
+  proxy, agente SSH nem certificados ao CLI (só HOME/idioma/pastas e, para binário confiável, o token do GitHub).
 - Interface nova: o Editor guarda o rascunho não salvo (trocar de skill/aba ou fechar a janela não perde mais o texto);
   ⇧⌘C e "Ver log" funcionam com a clássica fechada; a janela nova inicia o app sozinha; ⇧⌘T, "Tirar de ferramentas…" e
   "Ferramentas desta skill…" não usam mais o filtro/seleção da clássica; a aba Recuperação tem uma barra só.
