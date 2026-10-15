@@ -407,3 +407,39 @@ import Testing
     #expect(try String(contentsOf: local, encoding: .utf8) == p)
     #expect(throws: (any Error).self) { try ToolConfig.setJSONOff(["pdf"], off: true, family: ToolConfig.jsonFamily("hermes-agent")!, home: home, backup: backup, project: proj) }
 }
+
+/// Claude por projeto: desligar cria `.claude/settings.local.json` do projeto; o estado GLOBAL nao muda; religar tira de
+/// cada arquivo do projeto que tem a chave (o compartilhado tambem).
+@Test func claudeProjectOffWritesLocalSettingsAndKeepsGlobalState() throws {
+    let fm = FileManager.default
+    let home = fm.temporaryDirectory.appendingPathComponent("cp-\(UUID().uuidString)"), proj = home.appendingPathComponent("proj")
+    defer { try? fm.removeItem(at: home) }
+    try fm.createDirectory(at: proj.appendingPathComponent(".claude"), withIntermediateDirectories: true)
+    try Data("{\n  \"skillOverrides\": {\n    \"b\": \"off\"\n  }\n}\n".utf8).write(to: proj.appendingPathComponent(".claude/settings.json"))
+    let backup = Backup(root: home.appendingPathComponent("bk"))
+    try ToolConfig.setClaudeOff(["a"], off: true, home: home, backup: backup, project: proj)
+    let refs = try ToolConfig.refs(home: home, claudeSkills: [], projects: [proj.path])
+    #expect(ToolConfig.claudeOffKeys(refs, project: proj.path) == ["a", "b"])
+    #expect(ToolConfig.claudeOffKeys(refs).isEmpty)   // global intacta
+    #expect(!fm.fileExists(atPath: home.appendingPathComponent(".claude/settings.json").path))
+    try ToolConfig.setClaudeOff(["a", "b"], off: false, home: home, backup: backup, project: proj)
+    #expect(ToolConfig.claudeOffKeys(try ToolConfig.refs(home: home, claudeSkills: [], projects: [proj.path]), project: proj.path).isEmpty)
+}
+
+/// Caca de 15/10: o settings.json do Claude recusava `{}` (plugins), bloco vazio numa linha e CRLF, e sem arquivo dava erro cru.
+@Test func claudeSettingsEditorAcceptsMinimalAndCRLFFiles() throws {
+    let fm = FileManager.default
+    let home = fm.temporaryDirectory.appendingPathComponent("cs-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: home) }
+    let file = home.appendingPathComponent(".claude/settings.json"), backup = Backup(root: home.appendingPathComponent("bk"))
+    try ToolConfig.setClaudeOff(["a"], off: true, home: home, backup: backup)   // sem arquivo: cria
+    #expect(try ToolConfig.claudeOverrides(String(contentsOf: file, encoding: .utf8)) == ["a": "off"])
+    for t in ["{}", "{\"skillOverrides\": {}, \"enabledPlugins\": {}}\n", "{\r\n  \"model\": \"x\"\r\n}\r\n"] {
+        try Data(t.utf8).write(to: file)
+        try ToolConfig.setClaudeOff(["a"], off: true, home: home, backup: backup)
+        try ToolConfig.setClaudePlugins(["p@m": false], home: home, backup: backup)
+        let obj = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
+        #expect((obj?["skillOverrides"] as? [String: String]) == ["a": "off"], "\(t)")
+        #expect((obj?["enabledPlugins"] as? [String: Bool]) == ["p@m": false], "\(t)")
+    }
+}

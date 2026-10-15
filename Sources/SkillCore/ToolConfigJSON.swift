@@ -11,7 +11,8 @@ import Foundation
 public struct JSONSkillConfig: Sendable, Equatable {
     /// `.entryEnabled` (OpenClaw): objeto nome -> objeto da skill; desligada = membro `enabled: false`. Os outros membros da entrada
     /// (apiKey, env...) nunca mudam; religar tira SO `enabled` (e a entrada inteira se ela so tinha isso).
-    public enum Kind: Sendable, Equatable { case nameArray, permissionDeny, excludePaths(root: String), entryEnabled }
+    /// `.flagMap` (enabledPlugins do Claude): objeto nome -> booleano; desligado = `false`, ligado = `true` (o app troca so booleano).
+    public enum Kind: Sendable, Equatable { case nameArray, permissionDeny, excludePaths(root: String), entryEnabled, flagMap }
     public enum Format: Sendable, Equatable { case json, json5, yaml, toml }
     public let family: String     // id do catalogo (HarnessCatalogData) = familia de config
     public let name: String       // nome para a interface
@@ -24,6 +25,8 @@ public struct JSONSkillConfig: Sendable, Equatable {
     /// Outros nomes que a ferramenta TAMBEM le e mescla (global / projeto). Ler: todos. Editar: so se existir um so (senao recusa).
     public var alts: [String] = []
     public var projectAlts: [String] = []
+    /// `.permissionDeny`: o valor que o APP grava e que conta como desligada ("deny" no OpenCode/Kilo; "off" no skillOverrides do Claude).
+    public var offValue: String = "deny"
     var isList: Bool { format == .yaml || format == .toml }
     /// Valor no fim de `path` e lista (senao objeto).
     var isArray: Bool { kind == .nameArray || byPath }
@@ -103,7 +106,10 @@ extension ToolConfig {
             return f.kind == .nameArray ? a : a.filter { $0.hasPrefix("-") }.map { String($0.dropFirst()) }   // pi: so `-caminho` desliga
         case .permissionDeny:
             guard let d = v as? [String: Any] else { throw EditError.unexpectedFormat("\(label(f)) (\(f.path.joined(separator: ".")) não é objeto)") }
-            return d.filter { ($0.value as? String) == "deny" }.keys.sorted()
+            return d.filter { ($0.value as? String) == f.offValue }.keys.sorted()
+        case .flagMap:
+            guard let d = v as? [String: Any] else { throw EditError.unexpectedFormat("\(label(f)) (\(f.path.joined(separator: ".")) não é objeto)") }
+            return d.filter { ($0.value as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() && !$0.boolValue } ?? false }.keys.sorted()
         case .entryEnabled:
             guard let d = v as? [String: Any] else { throw EditError.unexpectedFormat("\(label(f)) (\(f.path.joined(separator: ".")) não é objeto)") }
             return try d.filter { k, e in
@@ -133,7 +139,11 @@ extension ToolConfig {
             new = off ? a + names.subtracting(a).sorted() : a.filter { !names.contains($0) }   // novos no fim; a ordem do usuario fica
         case .permissionDeny:
             var d = cur as? [String: Any] ?? [:]
-            for n in names { if off { d[n] = "deny" } else if (d[n] as? String) == "deny" { d[n] = nil } }
+            for n in names { if off { d[n] = f.offValue } else if (d[n] as? String) == f.offValue { d[n] = nil } }
+            new = d
+        case .flagMap:
+            var d = cur as? [String: Any] ?? [:]
+            for n in names { d[n] = NSNumber(value: !off) }
             new = d
         case .entryEnabled:
             var d = cur as? [String: Any] ?? [:]
@@ -144,7 +154,8 @@ extension ToolConfig {
             }
             new = d
         }
-        if let old, cur == nil ? !off : (cur as? NSObject)?.isEqual(new) == true { return old }
+        // flagMap (plugins): ligar um ausente grava `true` (como fazia o editor antigo do Claude)
+        if let old, cur == nil ? (!off && f.kind != .flagMap) : (cur as? NSObject)?.isEqual(new) == true { return old }
         // um passo por vez (cria o que falta no caminho, mexe em UM item), relendo o texto a cada passo
         var b = start
         for _ in 0..<1000 {
@@ -247,14 +258,14 @@ extension ToolConfig {
                 for name in names.sorted() {
                     let idx = v.items.indices.filter { v.items[$0].key == name }
                     guard idx.count <= 1 else { throw bad("\(name) repetida") }
-                    let h = idx.first.map { v.items[$0] }, deny = (h?.value.scalar as? String) == "deny"
+                    let h = idx.first.map { v.items[$0] }, deny = (h?.value.scalar as? String) == f.offValue
                     // regra do usuario ja existe ("ask"/"allow"/objeto): RECUSA. Trocar por "deny" e depois desfazer removeria a chave e
                     // apagaria a regra dele (revisao 8, Codex P1) -- o app so cria e remove a SUA entrada "deny"
                     if off, let h, !deny {
                         _ = h
-                        throw bad("\(name) já tem uma regra própria em permission.skill; edite à mão")
+                        throw bad("\(name) já tem uma regra própria em \(f.path.joined(separator: ".")); edite à mão")
                     }
-                    if off, idx.isEmpty { return t.inserting(lit(name) + colon + lit("deny"), into: v, multiIfEmpty: multi) }
+                    if off, idx.isEmpty { return t.inserting(lit(name) + colon + lit(f.offValue), into: v, multiIfEmpty: multi) }
                     if !off, deny, let i = idx.first { return t.removing(i, from: v) }
                 }
                 return nil
@@ -278,6 +289,18 @@ extension ToolConfig {
                     if off, en.isEmpty { return t.inserting(lit("enabled") + colon + Array("false".utf8), into: e, multiIfEmpty: false) }
                     // religar: tira SO `enabled`; a entrada inteira so se ela nao tem mais nada
                     if !off, let k = en.first, text == "false" { return e.items.count == 1 ? t.removing(i, from: v) : t.removing(k, from: e) }
+                }
+                return nil
+            case .flagMap:
+                guard v.open == JSONText.objectOpen else { throw bad("\(f.path.joined(separator: ".")) não é objeto") }
+                let want = off ? "false" : "true"
+                for name in names.sorted() {
+                    let idx = v.items.indices.filter { v.items[$0].key == name }
+                    guard idx.count <= 1 else { throw bad("\(name) repetida") }
+                    guard let i = idx.first else { return t.inserting(lit(name) + colon + Array(want.utf8), into: v, multiIfEmpty: multi) }
+                    let n = v.items[i].value, text = String(decoding: t.b[n.start..<n.end], as: UTF8.self)
+                    guard text == "true" || text == "false" else { throw bad("\(name) não é booleano (o app não sobrescreve)") }
+                    if text != want { return t.replacing(n.start..<n.end, Array(want.utf8)) }
                 }
                 return nil
             }
@@ -346,7 +369,7 @@ extension ToolConfig {
                 for file in configURLs(f, home: home, project: p.map { URL(fileURLWithPath: $0) }) where FileManager.default.fileExists(atPath: file.path) {
                 do {
                     for n in try offList(try Data(contentsOf: file), f) {
-                        let r = ConfigRef(kind: .jsonOff, file: file.path, key: n, value: f.kind == .permissionDeny ? "deny" : "disabled",
+                        let r = ConfigRef(kind: .jsonOff, file: file.path, key: n, value: f.kind == .permissionDeny ? f.offValue : "disabled",
                                           orphan: !f.byPath ? !(seen[f.family]?.contains(n) ?? false)
                                               : !FileManager.default.fileExists(atPath: expand(n, home: home.path + "/")), family: f.family, project: p)
                         // mesmo nome nos dois arquivos mesclados: uma entrada POR ARQUIVO (o id inclui o arquivo); `clean` recusa ambiguo

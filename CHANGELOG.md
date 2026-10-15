@@ -13,8 +13,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões s
 - Detalhe da skill: o nome de um projeto aprovado só aparece quando há ação para ele (antes ficava solto acima do
   "Desligar só no Claude", que é a config global).
 
+- settings.json do Claude: desligar skill e ligar/desligar plugin agora aceitam `{}`, bloco vazio numa linha
+  (`"skillOverrides": {}`), CRLF e arquivo ausente (cria). Antes: "Formato inesperado" ou erro cru. Override do usuário
+  com outro valor (ex.: "on") é recusado em vez de sobrescrito.
+
 ### Added
 - Botão "Instalar skill…" no topo da interface nova.
+- Desligar no Claude por projeto: grava em `.claude/settings.local.json` do projeto (pessoal, não muda o settings.json
+  do time); lê os dois. Codex não tem como (só lê `[[skills.config]]` da config do usuário).
 
 ## [0.2.1] - 2026-10-15
 

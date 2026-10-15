@@ -143,7 +143,7 @@ struct NewSkillsTab: View {
                             let off = model.isProjectConfigOff(i, f.family, project: p.path)
                             Button(off ? "Religar no \(f.name) neste projeto" : "Desligar no \(f.name) neste projeto") {
                                 model.setConfigOff([i], family: f.family, off: !off, project: p.path)
-                            }.disabled(!off && i.isProtected).help("grava em \(f.project ?? "") do projeto, com backup")
+                            }.disabled(!off && i.isProtected).help("grava em \(f.file) do projeto, com backup")
                         }
                     }.controlSize(.small)
                 }
@@ -216,10 +216,16 @@ struct NewSkillsTab: View {
 
     /// Familias JSON com config de projeto cuja ferramenta ve a skill NESTE projeto (exposicao com `project_root`, do detalhe).
     /// ponytail: pi fica de fora (`.pi/settings.json` usa caminhos relativos a `.pi`; o nucleo nao o le).
-    private func projectConfigFamilies(_ i: CatalogItem, project: String) -> [JSONSkillConfig] {
+    /// Ferramentas com config DE PROJETO que o app edita e que veem a skill neste projeto: Claude (`.claude/settings.local.json`)
+    /// e as familias JSON com `project`.
+    private struct ProjectConfig: Hashable { let family, name, file: String }
+    private func projectConfigFamilies(_ i: CatalogItem, project: String) -> [ProjectConfig] {
         guard i.projects.contains(project), let d = detail else { return [] }
         let tools = d.exposures.filter { $0["project_root"]?.string == project }.compactMap { $0["tool"]?.string }
-        return ToolConfig.jsonFamilies.filter { f in f.project != nil && tools.contains { $0.hasPrefix(f.family) } }
+        let claude = tools.contains { $0.hasPrefix("claude-code") } ? [ProjectConfig(family: "claude-code", name: "Claude", file: ".claude/settings.local.json")] : []
+        return claude + ToolConfig.jsonFamilies.compactMap { f in
+            f.project.flatMap { p in tools.contains { $0.hasPrefix(f.family) } ? ProjectConfig(family: f.family, name: f.name, file: p) : nil }
+        }
     }
 
     private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {

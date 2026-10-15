@@ -341,16 +341,46 @@ public enum ToolConfig {
 
     /// Desliga (`off = true`) ou religa skills SO no Claude Code, editando `~/.claude/settings.json` com backup.
     /// Nao toca nos arquivos da skill, nas outras ferramentas nem no lock do `skills`.
-    public static func setClaudeOff(_ names: Set<String>, off: Bool, home: URL, backup: Backup) throws {
-        try backup.safeEdit(claudeFile(home: home), reason: off ? "claude-off" : "claude-on") { old in
-            guard let s = String(data: old, encoding: .utf8) else { throw EditError.unexpectedFormat("settings.json") }
-            return Data((off ? try addClaudeOverrides(s, names: names) : try removeClaudeOverrides(s, names: names)).utf8)
+    /// `project`: edita a config DESSE projeto. Desligar grava em `.claude/settings.local.json` (pessoal, o Claude nao a versiona:
+    /// nao muda o settings.json do time); religar tira a chave de cada arquivo do projeto que a tem (local e compartilhado).
+    /// `skillOverrides` vale em qualquer arquivo de settings (doc oficial, settings-reference: escopo "Any file").
+    public static func setClaudeOff(_ names: Set<String>, off: Bool, home: URL, backup: Backup, project: URL? = nil) throws {
+        guard let project else {
+            let f = claudeFile(home: home)
+            // maquina nova: o Claude ainda nao criou o settings.json (antes: erro Cocoa cru do safeEdit)
+            guard FileManager.default.fileExists(atPath: f.path) else { if off { try Backup.createNew(f, try editJSONOff(nil, names: names, off: true, family: claudeJSON)) }; return }
+            try backup.safeEdit(f, reason: off ? "claude-off" : "claude-on") { old in try editClaude(old, names: names, off: off) }
+            return
+        }
+        let files = claudeProjectFiles(project)
+        for f in files { try confine(f, to: project) }
+        let fm = FileManager.default
+        if off {
+            guard fm.fileExists(atPath: files[0].path) else { try Backup.createNew(files[0], try editJSONOff(nil, names: names, off: true, family: claudeJSON)); return }
+            try backup.safeEdit(files[0], reason: "claude-off-projeto") { old in try editClaude(old, names: names, off: true) }
+            return
+        }
+        for f in files where fm.fileExists(atPath: f.path) {
+            let has = Set(try claudeOverrides(try String(contentsOf: f, encoding: .utf8)).keys).intersection(names)
+            if has.isEmpty { continue }
+            try backup.safeEdit(f, reason: "claude-on-projeto") { old in try editClaude(old, names: has, off: false) }
         }
     }
+    /// `skillOverrides` pelo editor JSON comum (o mesmo do OpenCode): aceita `{}`, bloco vazio numa linha, CRLF, BOM; confere relendo.
+    /// Override do usuario com outro valor ("on", "name-only"...): RECUSA, como no OpenCode (desfazer apagaria a regra dele).
+    static let claudeJSON = JSONSkillConfig(family: "claude-code", name: "Claude", file: ".claude/settings.json", path: ["skillOverrides"],
+                                            kind: .permissionDeny, offValue: "off")
+    private static func editClaude(_ old: Data, names: Set<String>, off: Bool) throws -> Data {
+        try editJSONOff(old, names: names, off: off, family: claudeJSON)
+    }
+    /// Arquivos de settings do Claude no projeto: o pessoal (onde o app grava) primeiro, depois o compartilhado.
+    public static func claudeProjectFiles(_ project: URL) -> [URL] {
+        [project.appendingPathComponent(".claude/settings.local.json"), project.appendingPathComponent(".claude/settings.json")]
+    }
 
-    /// Chaves de `skillOverrides` em "off" (nome ou pasta da skill).
-    public static func claudeOffKeys(_ refs: [ConfigRef]) -> Set<String> {
-        Set(refs.filter { $0.kind == .claudeOverride && $0.value == "off" }.map(\.key))
+    /// Chaves de `skillOverrides` em "off" (nome ou pasta da skill). `project` nil = SO a config global (as de projeto nao contam).
+    public static func claudeOffKeys(_ refs: [ConfigRef], project: String? = nil) -> Set<String> {
+        Set(refs.filter { $0.kind == .claudeOverride && $0.value == "off" && $0.project == project }.map(\.key))
     }
     /// POR QUE o Claude nao carrega a skill: as chaves de override que a pegam (nome e/ou pasta) e se o plugin dela esta desligado.
     /// Fonte unica para marcar "desligada" e para religar (tirar so o nome deixava desligada pela pasta ou pelo plugin).
@@ -435,43 +465,20 @@ public enum ToolConfig {
         guard changes.keys.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isLetter || $0.isNumber || "@._:-".contains($0) } }) else {
             throw EditError.unexpectedFormat("nome de plugin")
         }
-        var lines = text.components(separatedBy: "\n")
-        if !text.contains("\"enabledPlugins\"") {   // bloco ausente: cria logo depois da primeira linha "{" (como em skillOverrides)
-            guard let open = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "{" }) else { throw EditError.unexpectedFormat("settings.json") }
-            let hasMore = lines[(open + 1)...].contains { !$0.trimmingCharacters(in: .whitespaces).isEmpty && !$0.trimmingCharacters(in: .whitespaces).hasPrefix("}") }
-            lines.insert(contentsOf: ["  \"enabledPlugins\": {", "  }" + (hasMore ? "," : "")], at: open + 1)
-        }
-        guard let start = lines.firstIndex(where: { $0.contains("\"enabledPlugins\"") && $0.hasSuffix("{") }),
-              let end = lines[(start + 1)...].firstIndex(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("}") })
-        else { throw EditError.unexpectedFormat("settings.json (enabledPlugins precisa de uma entrada por linha)") }
-        let entry = try NSRegularExpression(pattern: #"^(\s*)"((?:[^"\\]|\\.)*)"\s*:\s*(true|false)\s*,?\s*$"#)
-        var todo = changes, body: [String] = []
-        for l in lines[(start + 1)..<end] where !l.trimmingCharacters(in: .whitespaces).isEmpty {
-            let ns = l as NSString
-            guard let m = entry.firstMatch(in: l, range: NSRange(location: 0, length: ns.length)) else {
-                throw EditError.unexpectedFormat("settings.json (linha não reconhecida em enabledPlugins)")
-            }
-            let key = ns.substring(with: m.range(at: 2))
-            let v = todo.removeValue(forKey: key).map { $0 ? "true" : "false" } ?? ns.substring(with: m.range(at: 3))
-            body.append(ns.substring(with: m.range(at: 1)) + "\"\(key)\": \(v)")
-        }
-        let indent = String(lines[start].prefix { $0 == " " }) + "  "
-        for (k, v) in todo.sorted(by: { $0.key < $1.key }) { body.append("\(indent)\"\(k)\": \(v)") }
-        lines.replaceSubrange((start + 1)..<end, with: body.enumerated().map { $0.offset < body.count - 1 ? $0.element + "," : $0.element })
-        let out = lines.joined(separator: "\n")
-        guard let a = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
-              let b = try? JSONSerialization.jsonObject(with: Data(out.utf8)) as? NSDictionary else { throw EditError.verifyFailed("settings.json") }
-        var expected = a
-        var ep = a["enabledPlugins"] as? [String: Any] ?? [:]
-        for (k, v) in changes { ep[k] = v }
-        expected["enabledPlugins"] = ep
-        guard (expected as NSDictionary).isEqual(to: b as! [AnyHashable: Any]) else { throw EditError.verifyFailed("settings.json") }
-        return out
+        // editor JSON comum (aceita `{}`, bloco vazio numa linha, CRLF, BOM; confere relendo): desliga e liga em dois passos
+        var d = Data(text.utf8)
+        let offs = Set(changes.filter { !$0.value }.keys), ons = Set(changes.filter { $0.value }.keys)
+        if !offs.isEmpty { d = try editJSONOff(d, names: offs, off: true, family: claudePluginsJSON) }
+        if !ons.isEmpty { d = try editJSONOff(d, names: ons, off: false, family: claudePluginsJSON) }
+        return String(decoding: d, as: UTF8.self)
     }
+    static let claudePluginsJSON = JSONSkillConfig(family: "claude-code", name: "Claude", file: ".claude/settings.json", path: ["enabledPlugins"], kind: .flagMap)
 
     /// Liga/desliga plugins inteiros no Claude Code (`~/.claude/settings.json`, com backup). Nao toca nas pastas dos plugins.
     public static func setClaudePlugins(_ changes: [String: Bool], home: URL, backup: Backup) throws {
-        try backup.safeEdit(claudeFile(home: home), reason: "claude-plugins") { old in
+        let f = claudeFile(home: home)
+        guard FileManager.default.fileExists(atPath: f.path) else { try Backup.createNew(f, Data(try setClaudePlugins("{}\n", changes).utf8)); return }
+        try backup.safeEdit(f, reason: "claude-plugins") { old in
             guard let s = String(data: old, encoding: .utf8) else { throw EditError.unexpectedFormat("settings.json") }
             return Data(try setClaudePlugins(s, changes).utf8)
         }
@@ -479,7 +486,19 @@ public enum ToolConfig {
 
     // MARK: Leitura e limpeza
     /// Todas as referencias. Arquivo ausente = sem referencias; ilegivel/invalido PROPAGA. `claudeSkills` = nomes que o Claude enxerga hoje.
-    public static func refs(home: URL, claudeSkills: Set<String>) throws -> [ConfigRef] {
+    public static func refs(home: URL, claudeSkills: Set<String>, projects: [String] = []) throws -> [ConfigRef] {
+        var out = try globalRefs(home: home, claudeSkills: claudeSkills)
+        // Claude por projeto aprovado: os dois settings (pessoal e compartilhado); entrada marcada com `project`
+        for p in projects {
+            for f in claudeProjectFiles(URL(fileURLWithPath: p)) where FileManager.default.fileExists(atPath: f.path) {
+                for (k, v) in try claudeOverrides(try String(contentsOf: f, encoding: .utf8)).sorted(by: { $0.key < $1.key }) {
+                    out.append(ConfigRef(kind: .claudeOverride, file: f.path, key: k, value: v, orphan: false, project: p))
+                }
+            }
+        }
+        return out
+    }
+    private static func globalRefs(home: URL, claudeSkills: Set<String>) throws -> [ConfigRef] {
         var out: [ConfigRef] = []
         let fm = FileManager.default
         let cx = codexFile(home: home)

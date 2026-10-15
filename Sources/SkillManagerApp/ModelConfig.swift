@@ -14,7 +14,7 @@ extension Model {
         let projects = approvedFolders.filter { $0.kind == .project }.map(\.path)   // config de projeto: so de projeto aprovado
         do {
             let (r, p, j) = try await Task.detached {
-                (try ToolConfig.refs(home: home, claudeSkills: claudeSees), try ToolConfig.disabledPluginRoots(home: home),
+                (try ToolConfig.refs(home: home, claudeSkills: claudeSees, projects: projects), try ToolConfig.disabledPluginRoots(home: home),
                  ToolConfig.jsonRefs(home: home, seen: seen, projects: projects))
             }.value
             // JSON ilegivel (ex.: com comentarios) de UMA ferramenta: mantem o ultimo estado lido so dela; as outras seguem
@@ -26,7 +26,7 @@ extension Model {
         setItems(items)
     }
     /// Nomes desligados no Claude Code (`skillOverrides` = "off").
-    var claudeOff: Set<String> { Set(configRefs.filter { $0.kind == .claudeOverride && $0.value == "off" }.map(\.key)) }
+    var claudeOff: Set<String> { ToolConfig.claudeOffKeys(configRefs) }   // so a global; as de projeto ficam em isProjectConfigOff
 
     /// Acao DIRETA (painel, aba Skills, menu): desligar vira a "ultima acao" que o Desfazer religa; religar tira do lote o que religou.
     private func recordDirect(_ r: ConfigOffResult, family: String, off: Bool, project: String? = nil) {
@@ -51,12 +51,14 @@ extension Model {
         let codex = family == "codex", claude = family == "claude-code", json = ToolConfig.jsonFamily(family)
         let name = Self.configName(family)
         guard codex || claude || json != nil else { return ([], []) }
-        // Claude/Codex/pi/Hermes/OpenClaw: o app nao edita config de projeto deles (pi: `.pi/settings.json` fica de fora, ver ToolConfigJSON)
-        if let project, json?.project == nil {
+        // Codex/pi/Hermes/OpenClaw: o app nao edita config de projeto deles (pi: `.pi/settings.json` fica de fora, ver ToolConfigJSON).
+        // Claude sim: `.claude/settings.local.json` do projeto (ToolConfig.setClaudeOff).
+        if let project, json?.project == nil, !claude {
             note("\(name): o app não edita config de projeto desta ferramenta (\(URL(fileURLWithPath: project).lastPathComponent)); só a global")
             return ([], [])
         }
-        let file = project.flatMap { p in json?.project.map { "\($0) de \(URL(fileURLWithPath: p).lastPathComponent)" } } ?? Self.configFile(family)
+        let projectFile = claude ? ".claude/settings.local.json" : json?.project
+        let file = project.flatMap { p in projectFile.map { "\($0) de \(URL(fileURLWithPath: p).lastPathComponent)" } } ?? Self.configFile(family)
         let refs = configRefs
         let isOff: (CatalogItem) -> Bool = { i in project.map { self.isProjectConfigOff(i, family, project: $0) } ?? self.isConfigOff(i, family) }
         // so TRANSICOES reais (desligar o que esta ligado / religar o que esta desligado): o desfazer nao pode religar o que ja estava
@@ -66,7 +68,7 @@ extension Model {
         // Religar no Claude pela CAUSA: tira o override pelo nome E pela pasta; desligada pelo PLUGIN nao volta editando skillOverrides
         let offKeys = ToolConfig.claudeOffKeys(configRefs)
         let cause = { (i: CatalogItem) in ToolConfig.claudeOffCause(i, offKeys: offKeys, disabledPluginRoots: self.disabledPluginRoots) }
-        let byPlugin = !claude || off ? [] : pick.filter { cause($0).plugin }
+        let byPlugin = !claude || off || project != nil ? [] : pick.filter { cause($0).plugin }
         pick.removeAll { i in byPlugin.contains { $0.id == i.id } }
         // Copilot: pasta em `ignoredSkillsLocations` e so leitura; religar pelo nome nao a traria de volta
         let byLocation = family != "github-copilot" || off || project != nil ? [] : pick.filter { ToolConfig.ignoredByLocation($0, refs: refs) }
@@ -87,8 +89,11 @@ extension Model {
         let names = off ? Set(pick.map { i in json.map { ToolConfig.offKey(i, family: $0, home: home) } ?? i.name })
             // so as chaves da CAUSA (o nome entra so se e a causa): tirar o nome sempre religava tambem uma homonima desligada a mao
             : Set(pick.flatMap { i -> [String] in
-                let c = Array(claude ? cause(i).keys : ToolConfig.jsonOffCause(i, family: family, refs: refs, project: project))
-                return c.isEmpty ? [i.name] : c
+                let keys: Set<String>
+                if !claude { keys = ToolConfig.jsonOffCause(i, family: family, refs: refs, project: project) }
+                else if let project { keys = ToolConfig.claudeOffKeys(refs, project: project).intersection([i.name, i.dir]) }
+                else { keys = cause(i).keys }
+                return keys.isEmpty ? [i.name] : Array(keys)
             })
         let files = ToolConfig.codexFiles(copies: pick.flatMap(\.codexCopies), off: off, refs: refs, only: onlyCodexFiles)
         if codex && files.isEmpty { return ([], []) }
@@ -96,7 +101,7 @@ extension Model {
             try await configWriter.run {
                 if codex { try ToolConfig.setCodexOff(files, off: off, home: home, backup: backup) }
                 else if let json { try ToolConfig.setJSONOff(names, off: off, family: json, home: home, backup: backup, project: project.map { URL(fileURLWithPath: $0) }) }
-                else { try ToolConfig.setClaudeOff(names, off: off, home: home, backup: backup) }
+                else { try ToolConfig.setClaudeOff(names, off: off, home: home, backup: backup, project: project.map { URL(fileURLWithPath: $0) }) }
             }
         } catch {
             msg.append("\(file) do \(name) não alterado: \(error)")
@@ -130,7 +135,8 @@ extension Model {
     }
     /// Desligada na config DESTE projeto (familia JSON com config de projeto). Independe do estado global (`configOff`).
     func isProjectConfigOff(_ i: CatalogItem, _ family: String, project: String) -> Bool {
-        !ToolConfig.jsonOffCause(i, family: family, refs: configRefs, project: project).isEmpty
+        if family == "claude-code" { return !ToolConfig.claudeOffKeys(configRefs, project: project).intersection([i.name, i.dir]).isEmpty }
+        return !ToolConfig.jsonOffCause(i, family: family, refs: configRefs, project: project).isEmpty
     }
 
     // MARK: Plugins do Claude (`enabledPlugins`)
