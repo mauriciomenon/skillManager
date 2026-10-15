@@ -121,15 +121,20 @@ struct NewSkillsTab: View {
                     Button("Tema…") { model.editingTheme = Model.ItemGroup(items: [i]) }
                     Button("Mostrar no Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: i.key)]) }
                 }
-                let projects = model.approvedFolders.filter { $0.kind == .project }
-                if i.inDepot && i.kind == .pure && !projects.isEmpty {
-                    ForEach(projects) { p in
-                        HStack {
-                            Text(URL(fileURLWithPath: p.path).lastPathComponent).font(.callout)
-                            Button("Ligar neste projeto…") { model.proposeProjectLinks(i, project: p.path, add: true) }
-                            if i.projects.contains(p.path) { Button("Tirar deste projeto…") { model.proposeProjectLinks(i, project: p.path, add: false) } }
-                        }.controlSize(.small)
-                    }
+                // linha por projeto aprovado: atalhos (so skill da pasta global) e config DO PROJETO (onde a skill ja aparece nele)
+                let links = i.inDepot && i.kind == .pure
+                ForEach(model.approvedFolders.filter { $0.kind == .project && (links || i.projects.contains($0.path)) }) { p in
+                    HStack {
+                        Text(URL(fileURLWithPath: p.path).lastPathComponent).font(.callout)
+                        if links { Button("Ligar neste projeto…") { model.proposeProjectLinks(i, project: p.path, add: true) } }
+                        if links && i.projects.contains(p.path) { Button("Tirar deste projeto…") { model.proposeProjectLinks(i, project: p.path, add: false) } }
+                        ForEach(projectConfigFamilies(i, project: p.path), id: \.family) { f in
+                            let off = model.isProjectConfigOff(i, f.family, project: p.path)
+                            Button(off ? "Religar no \(f.name) neste projeto" : "Desligar no \(f.name) neste projeto") {
+                                model.setConfigOff([i], family: f.family, off: !off, project: p.path)
+                            }.disabled(!off && i.isProtected).help("grava em \(f.project ?? "") do projeto, com backup")
+                        }
+                    }.controlSize(.small)
                 }
                 if i.inDepot && i.realCopies > 1 && i.kind == .pure {
                     HStack {
@@ -173,6 +178,14 @@ struct NewSkillsTab: View {
                 } else { ProgressView().controlSize(.small) }
             }
         }
+    }
+
+    /// Familias JSON com config de projeto cuja ferramenta ve a skill NESTE projeto (exposicao com `project_root`, do detalhe).
+    /// ponytail: pi fica de fora (`.pi/settings.json` usa caminhos relativos a `.pi`; o nucleo nao o le).
+    private func projectConfigFamilies(_ i: CatalogItem, project: String) -> [JSONSkillConfig] {
+        guard i.projects.contains(project), let d = detail else { return [] }
+        let tools = d.exposures.filter { $0["project_root"]?.string == project }.compactMap { $0["tool"]?.string }
+        return ToolConfig.jsonFamilies.filter { f in f.project != nil && tools.contains { $0.hasPrefix(f.family) } }
     }
 
     private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
