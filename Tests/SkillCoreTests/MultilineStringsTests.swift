@@ -27,6 +27,8 @@ import Testing
     for bad in ["skills:\n  note: \"aberta\n", "skills:\n  custom: |x\n    a\n", "skills:\n  note: 'a\n  b' c\n"] {
         #expect(throws: (any Error).self) { try off(bad) }
     }
+    // caca de 15/10: tab depois do ":" e YAML valido; o arquivo inteiro era recusado ("raiz nao e mapa")
+    #expect(try off("model:\tx\nskills:\n  disabled: []\n").contains("pdf"))
 }
 
 /// TOML (Vibe): chave entre aspas que e o alvo vale como alvo; com escape recusa; `disabled_skills` dentro de `"""` e texto.

@@ -203,13 +203,15 @@ struct ToolChips: View {
 
 struct StatusBar: View {
     @Bindable var model: Model
+    /// false = interface nova: `model.visible` e o filtro da CLASSICA ("0 de 2" sem sentido ali); mostra so o total.
+    var ownFilter = true
     @Environment(\.skin) private var skin
     @State private var confirming = false
 
     var body: some View {
         HStack(spacing: 8) {
             if model.scanning { ProgressView().controlSize(.small) }
-            Text(model.visible.count == model.items.count ? "\(model.items.count) skills" : "\(model.visible.count) de \(model.items.count)")
+            Text(!ownFilter || model.visible.count == model.items.count ? "\(model.items.count) skills" : "\(model.visible.count) de \(model.items.count)")
                 .font(.caption.weight(.medium))
             Text(model.status).font(.caption).foregroundStyle(skin.muted).lineLimit(1).truncationMode(.tail)
             Spacer()

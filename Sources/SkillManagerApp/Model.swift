@@ -93,7 +93,10 @@ import SkillCore
     var activeUI: UIKind = .classic                  // interface na frente: as folhas compartilhadas abrem so nela
     var centralRequest: UUID?                        // pedido de abrir a janela Central (teste); a ContentView abre
     var comparing: ItemGroup?                        // folha "Comparar copias" (2 itens: mesmo nome, conteudo diferente)
-    var gridItems: ItemGroup?                        // grade global skill x ferramenta (linhas = lista atual ou selecao)
+    var gridItems: ItemGroup? {                       // grade global skill x ferramenta (linhas = lista atual ou selecao)
+        // pedido sem linhas (filtro vazio, ferramenta sem skills): nao abre janela vazia (que pulava para a classica) -- avisa
+        didSet { if let g = gridItems, g.items.isEmpty { gridItems = nil; status = "nada para mostrar na grade: nenhuma skill nesta lista ou filtro" } }
+    }
     var editingTools: ItemGroup?                     // folha "Ferramentas desta skill" (ligar/desligar por atalho)
     var openDoc: ItemGroup?                        // folha do SKILL.md: ler o arquivo e corrigir description/name
     var copyToLink: CopyToLinkBox?                   // folha "trocar copias identicas por atalho"

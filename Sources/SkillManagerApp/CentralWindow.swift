@@ -29,13 +29,13 @@ struct CentralWindow: View {
                 PluginsSheet(model: model, inTab: true).tabItem { Text("Plugins") }.tag("plugins")
                 VStack(spacing: 0) { AppTrashView(model: model); Divider(); RecoveryView(model: model) }.tabItem { Text("Recuperação") }.tag("recuperacao")
                 NewUpdatesTab(model: model).tabItem { Text("Atualizações") }.tag("atualizacoes")
-                FoldersView(model: model).tabItem { Text("Pastas e projetos") }.tag("pastas")
+                FoldersView(model: model, statusBar: false).tabItem { Text("Pastas e projetos") }.tag("pastas")
                 inventory.tabItem { Text("Inventário") }.tag("inventario")
-                VStack(spacing: 0) { backups; HistoryView(model: model) }.tabItem { Text("Histórico e backups") }.tag("backups")
+                VStack(spacing: 0) { backups; HistoryView(model: model, statusBar: false) }.tabItem { Text("Histórico e backups") }.tag("backups")
                 editor.tabItem { Text("Editor") }.tag("editor")
             }
             .padding(12)
-            StatusBar(model: model)   // mensagens das acoes (antes so apareciam na janela classica)
+            StatusBar(model: model, ownFilter: false)   // mensagens das acoes; contagem sem o filtro da classica
         }
         .frame(minWidth: 980, minHeight: 640)
         .modifier(ModelSheets(model: model, ui: .new))   // mesmas folhas da classica, abertas AQUI quando esta e a janela ativa

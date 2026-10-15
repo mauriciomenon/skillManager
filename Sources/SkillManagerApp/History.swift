@@ -4,6 +4,8 @@ import SkillCore
 /// O que o app FEZ (diario duravel: nao e podado) e o que deu errado (log ciclico). Somente leitura.
 struct HistoryView: View {
     @Bindable var model: Model
+    /// Aba da interface nova: a janela ja tem a barra de status.
+    var statusBar = true
 
     @State private var filter = ""
     @Environment(\.skin) private var skin
@@ -46,7 +48,7 @@ struct HistoryView: View {
             // a confirmacao de restaurar o lock fica no `ModelSheets` (so na janela ativa; esta lista aparece nas duas interfaces)
             .overlay { if (model.historyTab == 0 ? actions.isEmpty : model.historyTab == 1 ? logs.isEmpty : model.backupRows.isEmpty) { ContentUnavailableView("Nada registrado", systemImage: "clock", description: Text(filter.isEmpty ? "Ações do app aparecem aqui." : "Nada combina com o filtro.")) } }
             }
-            StatusBar(model: model)
+            if statusBar { StatusBar(model: model) }
         }
         .navigationSplitViewColumnWidth(min: 460, ideal: 640)
     }

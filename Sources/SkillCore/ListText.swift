@@ -223,10 +223,11 @@ struct ListText {
             let (k, ke) = try scalar(b, s, e, flow: false, yaml: true)
             key = k; i = ke
             while i < e && b[i] == space { i += 1 }
-            guard i < e, b[i] == UInt8(ascii: ":"), i + 1 == e || b[i + 1] == space else { return nil }
+            // YAML aceita espaco OU tab depois do ":" (`model:\tx` e valido; antes o arquivo inteiro era recusado -- caca de 15/10)
+            guard i < e, b[i] == UInt8(ascii: ":"), i + 1 == e || b[i + 1] == space || b[i + 1] == UInt8(ascii: "\t") else { return nil }
         } else {
             i = s
-            while i < e && !(b[i] == UInt8(ascii: ":") && (i + 1 == e || b[i + 1] == space)) { i += 1 }
+            while i < e && !(b[i] == UInt8(ascii: ":") && (i + 1 == e || b[i + 1] == space || b[i + 1] == UInt8(ascii: "\t"))) { i += 1 }
             guard i < e else { return nil }
             key = String(decoding: b[s..<i], as: UTF8.self).trimmingCharacters(in: .whitespaces)
         }

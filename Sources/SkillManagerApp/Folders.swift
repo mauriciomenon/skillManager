@@ -5,6 +5,8 @@ import SkillCore
 /// Aprovar uma candidata a torna raiz escaneada; aprovar um projeto le so `.claude/skills`, `.agents/skills`... dentro dele.
 struct FoldersView: View {
     @Bindable var model: Model
+    /// Aba da interface nova: a janela ja tem a barra de status (duas barras = dois "Revisar…").
+    var statusBar = true
     @State private var picked: Set<String> = []
     @Environment(\.skin) private var skin
 
@@ -38,7 +40,7 @@ struct FoldersView: View {
             } header: { Text("Aprovadas (\(model.approvedFolders.count))") }
         }
         .listStyle(.inset).scrollContentBackground(.hidden)
-        .safeAreaInset(edge: .bottom, spacing: 0) { StatusBar(model: model) }
+        .safeAreaInset(edge: .bottom, spacing: 0) { if statusBar { StatusBar(model: model) } }
         .navigationSplitViewColumnWidth(min: 460, ideal: 620)
     }
 

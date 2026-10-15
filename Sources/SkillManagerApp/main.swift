@@ -52,11 +52,11 @@ struct ContentView: View {
 /// Grade aberta sem lista (o macOS restaurou so ela ao reabrir o app, ou o catalogo ainda nao carregou): volta para a janela
 /// principal, que carrega o catalogo, e fecha a grade vazia.
 struct GridPlaceholder: View {
-    @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
     var body: some View {
-        Text("Abra pela janela principal: Skills → Grade skills × ferramentas (⇧⌘T).").padding(40)
-            .onAppear { openWindow(id: "main"); dismissWindow(id: "grid") }
+        // grade restaurada pelo macOS sem dados: so fecha (abrir a classica por cima confundia quem usa a interface nova)
+        Text("Abra pelo botão “Grade skills × ferramentas” (⇧⌘T).").padding(40)
+            .onAppear { dismissWindow(id: "grid") }
     }
 }
 

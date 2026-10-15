@@ -27,6 +27,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões s
   mantendo o CRLF.
 - Skills postas à mão na pasta global, sem nunca ter rodado o CLI: "Instalar" não pede mais para "restaurar o lock"
   (não havia lock). Se o app já viu um lock e ele sumiu, continua recusando.
+- Grade sem linhas (filtro vazio) não abre mais uma janela vazia que pulava para a interface clássica: avisa na barra.
+- Interface nova: uma barra de status só (Pastas e Histórico traziam a deles) e contagem sem o filtro da clássica.
+- Config YAML (Hermes, omp) com tab depois de `:` não é mais recusada inteira.
 
 ### Added
 - Botão "Instalar skill…" no topo da interface nova.
