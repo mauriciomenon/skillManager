@@ -21,6 +21,9 @@ public struct JSONSkillConfig: Sendable, Equatable {
     public var format: Format = .json
     /// Config do PROJETO (relativa a raiz de um projeto aprovado), mesmo formato e chave; nil = a ferramenta nao documenta uma.
     public var project: String? = nil
+    /// Outros nomes que a ferramenta TAMBEM le e mescla (global / projeto). Ler: todos. Editar: so se existir um so (senao recusa).
+    public var alts: [String] = []
+    public var projectAlts: [String] = []
     var isList: Bool { format == .yaml || format == .toml }
     /// Valor no fim de `path` e lista (senao objeto).
     var isArray: Bool { kind == .nameArray || byPath }
@@ -34,11 +37,17 @@ extension ToolConfig {
         .init(family: "gemini-cli", name: "Gemini CLI", file: ".gemini/settings.json", path: ["skills", "disabled"], kind: .nameArray, project: ".gemini/settings.json"),
         .init(family: "qwen-code", name: "Qwen Code", file: ".qwen/settings.json", path: ["skills", "disabled"], kind: .nameArray, project: ".qwen/settings.json"),
         .init(family: "droid", name: "Droid", file: ".factory/settings.json", path: ["disabledSkills"], kind: .nameArray, project: ".factory/settings.json"),
-        // ponytail: so settings.json do repo (settings.local.json nao conta)
-        .init(family: "github-copilot", name: "Copilot CLI", file: ".copilot/settings.json", path: ["disabledSkills"], kind: .nameArray, project: ".github/copilot/settings.json"),
-        // ponytail: projeto so `crush.json` (`.crush.json` nao conta)
-        .init(family: "crush", name: "Crush", file: ".config/crush/crush.json", path: ["options", "disabled_skills"], kind: .nameArray, project: "crush.json"),
-        .init(family: "opencode", name: "OpenCode", file: ".config/opencode/opencode.json", path: ["permission", "skill"], kind: .permissionDeny, project: "opencode.json"),
+        // Copilot: settings.local.json sobrepoe settings.json e `disabledSkills` e UNIAO dos niveis (docs cli-config-dir-reference)
+        .init(family: "github-copilot", name: "Copilot CLI", file: ".copilot/settings.json", path: ["disabledSkills"], kind: .nameArray, project: ".github/copilot/settings.json",
+              projectAlts: [".github/copilot/settings.local.json"]),
+        // Crush: na mesma pasta le `.crush.json` e `crush.json` e mescla (`.crush.json` vence; internal/config/load.go lookupConfigs)
+        // ponytail: `crushrc`/`.crushrc` (config em shell) e pastas acima do projeto nao contam
+        .init(family: "crush", name: "Crush", file: ".config/crush/crush.json", path: ["options", "disabled_skills"], kind: .nameArray, project: "crush.json",
+              projectAlts: [".crush.json"]),
+        // OpenCode: le `opencode.json` e `opencode.jsonc` e mescla por chave (jsonc depois; packages/core/src/config/discovery.ts `names`)
+        // ponytail: com os dois, a leitura soma os "deny" (um "allow" no jsonc sobrepondo o json nao conta); editar ja e recusado
+        .init(family: "opencode", name: "OpenCode", file: ".config/opencode/opencode.json", path: ["permission", "skill"], kind: .permissionDeny, project: "opencode.json",
+              alts: [".config/opencode/opencode.jsonc"], projectAlts: ["opencode.jsonc"]),
         .init(family: "kilo", name: "Kilo Code", file: ".config/kilo/kilo.jsonc", path: ["permission", "skill"], kind: .permissionDeny, project: ".kilo/kilo.jsonc"),
         // ponytail: HERMES_HOME e perfis (~/.hermes/profiles) nao contam; so o arquivo padrao
         .init(family: "hermes-agent", name: "Hermes", file: ".hermes/config.yaml", path: ["skills", "disabled"], kind: .nameArray, format: .yaml),
@@ -280,7 +289,7 @@ extension ToolConfig {
     /// `project`: raiz de um projeto aprovado = edita a config DO PROJETO (`f.project`) em vez da global.
     public static func setJSONOff(_ names: Set<String>, off: Bool, family f: JSONSkillConfig, home: URL, backup: Backup, project: URL? = nil) throws {
         guard !names.isEmpty else { return }
-        guard let file = configURL(f, home: home, project: project) else { throw EditError.unexpectedFormat("\(f.name) não tem config de projeto") }
+        guard let file = try configURL(f, home: home, project: project) else { throw EditError.unexpectedFormat("\(f.name) não tem config de projeto") }
         // Projeto = repositorio de terceiros: o arquivo (ou uma pasta no caminho) pode ser um ATALHO para fora dele (ex.: para um
         // dotfile do usuario) e o safeEdit escreve no alvo resolvido. So edita se o caminho resolvido continua DENTRO do projeto.
         // (Na config GLOBAL seguir atalho e o certo: dotfiles linkados por stow/chezmoi.)
@@ -300,10 +309,20 @@ extension ToolConfig {
         }
         try backup.safeEdit(file, reason: "\(f.family)-\(off ? "off" : "on")") { old in try editJSONOff(old, names: names, off: off, family: f) }
     }
-    /// Arquivo de config desta familia: global (HOME) ou do projeto (nil = a ferramenta nao tem config de projeto).
-    static func configURL(_ f: JSONSkillConfig, home: URL, project: URL?) -> URL? {
-        guard let project else { return home.appendingPathComponent(f.file) }
-        return f.project.map { project.appendingPathComponent($0) }
+    /// Arquivos que a ferramenta le: global (HOME) ou do projeto (vazio = sem config de projeto). O 1o e o que nasce se nenhum existir.
+    static func configURLs(_ f: JSONSkillConfig, home: URL, project: URL?) -> [URL] {
+        guard let project else { return ([f.file] + f.alts).map { home.appendingPathComponent($0) } }
+        return f.project.map { ([$0] + f.projectAlts).map { project.appendingPathComponent($0) } } ?? []
+    }
+    /// Arquivo a editar: o unico que existe (ou o padrao). Mais de um: a ferramenta le e MESCLA todos, e mexer num so pode nao
+    /// valer (o outro sobrepoe ou soma): recusa.
+    static func configURL(_ f: JSONSkillConfig, home: URL, project: URL?) throws -> URL? {
+        let all = configURLs(f, home: home, project: project)
+        let have = all.filter { FileManager.default.fileExists(atPath: $0.path) }
+        guard have.count <= 1 else {
+            throw EditError.unexpectedFormat("\(have.map(\.lastPathComponent).joined(separator: " e ")) (o \(f.name) lê e mescla os dois; deixe um só)")
+        }
+        return have.first ?? all.first
     }
 
     /// Entradas de skill nos JSON destas ferramentas. Ilegivel/JSONC NAO derruba as outras: vai em `failed` (familia -> erro),
@@ -314,15 +333,16 @@ extension ToolConfig {
         var refs: [ConfigRef] = [], failed: [String: String] = [:]
         for f in jsonFamilies {
             for p in [nil] + projects.map(Optional.some) {
-                guard let file = configURL(f, home: home, project: p.map { URL(fileURLWithPath: $0) }),
-                      FileManager.default.fileExists(atPath: file.path) else { continue }
+                for file in configURLs(f, home: home, project: p.map { URL(fileURLWithPath: $0) }) where FileManager.default.fileExists(atPath: file.path) {
                 do {
                     for n in try offList(try Data(contentsOf: file), f) {
-                        refs.append(ConfigRef(kind: .jsonOff, file: file.path, key: n, value: f.kind == .permissionDeny ? "deny" : "disabled",
-                                              orphan: !f.byPath ? !(seen[f.family]?.contains(n) ?? false)
-                                                  : !FileManager.default.fileExists(atPath: expand(n, home: home.path + "/")), family: f.family, project: p))
+                        let r = ConfigRef(kind: .jsonOff, file: file.path, key: n, value: f.kind == .permissionDeny ? "deny" : "disabled",
+                                          orphan: !f.byPath ? !(seen[f.family]?.contains(n) ?? false)
+                                              : !FileManager.default.fileExists(atPath: expand(n, home: home.path + "/")), family: f.family, project: p)
+                        if !refs.contains(where: { $0.id == r.id }) { refs.append(r) }   // mesmo nome nos dois arquivos: uma entrada (id unico)
                     }
                 } catch { failed[f.family] = (failed[f.family].map { $0 + "; " } ?? "") + (p == nil ? "\(error)" : "\(file.path): \(error)") }
+                }
             }
         }
         return (refs, failed)

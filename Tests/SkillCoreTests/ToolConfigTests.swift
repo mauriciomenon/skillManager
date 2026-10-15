@@ -228,6 +228,22 @@ import Testing
     }
 }
 
+/// Variante de nome: so `opencode.jsonc` existe = edita ele; os dois existem = a ferramenta mescla, entao le os dois e recusa editar.
+@Test func jsonFamilyFileVariants() throws {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent("jv-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: home) }
+    let backup = Backup(root: home.appendingPathComponent("bk")), oc = ToolConfig.jsonFamily("opencode")!
+    let dir = home.appendingPathComponent(".config/opencode")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let jsonc = dir.appendingPathComponent("opencode.jsonc"), json = dir.appendingPathComponent("opencode.json")
+    try "{\n  // meu\n}\n".write(to: jsonc, atomically: true, encoding: .utf8)
+    try ToolConfig.setJSONOff(["pdf"], off: true, family: oc, home: home, backup: backup)
+    #expect(try String(contentsOf: jsonc, encoding: .utf8).contains("\"pdf\": \"deny\"") && !FileManager.default.fileExists(atPath: json.path))
+    try #"{"permission": {"skill": {"x": "deny"}}}"#.write(to: json, atomically: true, encoding: .utf8)
+    #expect(Set(ToolConfig.jsonRefs(home: home, seen: [:]).refs.map(\.key)) == ["pdf", "x"])
+    #expect(throws: (any Error).self) { try ToolConfig.setJSONOff(["pdf"], off: false, family: oc, home: home, backup: backup) }
+}
+
 /// Edicao textual: comentarios, ordem, recuo e virgula sobrando ficam byte a byte; desligar e religar volta ao texto original.
 @Test func jsonEditKeepsUserText() throws {
     let gemini = ToolConfig.jsonFamily("gemini-cli")!, droid = ToolConfig.jsonFamily("droid")!, oc = ToolConfig.jsonFamily("opencode")!

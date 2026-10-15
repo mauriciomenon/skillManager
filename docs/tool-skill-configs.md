@@ -16,9 +16,9 @@ Resposta curta: **nem toda ferramenta tem um interruptor por skill.** Das 31 pes
 | Tabnine CLI | `settings.json` (caminho não documentado) | `"skills": {"disabled": ["x"]}` | nome | docs |
 | Factory droid | `~/.factory/settings.json` / `.factory/settings.json` | `"disabledSkills": ["x"]` | nome | docs |
 | Copilot CLI | `~/.copilot/settings.json` / `.github/copilot/settings(.local).json` | `"disabledSkills": ["x"]` ou `"ignoredSkillsLocations": ["/dir"]` | nome / pasta | docs |
-| opencode | `~/.config/opencode/opencode.json` / `opencode.json` | `"permission": {"skill": {"x": "deny"}}` | nome/glob | src |
+| opencode | `~/.config/opencode/opencode.json[c]` / `opencode.json[c]` | `"permission": {"skill": {"x": "deny"}}` | nome/glob | src |
 | Kilo Code | `~/.config/kilo/kilo.jsonc` / `.kilo/kilo.jsonc` | `"permission": {"skill": {"x": "deny"}}` | nome/glob | src |
-| Crush | `~/.config/crush/crush.json` / `crush.json` | `"options": {"disabled_skills": ["x"]}` | nome | src |
+| Crush | `~/.config/crush/crush.json` / `crush.json`/`.crush.json` | `"options": {"disabled_skills": ["x"]}` | nome | src |
 | Hermes | `~/.hermes/config.yaml` | `skills: {disabled: [x]}` (+ `platform_disabled`) | nome | src |
 | pi | `~/.pi/agent/settings.json` / `.pi/settings.json` | `"skills": ["-<caminho da skill>"]` | caminho | src |
 | oh-my-pi (omp) | `~/.omp/agent/config.yml` / `.omp/config.yml` | `skills: {ignoredSkills: [x]}` | nome/glob | docs+src |
@@ -62,7 +62,7 @@ Pontos que importam para o app:
 - Fontes: `packages/cli/src/config/settingsSchema.ts` ~L2570-2660, `docs/users/features/skills.md` — https://github.com/QwenLM/qwen-code
 
 ### opencode — src+docs
-- Arquivos: `~/.config/opencode/opencode.json`, `opencode.json` no projeto. Lê também `.claude/skills`, `~/.claude/skills`, `.agents/skills` e `~/.agents/skills`.
+- Arquivos: `~/.config/opencode/opencode.json[c]`, `opencode.json[c]` no projeto. Os dois nomes são lidos e mesclados por chave (`.jsonc` por último; `packages/core/src/config/discovery.ts`, `names`). Com os dois presentes, o app lê ambos e recusa editar. Lê também `.claude/skills`, `~/.claude/skills`, `.agents/skills` e `~/.agents/skills`.
 - Desligar: `{"permission": {"skill": {"*": "allow", "minha-skill": "deny", "interno-*": "deny"}}}`. Com `deny` a skill some da lista do modelo (`Permission.evaluate("skill", id) !== "deny"`); com `ask`, o modelo pede confirmação. Por agente: `agent.<nome>.permission.skill`.
 - Religar: remover a entrada ou pôr `"allow"`.
 - Tudo off: `"skill": {"*": "deny"}`, ou `tools: {skill: false}` por agente. Env: `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS` (ignora `.claude/skills`).
@@ -81,7 +81,7 @@ Pontos que importam para o app:
 - Fontes: https://docs.factory.com/cli/configuration/skills , https://docs.factory.com/cli/configuration/plugins
 
 ### GitHub Copilot CLI — docs
-- Arquivos: `~/.copilot/settings.json`. Desde 1.0.93 (2026-10-07), chaves de usuário deixadas em `config.json` são ignoradas. Repo: `.github/copilot/settings.json` e `settings.local.json`.
+- Arquivos: `~/.copilot/settings.json`. Desde 1.0.93 (2026-10-07), chaves de usuário deixadas em `config.json` são ignoradas. Repo: `.github/copilot/settings.json` e `settings.local.json` (o local sobrepõe; `disabledSkills` é união dos níveis). Com os dois presentes, o app lê ambos e recusa editar (religar exigiria mexer nos dois). `ignoredSkillsLocations` não é chave de repo (ignorada lá).
 - Desligar por nome: `{"disabledSkills": ["minha-skill"]}`. Por pasta: `{"ignoredSkillsLocations": ["/abs/dir"]}`. O repo pode acrescentar nomes, mas não tirar os do usuário.
 - CLI: `copilot skill disable|enable NOME`, `/skills`.
 - Tudo off: não há.
@@ -109,7 +109,7 @@ Pontos que importam para o app:
 - Fontes: cline/cline `apps/vscode/src/core/controller/file/toggleSkill.ts`, `apps/vscode/src/core/context/instructions/user-instructions/skills.ts` (~L12-73), `apps/vscode/src/shared/storage/state-keys.ts`
 
 ### Crush — src
-- Arquivos: `~/.config/crush/crush.json`; projeto `crush.json`/`.crush.json`.
+- Arquivos: `~/.config/crush/crush.json`; projeto `crush.json`/`.crush.json` (mais `crushrc`/`.crushrc`, em shell). Todos são mesclados; na mesma pasta `.crush.json` vence (`internal/config/load.go`, `lookupConfigs`). Com os dois JSON presentes, o app lê ambos e recusa editar.
 - Desligar: `{"options": {"disabled_skills": ["crush-config"]}}` ("List of skill names to disable and hide from the agent"). Religar: tirar da lista.
 - Tudo off: não há (`disabled_tools` vale para ferramentas).
 - Fontes: `internal/config/config.go` L480, `internal/agent/prompt/prompt.go` (`skills.Filter`), `schema.json` — https://github.com/charmbracelet/crush

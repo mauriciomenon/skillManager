@@ -38,7 +38,7 @@ public enum ToolConfig {
         ".claude/settings.json", ".codex/config.toml", ".hermes/config.yaml", ".gemini/settings.json", ".cursor/cli-config.json",
         ".config/opencode/opencode.json", ".factory/settings.json", ".qwen/settings.json", ".kimi/config.toml", ".config/goose/config.yaml",
         ".pi/agent/settings.json", ".omp/agent/settings.json", ".continue/config.yaml", ".config/crush/crush.json",
-        ".copilot/settings.json", ".config/kilo/kilo.jsonc", ".omp/agent/config.yml",
+        ".copilot/settings.json", ".config/kilo/kilo.jsonc", ".config/opencode/opencode.jsonc", ".omp/agent/config.yml",
         ".vibe/config.toml", ".openclaw/openclaw.json",
     ]
     /// Restaurar: YAML/TOML so se o leitor minimo entende o arquivo inteiro (com as chaves da familia, se for de uma). Outros: sim.
