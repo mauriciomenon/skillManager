@@ -63,19 +63,22 @@ struct GridPlaceholder: View {
 @main struct SkillManagerApp: App {
     @State private var model = Model()
     @AppStorage("ui.newAtLaunch") private var newAtLaunch = false   // duas interfaces do mesmo app: a classica sempre; a nova se marcado
+    // os comandos abrem a janela DIRETO: antes dependiam da classica aberta para observar o pedido (fechada, ⇧⌘C nao fazia nada)
+    @Environment(\.openWindow) private var openWindow
     var body: some Scene {
         // instancia unica (Window, nao WindowGroup): openWindow(id: "main") traz a existente; antes a grade restaurada abria outra
         Window("Skill Manager", id: "main") { ContentView(model: model) }.defaultSize(width: 1480, height: 860)
             .commands {
                 CommandMenu("Skills") {
-                    Button("Ver log") { model.showLog() }.keyboardShortcut("l", modifiers: [.command, .shift])
-                    Button("Gráficos de evolução") { model.sidebar = .history; model.historyTab = 3 }.keyboardShortcut("g", modifiers: [.command, .shift])
-                    Button("Backups") { model.sidebar = .history; model.historyTab = 2 }
+                    Button("Ver log") { model.showLog(); openWindow(id: "main") }.keyboardShortcut("l", modifiers: [.command, .shift])
+                    Button("Gráficos de evolução") { model.sidebar = .history; model.historyTab = 3; openWindow(id: "main") }.keyboardShortcut("g", modifiers: [.command, .shift])
+                    Button("Backups") { model.sidebar = .history; model.historyTab = 2; openWindow(id: "main") }
                     Divider()
                     Toggle("Abrir a interface nova ao iniciar", isOn: $newAtLaunch)
-                    Button("Abrir a interface nova…") { model.centralRequest = UUID() }
+                    Button("Abrir a interface nova…") { openWindow(id: "central") }
                         .keyboardShortcut("c", modifiers: [.command, .shift])   // com 0 skills tambem: dali se instala a primeira
-                    Button("Grade skills × ferramentas…") { model.gridItems = Model.ItemGroup(items: model.selection.isEmpty ? model.visible : model.selectedItems) }
+                    // na interface nova: todas (o filtro/selecao da classica nao vale la -- caca de 15/10)
+                    Button("Grade skills × ferramentas…") { model.gridItems = Model.ItemGroup(items: model.activeUI == .new ? model.items : model.selection.isEmpty ? model.visible : model.selectedItems) }
                         .disabled(model.items.isEmpty)   // catalogo ainda nao carregou: grade vazia nao ajuda
                         .keyboardShortcut("t", modifiers: [.command, .shift])
                     Button("Plugins do Claude…") { model.editingPlugins = true }

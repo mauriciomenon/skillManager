@@ -42,6 +42,8 @@ struct CentralWindow: View {
         // a grade tambem abre a partir daqui (antes so a janela classica abria: com ela fechada, "Na grade…" nao fazia nada)
         .onChange(of: model.gridItems?.id) { _, id in if id != nil { openWindow(id: "grid") } }
         .onDisappear { model.editorDraftKey = nil }   // janela fechada: o rascunho do Editor foi junto (troca de aba nao dispara isto)
+        // o macOS pode restaurar SO esta janela: sem isto o app ficava com 0 skills e sem scan (start e idempotente)
+        .task { await model.start() }
     }
 
     // MARK: Ferramentas
