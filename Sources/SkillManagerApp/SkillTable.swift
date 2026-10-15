@@ -47,7 +47,7 @@ struct SkillTable: View {
             }.width(min: 24, ideal: 70).customizationID("tokens").defaultVisibility(.hidden)
             // Descricao por ULTIMO e flexivel: ocupa o que sobra, sem empurrar as colunas importantes para fora da tela.
             TableColumn("Descrição", value: \.description) { item in
-                Text(item.description.isEmpty ? "—" : item.description).font(.callout).tinted(.muted).lineLimit(2).help(item.description)
+                Text(item.description.isEmpty ? "—" : item.description).font(.callout).tinted(.muted).lineLimit(1).truncationMode(.tail).help(item.description)   // 1 linha: altura igual em todas
             }.width(min: 30, ideal: 360).customizationID("description")
         } rows: {
             if model.grouping == .none {
