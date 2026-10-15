@@ -58,5 +58,8 @@ private func setup() throws -> (base: URL, lock: LockFile) {
     let r = try await GuardedRun.run(try SkillsCommands.add(source: "o/a"), launcher: launcher, lock: lf, backup: Backup(root: base.appendingPathComponent("bk")))
     #expect(r.backup == nil && !r.suspect && r.missingAfter.isEmpty)
     try fm.removeItem(at: lf.url)   // lock some com a skill ainda na pasta
-    await #expect(throws: (any Error).self) { try await GuardedRun.run(try SkillsCommands.add(source: "o/b"), launcher: launcher, lock: lf, backup: Backup(root: base.appendingPathComponent("bk"))) }
+    // o app JA viu um lock (baseline 1): lock sumido com skills na pasta = o incidente de 12/10, recusa
+    await #expect(throws: (any Error).self) { try await GuardedRun.run(try SkillsCommands.add(source: "o/b"), launcher: launcher, lock: lf, backup: Backup(root: base.appendingPathComponent("bk")), baseline: 1) }
+    // nunca viu lock (skills postas a mao): roda e cria o lock (antes: "restaure o lock" sem lock nenhum)
+    #expect(!(try await GuardedRun.run(try SkillsCommands.add(source: "o/b"), launcher: launcher, lock: lf, backup: Backup(root: base.appendingPathComponent("bk")))).suspect)
 }

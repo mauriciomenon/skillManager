@@ -282,8 +282,11 @@ public enum GuardedRun {
         let op = command.argv.first ?? ""
         // Maquina nova: sem lock E sem pasta global com conteudo, o primeiro `add` e o que cria o lock. Lock ausente com skills na pasta
         // (o incidente de 12/10) continua recusado: ali rodar o CLI pode piorar. Pasta ilegivel -> nil -> existe -> NAO e nova (falha fechada).
-        let fresh = op == "add" && pre.integrity == .missing && (try? FileManager.default.contentsOfDirectory(atPath: lock.skillsDir.path))
+        // Tambem: o app NUNCA viu um lock (`baseline` nil) -- skills postas a mao na pasta, sem nunca ter rodado o CLI: nao ha lock
+        // para restaurar e o `add` nao apaga as outras pastas (antes: "restaure o lock" sem lock nenhum, caca de 15/10).
+        let emptyDepot = (try? FileManager.default.contentsOfDirectory(atPath: lock.skillsDir.path))
             .map { $0.allSatisfy { $0 == ".DS_Store" } } ?? !FileManager.default.fileExists(atPath: lock.skillsDir.path)
+        let fresh = op == "add" && pre.integrity == .missing && (emptyDepot || baseline == nil)
         let n: Int
         if case .ok(let c) = pre.integrity { n = c } else if fresh { n = 0 } else { throw Refused.lockNotOk(pre.integrity) }   // lock ruim: nao piorar
         let saved = fresh ? nil : try backup.snapshot([lock.url], reason: "pre-skills-cli", validate: LockFile.isValidLock)

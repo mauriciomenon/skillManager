@@ -63,7 +63,7 @@ public enum ToolConfig {
     // MARK: Codex (TOML, so o necessario: blocos [[skills.config]])
     /// (caminho, linha `enabled` crua) de cada bloco `[[skills.config]]`.
     public static func codexRefs(_ text: String) -> [(path: String, enabled: String)] {
-        codexBlocks(text.components(separatedBy: "\n")).compactMap { b in b.path.map { ($0, b.enabled) } }
+        codexBlocks(text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")).compactMap { b in b.path.map { ($0, b.enabled) } }
     }
 
     /// Cabecalho de tabela TOML sem o comentario: `[skills] # x` -> `[skills]`; `[[skills.config]]  # y` -> `[[skills.config]]`. nil = nao e cabecalho.
@@ -250,14 +250,25 @@ public enum ToolConfig {
             return try Backup.createNew(file, Data(try addCodexOff("", paths: skillFiles).utf8))
         }
         try backup.safeEdit(file, reason: off ? "codex-off" : "codex-on") { old in
-            guard let s = String(data: old, encoding: .utf8) else { throw EditError.unexpectedFormat("config.toml do Codex") }
-            if off { return Data(try addCodexOff(s, paths: skillFiles).utf8) }
-            // compara pela PASTA resolvida: resolvingSymlinksInPath nao resolve nada se o SKILL.md em si nao existir
-            func dir(_ p: String) -> String { URL(fileURLWithPath: p).deletingLastPathComponent().resolvingSymlinksInPath().path }
-            let real = Set(skillFiles.map(dir))
-            let drop = Set(codexRefs(s).map(\.path).filter { real.contains(dir($0)) })
-            return Data(try removeCodexRefs(s, paths: drop.union(skillFiles)).utf8)
+            guard let raw = String(data: old, encoding: .utf8) else { throw EditError.unexpectedFormat("config.toml do Codex") }
+            // CRLF: edita em LF e devolve CRLF (antes `[[skills.config]]\r` nao era cabecalho: a skill parecia ligada e desligar
+            // duplicava o bloco -- caca de 15/10). `\r` solto (sem `\n`) e recusado.
+            return Data(try withLF(raw) { s in
+                if off { return try addCodexOff(s, paths: skillFiles) }
+                // compara pela PASTA resolvida: resolvingSymlinksInPath nao resolve nada se o SKILL.md em si nao existir
+                func dir(_ p: String) -> String { URL(fileURLWithPath: p).deletingLastPathComponent().resolvingSymlinksInPath().path }
+                let real = Set(skillFiles.map(dir))
+                let drop = Set(codexRefs(s).map(\.path).filter { real.contains(dir($0)) })
+                return try removeCodexRefs(s, paths: drop.union(skillFiles))
+            }.utf8)
         }
+    }
+    /// Edita em LF e devolve no fim de linha do arquivo (CRLF fica CRLF). `\r` solto = recusa.
+    static func withLF(_ raw: String, _ edit: (String) throws -> String) throws -> String {
+        let crlf = raw.contains("\r\n"), s = raw.replacingOccurrences(of: "\r\n", with: "\n")
+        guard !s.contains("\r") else { throw EditError.unexpectedFormat("config.toml do Codex (fim de linha misturado)") }
+        let out = try edit(s)
+        return crlf ? out.replacingOccurrences(of: "\n", with: "\r\n") : out
     }
 
     // MARK: Claude Code (JSON; edicao por linha dentro de "skillOverrides", conferida com JSONSerialization)
@@ -543,7 +554,7 @@ public enum ToolConfig {
             try backup.safeEdit(url, reason: "tool-config") { old in
                 guard let s = String(data: old, encoding: .utf8) else { throw EditError.unexpectedFormat(file) }
                 if rs[0].kind == .codexSkillPath {
-                    let out = try removeCodexRefs(s, paths: keys)
+                    let out = try withLF(s) { try removeCodexRefs($0, paths: keys) }
                     n += codexRefs(s).count - codexRefs(out).count
                     return Data(out.utf8)
                 }

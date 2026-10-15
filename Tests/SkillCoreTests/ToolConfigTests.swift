@@ -443,3 +443,20 @@ import Testing
         #expect((obj?["enabledPlugins"] as? [String: Bool]) == ["p@m": false], "\(t)")
     }
 }
+
+/// Caca de 15/10: config.toml com CRLF -- `[[skills.config]]\r` nao era cabecalho; a skill parecia ligada e desligar duplicava.
+@Test func codexConfigWithCRLFIsReadAndEditedInPlace() throws {
+    let fm = FileManager.default
+    let home = fm.temporaryDirectory.appendingPathComponent("cx-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: home) }
+    let file = home.appendingPathComponent(".codex/config.toml")
+    try fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("model = \"o3\"\r\n\r\n[[skills.config]]\r\npath = \"/a/SKILL.md\"\r\nenabled = false\r\n".utf8).write(to: file)
+    #expect(ToolConfig.codexRefs(try String(contentsOf: file, encoding: .utf8)).map(\.path) == ["/a/SKILL.md"])
+    let backup = Backup(root: home.appendingPathComponent("bk"))
+    try ToolConfig.setCodexOff(["/a/SKILL.md"], off: true, home: home, backup: backup)
+    let t = try String(contentsOf: file, encoding: .utf8)
+    #expect(ToolConfig.codexRefs(t).count == 1 && !t.replacingOccurrences(of: "\r\n", with: "").contains("\n"))   // sem duplicar; segue CRLF
+    try ToolConfig.setCodexOff(["/a/SKILL.md"], off: false, home: home, backup: backup)
+    #expect(ToolConfig.codexRefs(try String(contentsOf: file, encoding: .utf8)).isEmpty)
+}

@@ -23,6 +23,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões s
 - Editor do SKILL.md: arquivo com BOM agora salva (antes sempre dava "o arquivo mudou") e mantém o BOM.
 - Interface nova: "Aplicar"/Esc na aba Plugins e "Fechar"/Esc na aba Editor fechavam a janela inteira.
 - Um settings.json do Claude ilegível não apaga mais o estado lido das outras ferramentas (Gemini, OpenCode...).
+- config.toml do Codex com CRLF (Windows): a skill aparecia ligada e desligar duplicava o bloco. Agora lê e edita
+  mantendo o CRLF.
+- Skills postas à mão na pasta global, sem nunca ter rodado o CLI: "Instalar" não pede mais para "restaurar o lock"
+  (não havia lock). Se o app já viu um lock e ele sumiu, continua recusando.
 
 ### Added
 - Botão "Instalar skill…" no topo da interface nova.
