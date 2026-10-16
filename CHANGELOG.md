@@ -12,6 +12,10 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões s
   selecionava todas as skills. O botão "Selecionar tudo" continua igual.
 - Pasta de skills de uma ferramenta que é atalho para um disco desmontado: as skills dela não somem mais da lista sem
   aviso. O scan para, mantém o último estado e a barra diz qual pasta está ilegível.
+- Mensagens mais exatas: atalho recusado pelo macOS (pasta sem permissão, disco só leitura) agora diz isso, em vez de
+  "já existe" ou "o disco mudou"; erro de leitura ao comparar uma cópia não aparece mais como "deixou de ser idêntica";
+  "Desfazer último" diz por que cada item não voltou.
+- Editor e folha do SKILL.md, e a abertura do banco, não travam mais a janela num disco lento.
 
 ## [0.2.3] - 2026-10-15
 

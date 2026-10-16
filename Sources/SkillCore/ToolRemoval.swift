@@ -105,7 +105,11 @@ public extension Database {
             guard (try? fm.attributesOfItem(atPath: u.path))?[.type] as? FileAttributeType == .typeDirectory else { res.refused.append("\(e.path): não é uma pasta real (o app não move atalhos nem arquivos)"); continue }
             if e.action == .trashCopy {
                 let global = lock.skillsDir.appendingPathComponent(e.dir)
-                guard let a = (try? GitTree.sha(of: u)) ?? nil, let b = (try? GitTree.sha(of: global)) ?? nil, a == b else { res.refused.append("\(e.path): deixou de ser idêntica à da pasta global"); continue }
+                // erro de leitura NAO e "mudou" (revisao 10, Grok 10): diz o que houve; nos dois casos nada sai do lugar
+                let a: String?, b: String?
+                do { a = try GitTree.sha(of: u); b = try GitTree.sha(of: global) }
+                catch { res.refused.append("\(e.path): não deu para comparar com a pasta global (\(error.localizedDescription)); nada foi movido"); continue }
+                guard let a, let b, a == b else { res.refused.append("\(e.path): deixou de ser idêntica à da pasta global"); continue }
             }
             let trashed: URL
             do { trashed = try AppTrash.move(u, reason: "tirar \(e.dir) de \(plan.tool)", root: trash) } catch { res.refused.append("\(e.path): \(error.localizedDescription)"); continue }
@@ -131,7 +135,7 @@ public extension Database {
 
     /// Desfaz a ultima leva INTEIRA: links (como antes) e itens da Lixeira (volta so se o lugar de origem continua livre).
     func undoLastBatch(lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser,
-                       trash appTrash: URL = AppTrash.root) throws -> (links: Int, trash: Int, refused: Int) {
+                       trash appTrash: URL = AppTrash.root) throws -> (links: Int, trash: Int, refused: Int, why: [String]) {
         let trash = try lastTrashBatch()
         let fm = FileManager.default
         // Defesa em profundidade (mesmo com o historico confiavel): so volta de DENTRO da Lixeira do usuario, e so para uma pasta permitida.
@@ -146,18 +150,21 @@ public extension Database {
         // Par copia->atalho: o atalho so sai se a pasta pode voltar para o lugar dele; senao a ferramenta ficaria sem a skill.
         let steps = try lastLinkBatch().filter { !($0.step.kind == .create && stuck.contains($0.step.path)) }
         let lr = try undoLinkSteps(steps, lock: lock, home: home)
-        var back = 0, refused = lr.refused.count
+        // motivo de cada recusa (revisao 10, Grok 5: antes so a contagem, e o usuario achava que o destino estava ocupado)
+        var back = 0, why = lr.refused.map { "\(URL(fileURLWithPath: $0.path).lastPathComponent): \($0.why.explanation)" }
         // ja DEVOLVIDO pela aba Lixo (o diario registra o "restore"): conta como desfeito e sai da fila. Antes ficava "applied" e
         // travava o "Desfazer ultimo" nesse lote para sempre (caca de 15/10). O resto recusado continua tentavel (sumico temporario).
         let returned = Set(try AppTrash.entries(root: appTrash).filter { $0.op == "restore" }.map(\.from))
         for t in trash.reversed() {
             if returned.contains(t.to) { try markLinkSteps([t.id], result: "undone"); continue }
-            guard recoverable.contains(t.id), (try? fm.attributesOfItem(atPath: t.from)) == nil else { refused += 1; continue }
+            let name = URL(fileURLWithPath: t.from).lastPathComponent
+            guard recoverable.contains(t.id) else { why.append("\(name): não está mais no lixo do app, ou voltaria para uma pasta não permitida"); continue }
+            guard (try? fm.attributesOfItem(atPath: t.from)) == nil else { why.append("\(name): já existe algo no lugar de origem"); continue }
             do {
                 if AppTrash.contains(t.to, root: appTrash) { try AppTrash.restore(from: t.from, dest: t.to, root: appTrash, depot: lock.skillsDir) } else { try fm.moveItem(atPath: t.to, toPath: t.from) }
                 try markLinkSteps([t.id], result: "undone"); back += 1
-            } catch { refused += 1 }
+            } catch { why.append("\(name): \(error.localizedDescription)") }
         }
-        return (lr.applied.count, back, refused)
+        return (lr.applied.count, back, why.count, why)
     }
 }

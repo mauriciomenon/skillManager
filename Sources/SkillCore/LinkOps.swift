@@ -32,6 +32,7 @@ public struct LinkRefusal: Equatable, Sendable {
         case sharedWithAllowedTool // o mesmo link e usado por uma ferramenta PERMITIDA: remover tiraria a skill dela tambem
         case protected            // skill protegida pelo usuario: nenhuma acao a tira
         case outsideRestriction   // a skill e restrita a outras ferramentas (skill_compat)
+        case denied               // o sistema recusou (permissao, disco so leitura): antes virava "ja existe"/"mudou" (revisao 10, Grok 11)
     }
     public let path: String
     public let why: Why
@@ -51,6 +52,7 @@ public extension LinkRefusal.Why {
         case .sharedWithAllowedTool: "uma ferramenta permitida usa este mesmo atalho: removê-lo tiraria a skill dela também"
         case .protected: "skill protegida: libere a proteção no painel dela antes"
         case .outsideRestriction: "fora da restrição desta skill (mude a restrição antes de ligar aqui)"
+        case .denied: "o macOS recusou a mudança (sem permissão na pasta ou disco só leitura)"
         }
     }
 }
@@ -117,6 +119,12 @@ public enum LinkOps {
 
     public struct Result: Equatable, Sendable { public var applied: [LinkStep] = []; public var refused: [LinkRefusal] = [] }
 
+    /// Motivo de uma chamada POSIX que acabou de falhar: permissao/disco so leitura e `.denied`; o resto, o motivo de sempre.
+    /// Ler `errno` LOGO depois da chamada (antes de qualquer outra chamada de sistema).
+    static func denied(or fallback: LinkRefusal.Why) -> LinkRefusal.Why {
+        [EACCES, EPERM, EROFS].contains(errno) ? .denied : fallback
+    }
+
     /// Aplica os passos, revalidando contra o disco. `allowed` e checado DE NOVO aqui (o plano pode ter vindo de outro lugar).
     public static func apply(_ plan: LinkPlan, allowed: [Root], depot: URL) -> Result {
         let fm = FileManager.default
@@ -145,11 +153,11 @@ public enum LinkOps {
             case .create:
                 guard let target = s.target, !target.isEmpty else { refuse(.targetMissing); continue }
                 guard !existsAtAll else { refuse(.exists); continue }
-                guard symlink(target, s.path) == 0 else { refuse(.exists); continue }          // EEXIST se apareceu algo no meio
+                guard symlink(target, s.path) == 0 else { refuse(denied(or: .exists)); continue }   // EEXIST se apareceu algo no meio
             case .remove:
                 guard let current else { refuse(existsAtAll ? .notASymlink : .changedSincePlan); continue }
                 guard current == s.expectedOld else { refuse(.changedSincePlan); continue }
-                guard unlink(s.path) == 0 else { refuse(.changedSincePlan); continue }
+                guard unlink(s.path) == 0 else { refuse(denied(or: .changedSincePlan)); continue }
             case .replace:
                 guard let target = s.target, !target.isEmpty else { refuse(.targetMissing); continue }
                 guard let current else { refuse(existsAtAll ? .notASymlink : .changedSincePlan); continue }
@@ -157,8 +165,8 @@ public enum LinkOps {
                 // cria o link novo com nome temporario e troca por rename ATOMICO: nunca ha instante sem link, e se algo der errado
                 // o link antigo continua la (e o passo nao entra em `applied`, entao nada fica "meio desfeito").
                 let tmp = s.path + ".sm-\(UUID().uuidString.prefix(8))"
-                guard symlink(target, tmp) == 0 else { refuse(.changedSincePlan); continue }
-                guard rename(tmp, s.path) == 0 else { unlink(tmp); refuse(.changedSincePlan); continue }
+                guard symlink(target, tmp) == 0 else { refuse(denied(or: .changedSincePlan)); continue }
+                guard rename(tmp, s.path) == 0 else { let w = denied(or: .changedSincePlan); unlink(tmp); refuse(w); continue }
             }
             res.applied.append(s)
         }
@@ -181,11 +189,12 @@ public enum LinkOps {
             }
             let cur = try? FileManager.default.destinationOfSymbolicLink(atPath: inv.path)
             if inv.kind == .create {
-                guard (try? FileManager.default.attributesOfItem(atPath: inv.path)) == nil, symlink(t, inv.path) == 0 else { res.refused.append(.init(path: inv.path, why: .exists)); continue }
+                guard (try? FileManager.default.attributesOfItem(atPath: inv.path)) == nil else { res.refused.append(.init(path: inv.path, why: .exists)); continue }
+                guard symlink(t, inv.path) == 0 else { res.refused.append(.init(path: inv.path, why: denied(or: .exists))); continue }
             } else {
                 guard cur != nil, cur == inv.expectedOld else { res.refused.append(.init(path: inv.path, why: .changedSincePlan)); continue }
                 let tmp = inv.path + ".sm-\(UUID().uuidString.prefix(8))"
-                guard symlink(t, tmp) == 0, rename(tmp, inv.path) == 0 else { unlink(tmp); res.refused.append(.init(path: inv.path, why: .changedSincePlan)); continue }
+                guard symlink(t, tmp) == 0, rename(tmp, inv.path) == 0 else { let w = denied(or: .changedSincePlan); unlink(tmp); res.refused.append(.init(path: inv.path, why: w)); continue }
             }
             res.applied.append(inv)
         }

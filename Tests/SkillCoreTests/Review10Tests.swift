@@ -165,3 +165,18 @@ import Testing
     try fm.createSymbolicLink(at: proj.appendingPathComponent(".claude/skills"), withDestinationURL: gone)
     #expect(Harnesses.projectRoots(proj).contains { $0.tool == "claude-code" })
 }
+
+/// Revisao 10, Grok 11: o macOS recusar o atalho (pasta sem escrita) e "sem permissao", nao "ja existe".
+@Test func linkRefusedByPermissionSaysDenied() throws {
+    let fm = FileManager.default
+    let base = fm.temporaryDirectory.appendingPathComponent("deny-\(UUID().uuidString)").resolvingSymlinksInPath()
+    let depot = base.appendingPathComponent(".agents/skills"), tool = base.appendingPathComponent(".opencode/skills")
+    for d in [depot.appendingPathComponent("my-skill"), tool] { try fm.createDirectory(at: d, withIntermediateDirectories: true) }
+    defer { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path); try? fm.removeItem(at: base) }
+    let roots = [Root(tool: "opencode", url: tool)]
+    let plan = LinkOps.planExpose(skillDir: "my-skill", depot: depot, roots: roots)
+    #expect(plan.steps.count == 1)
+    try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: tool.path)
+    let r = LinkOps.apply(plan, allowed: roots, depot: depot)
+    #expect(r.applied.isEmpty && r.refused.map(\.why) == [.denied])
+}

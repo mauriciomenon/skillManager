@@ -144,7 +144,7 @@ extension Model {
                 if configOnly { status = "desfeito: só a config (a última ação não mexeu em atalhos)" }   // NAO voltar a leva de atalhos ANTERIOR
                 else {
                     let r = try await db.undoLastBatch()
-                    status = "desfeito: \(r.links) atalho(s)" + (r.trash > 0 ? ", \(r.trash) pasta(s) voltaram do lixo" : "") + (r.refused == 0 ? "" : ", \(r.refused) recusado(s)")
+                    status = "desfeito: \(r.links) atalho(s)" + (r.trash > 0 ? ", \(r.trash) pasta(s) voltaram do lixo" : "") + (r.refused == 0 ? "" : ", \(r.refused) recusado(s): " + r.why.prefix(2).joined(separator: "; ") + (r.refused > 2 ? "…" : ""))
                     await rescan(); await refreshActions()
                 }
             } catch {
