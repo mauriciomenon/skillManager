@@ -155,9 +155,11 @@ struct GridWindow: View {
                     .buttonStyle(.borderless).help("Ajuda da grade")
                     .popover(isPresented: $showHelp, arrowEdge: .bottom) { help }
             }.controlSize(.small)
-            if let c = hoverCol ?? selCols.first {   // so enquanto o mouse esta (ou o clique caiu) num nome de ferramenta
-                Text(about(tools[c])).font(.caption).fixedSize(horizontal: false, vertical: true)
-            }
+            // Altura FIXA: a linha aparecia so com o mouse num nome de ferramenta e empurrava a grade para baixo; as celulas andavam
+            // sob o cursor e o clique caia na linha de cima (visto na tela em 16/10)
+            Text((hoverCol ?? selCols.first).map { about(tools[$0]) } ?? "Passe o mouse no nome de uma ferramenta para ver a pasta dela e o que cada ação faz ali.")
+                .font(.caption).foregroundStyle(hoverCol ?? selCols.first == nil ? skin.muted : skin.fg)
+                .lineLimit(2).frame(maxWidth: .infinity, minHeight: 30, maxHeight: 30, alignment: .topLeading)
             selectionBar
             grid
             footer
