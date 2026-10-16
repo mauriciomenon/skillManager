@@ -68,7 +68,7 @@ struct SkillEditorSheet: View {
             if let d = model.editorDrafts[item.key] {   // rascunho guardado: volta como estava (o Salvar ainda confere o disco)
                 text = d.text; original = d.original; descDraft = Frontmatter.parse(d.text).fields["description"] ?? ""
                 message = ("Rascunho não salvo restaurado.", true)
-            } else { reload() }
+            } else { await reload() }
         }
         .onChange(of: text) { _, t in model.editorDrafts[item.key] = t == original ? nil : Model.EditorDraft(text: t, original: original) }
         .onChange(of: original) { _, o in if text == o { model.editorDrafts[item.key] = nil } }   // salvou ou recarregou
@@ -126,11 +126,18 @@ struct SkillEditorSheet: View {
         catch { message = ("Não deu para mudar \(key) no texto: \(error)", false) }
     }
 
-    private func reload() {
-        do {
-            text = try SkillDoc.read(dir: item.key); original = text; readError = nil
-            descDraft = Frontmatter.parse(text).fields["description"] ?? ""
-        } catch { readError = "\(error)"; text = ""; original = "" }
+    /// Le FORA da main thread (volume lento ou arquivo grande congelava a janela: revisao 10, Codex 14). Tarefa cancelada (trocou de
+    /// skill) nao escreve por cima.
+    private func reload() async {
+        let dir = item.key
+        let r = await Task.detached { Result { try SkillDoc.read(dir: dir) } }.value
+        guard !Task.isCancelled, dir == item.key else { return }
+        switch r {
+        case .success(let t):
+            text = t; original = t; readError = nil
+            descDraft = Frontmatter.parse(t).fields["description"] ?? ""
+        case .failure(let e): readError = "\(e)"; text = ""; original = ""
+        }
     }
 
     private func save() {

@@ -57,7 +57,7 @@ struct SkillDocSheet: View {
         }
         .padding(20)
         .frame(width: 640)
-        .onAppear { draft = item.description; baseline = item.description; reload() }
+        .onAppear { draft = item.description; baseline = item.description; Task { await reload() } }
     }
 
     // MARK: descricao
@@ -102,8 +102,14 @@ struct SkillDocSheet: View {
         }
     }
 
-    private func reload() {
-        do { text = try SkillDoc.read(dir: item.key); readError = nil } catch { readError = "\(error)"; text = "" }
+    /// Le fora da main thread (revisao 10, Codex 14), como o editor.
+    private func reload() async {
+        let dir = item.key
+        let r = await Task.detached { Result { try SkillDoc.read(dir: dir) } }.value
+        switch r {
+        case .success(let t): text = t; readError = nil
+        case .failure(let e): readError = "\(e)"; text = ""
+        }
     }
 
     private func save(key: String, value: String, newName: String? = nil) {
@@ -113,7 +119,7 @@ struct SkillDocSheet: View {
             saving = false
             if let err { message = (err, false) }
             else { message = ("Salvo (\(item.realCopies) cópia\(item.realCopies > 1 ? "s" : "")). Backup feito antes; a lista já foi reescaneada.", true); if let newName { savedName = newName } else { baseline = value } }
-            reload()
+            await reload()
         }
     }
 }

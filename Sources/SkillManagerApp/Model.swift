@@ -130,6 +130,7 @@ import SkillCore
     var status = "pronto"
     var scanning = false
     var scansApplied = 0   // sobe a cada scan aplicado: quem mostra detalhes por conta propria recarrega por ele
+    @ObservationIgnored private var opening = false   // start() abrindo o banco (ver start)
     private(set) var db: Database?   // leitura liberada para as extensoes do Model em outros arquivos (GridSheet); so o Model atribui
     /// Fila UNICA (fora da main thread) de edicoes de config de ferramenta: settings.json/config.toml nunca editados ao mesmo tempo.
     @ObservationIgnored let configWriter = ConfigWriter()
@@ -363,9 +364,15 @@ import SkillCore
     /// Uma vez por processo: reabrir a janela classica roda o `.task` de novo, e um segundo `Database` (numeracao do catalogo do
     /// zero) faria `publish` recusar toda leitura nova.
     func start() async {
-        guard db == nil else { return }
+        // `opening`: a abertura agora espera (fora da main thread) e as duas janelas chamam start(); sem a trava as duas passavam
+        // pelo `guard` durante a espera e abriam dois bancos
+        guard db == nil, !opening else { return }
+        opening = true
+        defer { opening = false }
         do {
-            let db = try Database(path: StateBackup.databaseURL.path)
+            // abrir + migrar pode esperar o busy_timeout (5 s) se outro processo segura o banco: nunca na main thread (Codex 14 / pi 4)
+            let path = StateBackup.databaseURL.path
+            let db = try await Task.detached { try Database(path: path) }.value
             self.db = db
             if let p = try await db.setting("palette"), !p.isEmpty { paletteName = p }
             if let h = try await db.setting("backup_interval_hours").flatMap(Int.init) { backupIntervalHours = min(24, max(1, h)) }
