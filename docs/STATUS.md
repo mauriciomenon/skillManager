@@ -9,8 +9,10 @@ Visão geral e uso: `README.md`; mudanças: `CHANGELOG.md`. A UI é verificada �
   editores de config, janelas da interface nova, CLI/lock). Claude por projeto. Token do GitHub desligado por padrão.
 - **Decidido (16/10):** histórico antigo NÃO é reescrito (P-13). Prompts para IA (`docs/review-prompt*.md`,
   `next-agent-prompt.md`) e `AGENTS.md` saíram do repositório e ficam só no disco (P-14).
-- **Pendente (técnico, P3):** grade trabalha sobre foto antiga se a lista muda com ela aberta; ⌘A na busca da clássica
-  não conferido; "Trocar por atalho…" + desfazer não visto na tela; restaurar config APAGADA segue desligado (decisão).
+- **16/10 (código, em Unreleased no CHANGELOG):** grade segue a lista do app (P-15); ⌘A em campo de texto seleciona o texto
+  (P-16); raiz de ferramenta com atalho quebrado não some mais (Codex 10); SKILL.md e banco fora da main thread (Codex 14);
+  recusas com o motivo real (Grok 5/10/11). 181 testes.
+- **Pendente (tela):** ver na tela P-15, ⌘A e "Trocar por atalho…" + desfazer. Restaurar config APAGADA segue desligado (decisão).
 
 ## Ver e entender as skills
 | Item | Estado | Observação |
@@ -19,10 +21,10 @@ Visão geral e uso: `README.md`; mudanças: `CHANGELOG.md`. A UI é verificada �
 | Texto legível na linha selecionada (branco sobre o realce) | **feito** | Visto com a janela ativa na tabela e na barra lateral; chips de ferramenta corrigidos |
 | Tabela com colunas (Nome, Estado, Origem, Ferramentas, Descrição), ordenar por coluna, larguras ajustáveis | **feito** | Descrição tem coluna própria |
 | Busca | **feito** | Aproximada (tolerância ajustável) ou Regex; nome, descrição, origem, aviso e, opcionalmente, o conteúdo do SKILL.md |
-| Filtros combináveis (ferramenta, tipo, estado, origem) + seleção (tudo/nenhuma/inverter) | **feito** | Falta salvar um filtro como "visão" |
-| Avisos explicados (o que é, efeito, o que fazer) | **feito** | 11 códigos. Falta **corrigir** o aviso por você (ex.: encurtar a descrição) |
+| Filtros combináveis (ferramenta, tipo, estado, origem) + seleção (tudo/nenhuma/inverter) | **feito** | Filtro salvo como visão: "Salvar visão…" |
+| Avisos explicados (o que é, efeito, o que fazer) | **feito** | 11 códigos. "Corrigir aqui…" no aviso abre a correção (descrição, nome da pasta) |
 | Origem real (npx skills / plugin / cópia de plugin / embutida / pasta própria de ferramenta / desconhecida) | **feito** | Cópia de plugin por hash igual; "pasta própria de X" pelo caminho. Integração com marketplaces NÃO foi pedida (só possível no futuro; se vier, respeitar a política de privacidade de cada um) |
-| Escolher colunas visíveis, agrupar, visões salvas | **feito** | Exportar a lista: falta |
+| Escolher colunas visíveis, agrupar, visões salvas | **feito** | Exportar a lista: menu Skills → "Exportar a lista inteira" (TXT/CSV/XLS/JSON) |
 | Ler o SKILL.md dentro do app, buscar no conteúdo | **feito** | Edição pelo app: description e name; o resto abre no editor padrão |
 | Orçamento de contexto (tokens por ferramenta) | **feito** | Página da ferramenta: total e as 3 mais pesadas; coluna Tokens; gráfico de evolução |
 | Gráficos de evolução | **feito** | Histórico → Evolução (menu Skills → Gráficos, ⌘⇧G): um ponto por dia |
@@ -53,7 +55,7 @@ Visão geral e uso: `README.md`; mudanças: `CHANGELOG.md`. A UI é verificada �
 
 ## Segurança e robustez
 Lock tratado como entrada não confiável, backup antes de qualquer escrita, aprovação de pastas por um portão único, importação de estado validada, pasta real só para o lixo do app (com diário), dez rodadas de revisão externa aplicadas (`docs/REPORT-2026-10-14.md`): **feito**.
-Pendências conhecidas: cache de hash por (caminho, tamanho, data); as abertas da revisão 10 (REPORT, seção "Revisão 10").
+Pendências conhecidas: nenhuma da revisão 10 (REPORT). Cache de hash: medido em 16/10, scan completo com hash = ~3 s fora da main thread; não feito (sem ganho visível).
 
 ## Retrospectiva honesta: onde o plano foi abandonado e a sessão andou em círculos
 (Escrita pelo modelo que conduziu a sessão, a pedido do usuário. É interpretação do histórico, não certeza; os horários são os dos prompts do usuário.)
