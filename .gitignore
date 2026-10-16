@@ -18,3 +18,4 @@ build/
 docs/review-prompt*.md
 docs/next-agent-prompt.md
 AGENTS.md
+docs/external-models.md
