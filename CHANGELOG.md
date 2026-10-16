@@ -2,6 +2,8 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
+## [Unreleased]
+
 ## [0.2.4] - 2026-10-16
 
 ### Fixed

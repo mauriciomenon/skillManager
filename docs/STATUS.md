@@ -1,18 +1,20 @@
-# Estado da implementação (2026-10-16, versão 0.2.3 + Unreleased)
+# Estado da implementação (2026-10-16, versão 0.2.4)
 
 Legenda: **feito** = existe, testado e visto no app · **parcial** = existe mas incompleto · **falta** = não existe.
 Visão geral e uso: `README.md`; mudanças: `CHANGELOG.md`. A UI é verificada à mão no app empacotado (`scripts/package_app.sh`).
 
 ## Resumo (16/10)
-- **Publicado:** 0.2.3 no GitHub e instalada em /Applications. Zip da release = só o `.app` (sem dado pessoal, banco ou pasta de IA).
+- **Publicado:** 0.2.4 no GitHub (tag `v0.2.4`) e instalada em /Applications. Zip da release = só o `.app` (sem dado pessoal,
+  banco ou pasta de IA); desde a 0.2.4 o binário sai sem símbolos de depuração (`strip -S -x`), sem caminho da máquina.
 - **15/10:** teste de tela em HOME isolado + duas caças de falhas (corrigidas; lista no CHANGELOG 0.2.2: backups do lock podados, lixo/desfazer,
   editores de config, janelas da interface nova, CLI/lock). Claude por projeto. Token do GitHub desligado por padrão.
 - **Decidido (16/10):** histórico antigo NÃO é reescrito (P-13). Prompts para IA (`docs/review-prompt*.md`,
   `next-agent-prompt.md`), `docs/external-models.md` e `AGENTS.md` saíram do repositório e ficam só no disco (P-14).
-- **16/10 (código, em Unreleased no CHANGELOG):** grade segue a lista do app (P-15); ⌘A em campo de texto seleciona o texto
+- **16/10 (código, na 0.2.4):** grade segue a lista do app (P-15); ⌘A em campo de texto seleciona o texto
   (P-16); raiz de ferramenta com atalho quebrado não some mais (Codex 10); SKILL.md e banco fora da main thread (Codex 14);
   recusas com o motivo real (Grok 5/10/11); barra de estado sem aviso repetido; grade não pula sob o cursor. 181 testes.
-  Ainda sem release: tudo isso está em Unreleased no CHANGELOG; a instalada é a 0.2.3.
+- **Falta (com o usuário, P-12):** plugins do Claude, restaurar config, desligar no Codex reiniciando o Codex; conferir se a
+  proposta de atalhos da grade deve abrir na janela clássica mesmo vinda da nova.
 - **Visto na tela (16/10, HOME isolado):** grade segue o rescan (P-15), ⌘A real seleciona o texto, "Trocar por atalho…" + "Desfazer último" (P-16); Aplicar da grade (desligar no Claude, remover, ligar) + desfazer da leva (P-12 parcial). Restaurar config APAGADA segue desligado (decisão).
 
 ## Ver e entender as skills
