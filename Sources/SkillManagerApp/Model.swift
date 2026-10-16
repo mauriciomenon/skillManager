@@ -398,7 +398,10 @@ import SkillCore
         let gen = generation
         // Mensagem da ACAO que pediu o rescan ("2 recusados", "sumiram depois do update"...) fica: o scan acrescenta, nao apaga
         // (antes o resultado parcial sumia atras de "escaneando…" e "669 skills" -- caca de 15/10)
-        let carried = status.isEmpty || status == lastScanStatus || status == "escaneando…" || status == "pronto" ? nil : status
+        // `note()` acrescenta a acao DEPOIS do status do scan anterior ("lock AUSENTE · 1 cópia trocada"): so a acao e carregada,
+        // senao o aviso do scan aparecia duas vezes (tela de 16/10)
+        let own = !lastScanStatus.isEmpty && status.hasPrefix(lastScanStatus + " · ") ? String(status.dropFirst(lastScanStatus.count + 3)) : status
+        let carried = own.isEmpty || own == lastScanStatus || own == "escaneando…" || own == "pronto" ? nil : own
         status = carried ?? "escaneando…"; scanning = true
         defer {
             if gen == generation {
