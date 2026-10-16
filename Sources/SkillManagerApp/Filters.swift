@@ -85,7 +85,12 @@ struct FilterBar: View {
                 Spacer()
             }
             HStack(spacing: 8) {
-                Button("Selecionar tudo (\(model.visible.count))") { model.selectAllVisible() }.disabled(model.visible.isEmpty)
+                Button("Selecionar tudo (\(model.visible.count))") {
+                    // ⌘A com o cursor num campo de texto (busca, tema...) e "selecionar o texto", como em todo app do Mac (P-16):
+                    // o atalho do botao vence o do campo, entao repassa. Clique no botao continua selecionando as skills.
+                    if NSApp.currentEvent?.type == .keyDown, let text = NSApp.keyWindow?.firstResponder as? NSText { text.selectAll(nil) }
+                    else { model.selectAllVisible() }
+                }.disabled(model.visible.isEmpty)
                     .keyboardShortcut("a", modifiers: [.command]).help("Seleciona só o que está visível com os filtros atuais")
                 Button("Nenhuma") { model.clearSelection() }.disabled(model.selection.isEmpty)
                 Button("Inverter") { model.invertSelection() }.disabled(model.visible.isEmpty)
@@ -98,7 +103,7 @@ struct FilterBar: View {
     }
 
     private func flip<T: Hashable>(_ set: inout Set<T>, _ v: T, _ on: Bool) { if on { set.insert(v) } else { set.remove(v) } }
-    private func toggle(_ t: String, on: Bool, _ set: @escaping (Bool) -> Void) -> some View {
+    private func toggle(_ t: String, on: Bool, _ set: @escaping @MainActor @Sendable (Bool) -> Void) -> some View {
         Toggle(t, isOn: Binding(get: { on }, set: set))
     }
     private func chipLabel(_ t: String, count: Int, icon: String) -> some View {
