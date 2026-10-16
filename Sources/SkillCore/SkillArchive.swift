@@ -58,7 +58,7 @@ public enum SkillArchive {
                            skillFolderHash: e["skillFolderHash"] as? String, note: lockNote)
             func add(_ s: String) { r.note = (r.note.map { $0 + "; " } ?? "") + s }
             do {
-                let data = try Data(contentsOf: dir.appendingPathComponent("SKILL.md"))
+                let data = try SkillDoc.readData(dir: dir.path)
                 r.skillMDBytes = data.count
                 if let s = String(data: data, encoding: .utf8) {
                     let f = Frontmatter.parse(s).fields

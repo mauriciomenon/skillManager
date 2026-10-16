@@ -71,7 +71,7 @@ extension Model {
                 if links + trashed > 0 { lastBatchConfigOnly = false }
                 note("grade: \(links) atalho(s) removido(s), \(trashed) pasta(s) no lixo do app" + (refused.isEmpty ? "" : "; \(refused.count) recusada(s): \(refused.prefix(3).joined(separator: "; "))"))
                 await logSafely("info", "grade removeu: \(links) atalhos, \(trashed) pastas" + (refused.isEmpty ? "" : "; recusas: \(refused.joined(separator: "; "))"))
-                await rescan(); await refreshActions()
+                await rescanAfterAction()
                 // DEPOIS do rescan (so marca onde a ferramenta de fato deixou de ver a skill)
                 for rp in done { do { try await rememberRemoval(rp, include: include) } catch { note("\(rp.tool): tirada não registrada: \(error)") } }
             }

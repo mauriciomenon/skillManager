@@ -124,9 +124,13 @@ public enum SkillScanner {
                 guard seen.insert(broken ? link.path : real.path).inserted else { continue }
                 var info = SkillInfo(name: dir, dirName: dir, path: link.path, realPath: broken ? nil : real.path,
                                      tool: l.root.tool, kind: l.root.kind ?? kind(of: real), description: "", bodyChars: 0, issues: [], localHash: h)
+                let md: Swift.Result<String, Error>? = broken ? nil : Swift.Result { try SkillDoc.read(dir: real.path) }
                 if broken {
                     info.issues.append(Issue(code: "BROKEN_LINK", severity: .bad, detail: "symlink -> \(real.path)"))
-                } else if let text = try? String(contentsOf: real.appendingPathComponent("SKILL.md"), encoding: .utf8) {
+                } else if case .failure(let e as SkillDoc.Refused)? = md {
+                    // Atalho para fora, FIFO, /dev/zero, gigante: nao le (vazamento/travamento), mas avisa em vez de "sem SKILL.md".
+                    info.issues.append(Issue(code: "SKILL_MD_UNREADABLE", severity: .bad, detail: e.description))
+                } else if case .success(let text)? = md {
                     let fm = Frontmatter.parse(text)
                     info.name = fm.fields["name"] ?? dir
                     info.description = fm.fields["description"] ?? ""

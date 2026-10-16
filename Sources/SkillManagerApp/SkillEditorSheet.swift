@@ -15,6 +15,7 @@ struct SkillEditorSheet: View {
     @State private var message: (text: String, ok: Bool)?
     @State private var saving = false
     @State private var descDraft = ""
+    @State private var loading = false
 
     private var folder: String { URL(fileURLWithPath: item.key).lastPathComponent }
     private var parsed: (fields: [String: String], body: String, problems: [String]) { Frontmatter.parse(text) }
@@ -45,6 +46,7 @@ struct SkillEditorSheet: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Arquivo (editável)").font(.headline)
                     TextEditor(text: $text).font(.system(.callout, design: .monospaced)).scrollContentBackground(.hidden)
+                        .disabled(loading)   // digitar antes de a leitura chegar perdia o texto quando ela chegava (revisao 11)
                         .padding(6).background(skin.panel, in: RoundedRectangle(cornerRadius: 8))
                 }
                 ScrollView { quickFixes.frame(maxWidth: .infinity, alignment: .leading) }.frame(width: 300)
@@ -130,6 +132,8 @@ struct SkillEditorSheet: View {
     /// skill) nao escreve por cima.
     private func reload() async {
         let dir = item.key
+        loading = true
+        defer { loading = false }
         let r = await Task.detached { Result { try SkillDoc.read(dir: dir) } }.value
         guard !Task.isCancelled, dir == item.key else { return }
         switch r {

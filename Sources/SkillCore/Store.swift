@@ -45,7 +45,8 @@ public extension Database {
         // `acceptEmpty`: o usuario confirmou que a pasta global ficou vazia DE PROPOSITO (desinstalou a ultima). Sem isso nao havia
         // saida: o scan era recusado para sempre e a skill removida ficava na lista (caca de 15/10).
         if (infos.isEmpty && existing > 0) || (newDepot == 0 && existingDepot > 0), !acceptEmpty { throw ScanRefused.empty }
-        if existing >= 10, infos.count * 2 < existing, shrinkApprovedTo != infos.count, !acceptEmpty {
+        // o aceite vale SO para o deposito vazio que o usuario viu (invariante 3e): outro encolhimento do total pede de novo
+        if existing >= 10, infos.count * 2 < existing, shrinkApprovedTo != infos.count, !(acceptEmpty && newDepot == 0) {
             throw ScanRefused.shrink(from: existing, to: infos.count)
         }
         // Guard do deposito: a aprovacao tem de ser do NUMERO DO DEPOSITO (aprovar "52 -> 44 no total" nao libera "12 -> 4 no deposito").

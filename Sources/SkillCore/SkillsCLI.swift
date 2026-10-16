@@ -191,7 +191,10 @@ public enum SkillsCommands {
     public static let list = Command(["ls", "-g", "--json"])
 }
 
-public struct ProcessOutput: Sendable, Equatable { public let exit: Int32; public let stdout: String; public let stderr: String; public let timedOut: Bool; public var truncated = false }
+public struct ProcessOutput: Sendable, Equatable { public let exit: Int32; public let stdout: String; public let stderr: String; public let timedOut: Bool; public var truncated = false
+    /// Sucesso = saiu com 0 E nao foi morto por tempo (node pode tratar o SIGTERM e sair com 0: o comando nao terminou -- revisao 11).
+    public var succeeded: Bool { exit == 0 && !timedOut }
+}
 
 enum ProcessRunner {
     private final class Box: @unchecked Sendable { let lock = NSLock(); var out = Data(), err = Data(), timedOut = false, resumed = false, truncated = false }
@@ -353,7 +356,7 @@ public extension Database {
             try recordRecovery(kind: "skills-cli", skill: command.argv.first ?? "?", source: launcher.argv.joined(separator: " "),
                                evidence: launcher.version, backup: r.backup?.path, before: "\(r.before)", after: "\(r.after.integrity)",
                                result: r.restoreError != nil ? "restore-failed" : r.restored ? "restored" : (r.suspect ? "suspect" : "ok"),
-                               error: r.restoreError ?? (r.output.exit == 0 ? nil : "exit \(r.output.exit)"))
+                               error: r.restoreError ?? (r.output.succeeded ? nil : r.output.timedOut ? "tempo esgotado (exit \(r.output.exit))" : "exit \(r.output.exit)"))
         } catch { r.historyError = "\(error)" }
         return r
     }

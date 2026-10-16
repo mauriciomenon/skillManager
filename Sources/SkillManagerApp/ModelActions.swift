@@ -105,7 +105,7 @@ extension Model {
             do {
                 let r = try await db.restoreVerified(items)
                 status = "\(r.restored.count) restaurada(s)" + (r.refused.isEmpty ? "" : ", \(r.refused.count) recusada(s)")
-                await rescan(); await refreshActions()
+                await rescanAfterAction()
             } catch { status = "erro ao restaurar: \(error)" }
         }
     }
@@ -145,7 +145,7 @@ extension Model {
                 else {
                     let r = try await db.undoLastBatch()
                     status = "desfeito: \(r.links) atalho(s)" + (r.trash > 0 ? ", \(r.trash) pasta(s) voltaram do lixo" : "") + (r.refused == 0 ? "" : ", \(r.refused) recusado(s): " + r.why.prefix(2).joined(separator: "; ") + (r.refused > 2 ? "…" : ""))
-                    await rescan(); await refreshActions()
+                    await rescanAfterAction()
                 }
             } catch {
                 status = "erro ao desfazer: \(error)"

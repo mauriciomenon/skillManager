@@ -114,10 +114,11 @@ public extension Database {
         let inDepot = Set(try query("SELECT path FROM skill WHERE tool='agents'").compactMap { r in
             r["path"]?.string.map { URL(fileURLWithPath: $0).lastPathComponent } })
         var out: [String: [RestoreCandidate]] = [:]
+        // a mesma consulta para todo nome: uma vez so (antes rodava por skill perdida, O(perdidas x linhas) -- revisao 11)
+        let rows = try query("SELECT path, real_path, tool, local_hash FROM skill WHERE real_path IS NOT NULL AND tool <> 'agents'")
         // Entrada do lock so com hash (sem `source`) tambem e candidata: iterar a UNIAO das chaves.
         for name in Set(prov.origins.keys).union(prov.hashes.keys).sorted() where !inDepot.contains(name) && Restore.safeName(name) {
             let want = prov.hashes[name]
-            let rows = try query("SELECT path, real_path, tool, local_hash FROM skill WHERE real_path IS NOT NULL AND tool <> 'agents'")
             let cands: [RestoreCandidate] = rows.compactMap { r in
                 guard let p = r["path"]?.string, let rp = r["real_path"]?.string else { return nil }
                 let local = r["local_hash"]?.string

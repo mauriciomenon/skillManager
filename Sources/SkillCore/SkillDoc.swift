@@ -69,13 +69,13 @@ public enum SkillDoc {
         try requireAllWritable(dirs)
         var done = 0
         for d in dirs {
-            let md = URL(fileURLWithPath: d).appendingPathComponent("SKILL.md")
             do {
+                let md = try checkedURL(dir: d)
                 try backup.safeEdit(md, reason: "skill-md-\(key)") { old in
                     return Data(try setField(try text(old), key: key, value: value).utf8)
                 }
             } catch {
-                throw EditError.partial(done: done, total: dirs.count, path: md.path, error: "\(error)")
+                throw EditError.partial(done: done, total: dirs.count, path: d + "/SKILL.md", error: "\(error)")
             }
             done += 1
         }
@@ -115,14 +115,14 @@ public enum SkillDoc {
         try requireAllWritable(dirs)
         var done = 0
         for d in dirs {
-            let md = URL(fileURLWithPath: d).appendingPathComponent("SKILL.md")
             do {
+                let md = try checkedURL(dir: d)
                 try backup.safeEdit(md, reason: "skill-md-whole") { old in
                     if let original, old != Data(original.utf8) { throw EditError.verifyFailed("o arquivo mudou desde que foi aberto (recarregue antes de salvar)") }
                     return Data(text.utf8)
                 }
             }
-            catch { throw EditError.partial(done: done, total: dirs.count, path: md.path, error: "\(error)") }
+            catch { throw EditError.partial(done: done, total: dirs.count, path: d + "/SKILL.md", error: "\(error)") }
             done += 1
         }
         return done
@@ -132,7 +132,7 @@ public enum SkillDoc {
     /// "identicas" divergentes (umas novas, outras velhas).
     static func requireAllWritable(_ dirs: [String]) throws {
         for d in dirs {
-            let md = URL(fileURLWithPath: d).appendingPathComponent("SKILL.md").resolvingSymlinksInPath()
+            let md = try checkedURL(dir: d)
             guard FileManager.default.isWritableFile(atPath: md.path),
                   FileManager.default.isWritableFile(atPath: md.deletingLastPathComponent().path) else {   // escrita atomica recria o arquivo na pasta
                 throw EditError.verifyFailed("sem permissão de escrita em \(md.path): nenhuma cópia foi alterada")
@@ -165,8 +165,44 @@ public enum SkillDoc {
         return "cabeçalho sem o “---” de fechamento"
     }
 
-    public static func read(dir: String) throws -> String {
-        try text(try Data(contentsOf: URL(fileURLWithPath: dir).appendingPathComponent("SKILL.md")))
+    public static func read(dir: String) throws -> String { try text(try readData(dir: dir)) }
+
+    /// Teto de leitura do SKILL.md: um arquivo maior que isso nao e instrucao de skill, e ler tudo esgotaria a memoria.
+    public static let maxBytes = 4 * 1024 * 1024
+
+    public enum Refused: Error, CustomStringConvertible {
+        case escapes(String), notRegular(String), tooLarge(String, Int)
+        public var description: String {
+            switch self {
+            case .escapes(let p): return "SKILL.md é um atalho para fora da pasta da skill (\(p)): não foi lido nem gravado"
+            case .notRegular(let p): return "SKILL.md não é um arquivo comum (\(p))"
+            case .tooLarge(let p, let n): return "SKILL.md com \(n) bytes, acima do limite de \(maxBytes) (\(p))"
+            }
+        }
+    }
+
+    /// O SKILL.md da pasta, ja resolvido, SO se ficar dentro da pasta real da skill. Um repo de projeto ou de plugin pode trazer
+    /// `SKILL.md -> ~/.aws/credentials`: ler levaria o segredo ao prompt de IA, gravar corromperia o arquivo de fora.
+    public static func checkedURL(dir: String) throws -> URL {
+        let root = URL(fileURLWithPath: dir).resolvingSymlinksInPath()
+        let md = root.appendingPathComponent("SKILL.md").resolvingSymlinksInPath()
+        guard md.deletingLastPathComponent().path == root.path || md.path.hasPrefix(root.path + "/") else { throw Refused.escapes(md.path) }
+        return md
+    }
+
+    /// Bytes do SKILL.md: arquivo regular (nunca FIFO, que travaria o scan, nem dispositivo como /dev/zero) e ate `maxBytes`.
+    public static func readData(dir: String) throws -> Data {
+        let md = try checkedURL(dir: dir)
+        let fd = open(md.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let h = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var st = stat()
+        guard fstat(fd, &st) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        guard (st.st_mode & S_IFMT) == S_IFREG else { throw Refused.notRegular(md.path) }
+        guard st.st_size <= maxBytes else { throw Refused.tooLarge(md.path, Int(st.st_size)) }
+        let data = try h.read(upToCount: maxBytes + 1) ?? Data()
+        guard data.count <= maxBytes else { throw Refused.tooLarge(md.path, data.count) }   // cresceu entre o fstat e a leitura
+        return data
     }
     /// UTF-8 COM o BOM: String(data:encoding:) o tira, e sem devolve-lo salvar comparava texto sem BOM com o disco com BOM
     /// ("o arquivo mudou desde que foi aberto") e setField nao tinha BOM para manter (caca de 15/10).

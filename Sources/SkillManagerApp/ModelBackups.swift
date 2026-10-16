@@ -65,7 +65,7 @@ extension Model {
                 status = "lock restaurado de \(row.url.lastPathComponent)"
                 do { try await db?.recordRecovery(kind: "lock-restore", skill: "(lock)", source: row.url.path, result: "ok") }
                 catch { status += " — histórico não gravado: \(error)" }
-                await rescan(); await refreshActions(); await refreshBackups()
+                await rescanAfterAction(); await refreshBackups()
             } catch {
                 status = "restauração do lock recusada: \(error)"
                 do { try await db?.recordRecovery(kind: "lock-restore", skill: "(lock)", source: row.url.path, result: "refused", error: "\(error)") }
@@ -81,7 +81,7 @@ extension Model {
             do {
                 try await db.approveCandidates(paths)
                 status = "\(paths.count) pasta(s) aprovada(s) — reescaneando"
-                await rescan(); await refreshActions()
+                await rescanAfterAction()
             } catch { status = "aprovação recusada: \(error)" }
         }
     }
@@ -89,7 +89,7 @@ extension Model {
     func revokeFolder(_ path: String) {
         guard let db else { return }
         Task {
-            do { try await db.revokeRoot(path: path); status = "pasta revogada"; await rescan(); await refreshActions() }
+            do { try await db.revokeRoot(path: path); status = "pasta revogada"; await rescanAfterAction() }
             catch { status = "erro ao revogar: \(error)" }
         }
     }
@@ -101,7 +101,7 @@ extension Model {
         p.prompt = "Aprovar projeto"; p.message = "Escolha a pasta do projeto. Só .claude/skills, .agents/skills etc. dentro dela serão lidas."
         guard p.runModal() == .OK, let url = p.url, let db else { return }
         Task {
-            do { try await db.approveProject(url.path); status = "projeto aprovado — reescaneando"; await rescan(); await refreshActions() }
+            do { try await db.approveProject(url.path); status = "projeto aprovado — reescaneando"; await rescanAfterAction() }
             catch { status = "projeto recusado: \(error)" }
         }
     }

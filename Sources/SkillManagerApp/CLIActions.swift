@@ -79,11 +79,11 @@ extension Model {
                 let r = try await db.runSkills(plan.command, launcher: l, allowDownloading: allowDownloading, lock: .standard(), backup: backup, archive: StateBackup.skillArchive,
                                                forwardGitHubToken: UserDefaults.standard.bool(forKey: "cli.forwardGitHubToken"))
                 cliReport = CLIReport(title: plan.title, report: r, error: nil)
-                status = r.restored ? "lock destruído e restaurado automaticamente" : r.suspect ? "lock suspeito depois do comando" : r.output.exit == 0 ? "comando concluído" : "comando saiu com \(r.output.exit)"
+                status = r.restored ? "lock destruído e restaurado automaticamente" : r.suspect ? "lock suspeito depois do comando" : r.output.succeeded ? "comando concluído" : r.output.timedOut ? "comando parado: tempo esgotado" : "comando saiu com \(r.output.exit)"
                 if !r.missingAfter.isEmpty { status += " — \(r.missingAfter.count) skill(s) sumiram depois do \(plan.command.argv.first ?? "comando"): \(r.missingAfter.map(\.name).joined(separator: ", ")) (veja Arquivo da skill)" }
                 if let h = r.historyError { status += " — histórico não gravado: \(h)" }
                 if let e = r.restoreError { status = "LOCK DESTRUÍDO e a restauração automática FALHOU (\(e)); backup de antes: \(r.backup?.path ?? "?")" }
-                await rescan(); await refreshActions()
+                await rescanAfterAction()
             } catch {
                 cliReport = CLIReport(title: plan.title, report: nil, error: Self.explain(error))
                 status = "comando não executado"
@@ -159,8 +159,8 @@ struct CLIReportSheet: View {
             if let e = report.error {
                 Label(e, systemImage: "xmark.octagon.fill").foregroundStyle(skin.bad).fixedSize(horizontal: false, vertical: true)
             } else if let r = report.report {
-                let ok = r.output.exit == 0 && !r.suspect && r.missingAfter.isEmpty
-                Label(r.restored ? "O lock foi destruído e o app o restaurou do backup" : r.suspect ? "O lock ficou suspeito: revise antes de rodar de novo" : r.output.exit == 0 ? "Concluído" : "O comando saiu com código \(r.output.exit)\(r.output.timedOut ? " (tempo esgotado)" : "")",
+                let ok = r.output.succeeded && !r.suspect && r.missingAfter.isEmpty
+                Label(r.restored ? "O lock foi destruído e o app o restaurou do backup" : r.suspect ? "O lock ficou suspeito: revise antes de rodar de novo" : r.output.succeeded ? "Concluído" : "O comando saiu com código \(r.output.exit)\(r.output.timedOut ? " (tempo esgotado)" : "")",
                       systemImage: ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill").foregroundStyle(ok ? skin.ok : skin.warn)
                 if let e = r.restoreError {
                     Label("O lock foi destruído e a restauração automática FALHOU: \(e). Backup de antes: \(r.backup?.path ?? "?")", systemImage: "xmark.octagon.fill")

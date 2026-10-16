@@ -74,7 +74,7 @@ extension Model {
                 lastConfigBatch = ConfigBatch()   // leva nova de atalhos/Lixeira: o desfazer volta ela
                 note("\(r.converted) cópia(s) trocada(s) por atalho (pastas no lixo do app)" + (r.refused.isEmpty ? "" : "; \(r.refused.count) recusada(s): \(r.refused.prefix(3).joined(separator: "; "))"))
                 await logSafely("info", "copia->atalho: \(r.converted) feitas, \(r.refused.count) recusadas")
-                await rescan(); await refreshActions()
+                await rescanAfterAction()
             } catch { note("troca por atalho parou: \(error)") }
         }
     }

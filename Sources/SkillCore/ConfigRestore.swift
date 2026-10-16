@@ -13,6 +13,8 @@ public enum ConfigRestore {
         public let currentMissing: Bool
         /// Texto do arquivo ATUAL quando a previa foi feita: aplicar recusa se ele mudou desde entao (a previa estaria mentindo).
         public var currentAtPreview: String = ""
+        /// Texto do BACKUP que a previa mostrou: aplicar so grava esses bytes (o arquivo do snapshot trocado depois nunca foi aprovado).
+        public var snapshotAtPreview: String = ""
     }
     public static let maxDiffLines = 400
 
@@ -22,13 +24,17 @@ public enum ConfigRestore {
         for rel in ToolConfig.mainConfigPaths {
             let snap = snapshot.appendingPathComponent(rel)
             guard FileManager.default.fileExists(atPath: snap.path) else { continue }
+            // backup e copia de arquivo: atalho ali dentro levaria o conteudo de OUTRO arquivo para a config (como LockFile.restore)
+            guard (try FileManager.default.attributesOfItem(atPath: snap.path)[.type] as? FileAttributeType) == .typeRegular else {
+                throw ToolConfig.EditError.unexpectedFormat("\(rel) no backup não é um arquivo comum")
+            }
             let new = try String(contentsOf: snap, encoding: .utf8)
             let cur = home.appendingPathComponent(rel)
             let missing = !FileManager.default.fileExists(atPath: cur.path)
             let old = missing ? "" : try String(contentsOf: cur, encoding: .utf8)
             guard old != new else { continue }
             let d = TextDiff.lines(from: old, to: new, max: maxDiffLines)
-            out.append(Entry(rel: rel, snapshotFile: snap, removed: d.removed, added: d.added, diff: d.lines, currentMissing: missing, currentAtPreview: old))
+            out.append(Entry(rel: rel, snapshotFile: snap, removed: d.removed, added: d.added, diff: d.lines, currentMissing: missing, currentAtPreview: old, snapshotAtPreview: new))
         }
         return out
     }
@@ -45,6 +51,9 @@ public enum ConfigRestore {
             guard FileManager.default.fileExists(atPath: target.path) else { throw ToolConfig.EditError.unexpectedFormat("\(e.rel) não existe mais") }
             let new = try Data(contentsOf: e.snapshotFile)
             guard String(data: new, encoding: .utf8) != nil else { throw ToolConfig.EditError.verifyFailed("\(e.rel) (não é texto UTF-8)") }
+            guard String(data: new, encoding: .utf8) == e.snapshotAtPreview else {
+                throw ToolConfig.EditError.verifyFailed("\(e.rel): o backup mudou desde a prévia (reabra a restauração)")
+            }
             // vazio no lugar de uma config com conteudo = copia truncada (TOML/YAML nao tem validador aqui): recusa
             // backup VAZIO nunca e restaurado (nem quando o atual nao pode ser lido para comparar)
             if new.isEmpty { throw ToolConfig.EditError.verifyFailed("\(e.rel) (backup vazio)") }

@@ -315,9 +315,9 @@ import SkillCore
             do {
                 let dest = try await db.restore(c, depot: LockFile.standard().skillsDir, allowUnverified: confirmedUnverified)
                 status = "“\(c.name)” restaurada em \(dest.path)"
-                await rescan(); await refreshActions()
+                await rescanAfterAction()
             } catch let h as HistoryNotRecorded {
-                status = "\(h)"; await rescan(); await refreshActions()      // a acao aconteceu: a lista tem de refletir
+                status = "\(h)"; await rescanAfterAction()      // a acao aconteceu: a lista tem de refletir
             } catch { status = "restauração recusada: \(error)" }
         }
     }
@@ -325,6 +325,7 @@ import SkillCore
     /// Estado que depende do banco e nao do scan: ha o que desfazer? o que o deposito perdeu?
     func refreshActions() async {
         guard let db else { return }
+        actionRefreshes += 1
         // Erro de banco/disco aparece na barra de estado; o valor anterior fica (erro nunca vira "nada a desfazer/restaurar").
         var failed: [String] = []
         func note(_ what: String, _ e: Error) { failed.append("\(what): \(e)") }
@@ -352,7 +353,7 @@ import SkillCore
                 let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
                 let added = try await db.applyLockRebuild(p, backup: backup)
                 status = "lock reconstruído: \(added.count) entrada(s) acrescentada(s)"
-                await rescan(); await refreshActions(); await refreshBackups()
+                await rescanAfterAction(); await refreshBackups()
             } catch { status = "reconstrução recusada: \(error)" }
         }
     }
@@ -390,6 +391,16 @@ import SkillCore
             await rescan()
             await loadConfigRefs()   // estado "desligada no Claude" no painel desde o inicio
         } catch { db = nil; status = "erro: \(error)" }   // sem isso o `guard db == nil` impediria tentar de novo
+    }
+
+    @ObservationIgnored private var actionRefreshes = 0
+    /// Depois de uma acao: reescaneia e atualiza as acoes UMA vez. O scan que deu certo ja chama refreshActions (antes as ~8
+    /// consultas, a verificacao de todos os backups e os hashes do lock rodavam 2x por clique -- revisao 11); scan abortado ou
+    /// recusado nao chama, entao aqui sim.
+    func rescanAfterAction() async {
+        let before = actionRefreshes
+        await rescan()
+        if actionRefreshes == before { await refreshActions() }
     }
 
     func rescan(shrinkApprovedTo: Int? = nil, acceptEmpty: Bool = false) async {

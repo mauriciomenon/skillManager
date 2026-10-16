@@ -329,7 +329,13 @@ extension ToolConfig {
         let fm = FileManager.default
         // pasta existente mais proxima no caminho: o que for criado nasce embaixo dela
         var probe = file
-        while !fm.fileExists(atPath: probe.path), probe.path != project.path, probe.path != "/" { probe = probe.deletingLastPathComponent() }
+        while !fm.fileExists(atPath: probe.path), probe.path != project.path, probe.path != "/" {
+            // atalho QUEBRADO no caminho: fileExists diz "nao existe" e subir ate o projeto aprovaria um alvo de fora (revisao 11)
+            if (try? fm.destinationOfSymbolicLink(atPath: probe.path)) != nil {
+                throw EditError.unexpectedFormat("\(probe.path) é um atalho quebrado: o app não grava através dele")
+            }
+            probe = probe.deletingLastPathComponent()
+        }
         guard probe.resolvingSymlinksInPath().path.hasPrefix(root) || probe.resolvingSymlinksInPath().path + "/" == root else {
             throw EditError.unexpectedFormat("\(file.path) aponta para fora do projeto (atalho): o app não grava")
         }

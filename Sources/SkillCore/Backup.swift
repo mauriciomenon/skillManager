@@ -44,6 +44,8 @@ public struct Backup: Sendable {
                     // Valida os bytes que ESTAO sendo copiados (nao uma leitura anterior): lock torn pela escrita nao atomica do npx skills nao vira backup.
                     if let validate, !validate(bytes) { throw BackupError.invalidContent(f.path) }
                     try bytes.write(to: dest)
+                    // config pode ter chave de API (ex.: OpenClaw): a copia e so do usuario, nunca 0644 pelo umask (revisao 11)
+                    try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: dest.path)
                 }
             }
             try Self.writeManifest(in: tmp)        // hash de cada arquivo ANTES de publicar: um snapshot sem manifesto nunca e "bom"
