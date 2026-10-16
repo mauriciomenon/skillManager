@@ -33,7 +33,9 @@ import SkillCore
     var proposedFolders: [RootProposal] = []         // pastas fora do catalogo que o app ENCONTROU (nada e lido ate o usuario aprovar)
     var approvedFolders: [RootProposal] = []
 
-    var items: [CatalogItem] = [] { didSet { itemsVersion &+= 1 } }   // versao: invalida o cache de `visible`
+    var items: [CatalogItem] = [] { didSet { itemsVersion &+= 1; itemsGeneration &+= 1 } }   // versao: invalida o cache de `visible`
+    /// Igual a `itemsVersion`, mas OBSERVADA: janela que guarda copia da lista (a grade) segue por ela sem comparar 669 itens.
+    private(set) var itemsGeneration = 0
     /// Unica porta de entrada do catalogo: aplica o "desligada na config" (Claude/Codex) para a lista, as contagens e a regra.
     func setItems(_ new: [CatalogItem]) { items = ToolConfig.applyingConfigOff(new, refs: configRefs, disabledPluginRoots: disabledPluginRoots) }
     /// Toda lista vinda do BANCO entra por aqui: leitura mais velha que a ja publicada e descartada (P-6: rescan x tema/restricao).

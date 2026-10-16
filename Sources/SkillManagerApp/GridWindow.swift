@@ -8,7 +8,10 @@ import SkillCore
 /// o estado atual das celulas e calculado UMA vez ao abrir, e o clique vira coluna pela posicao. So as linhas visiveis existem.
 struct GridWindow: View {
     let model: Model
-    let items: [CatalogItem]
+    /// Linhas pedidas ao abrir (lista, filtro ou selecao). As linhas mostradas (`items`) sao ESTAS chaves relidas de `model.items`
+    /// a cada mudanca da lista (P-15): sem isso a grade planejava sobre o estado da abertura.
+    let opened: [CatalogItem]
+    @State private var items: [CatalogItem] = []
     @Environment(\.skin) private var skin
     @Environment(\.dismissWindow) private var dismissWindow
     @State private var wanted: [String: [String: ToolGrid.Want]] = [:]
@@ -164,15 +167,35 @@ struct GridWindow: View {
         .onAppear(perform: prepare)
         .task { direct = await model.directTools(); folders = await model.toolFolders(); plan = ToolGrid.plan(items, wanted: wanted, direct: direct) }
         .onChange(of: wanted) { _, w in plan = ToolGrid.plan(items, wanted: w, direct: direct) }   // so quando muda, nao a cada desenho
+        .onChange(of: model.itemsGeneration) { _, _ in refresh() }
     }
 
     private func prepare() {
-        // TODAS as ferramentas do catalogo (nao so as das skills abertas): senao nao da para ligar uma skill numa ferramenta nova
-        tools = Array(Set(items.flatMap(\.harnesses)).union(model.tools)).sorted()
         onlyFavorites = favoritesByDefault && !favorites.isEmpty
+        refresh()
+    }
+
+    /// Rele as linhas da lista atual do app. Marcacao em skill que sumiu, ou que ja chegou ao estado marcado, sai (nao fica uma
+    /// "proposta fantasma" na tela); as outras ficam e o plano e refeito sobre o estado novo.
+    private func refresh() {
+        let fresh = Dictionary(model.items.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+        // primeira abertura com a lista ainda vazia (janela restaurada antes do scan): mostra o que foi pedido
+        items = model.items.isEmpty ? opened : opened.compactMap { fresh[$0.key] }
+        // TODAS as ferramentas do catalogo (nao so as das skills abertas): senao nao da para ligar uma skill numa ferramenta nova
+        let newTools = Array(Set(items.flatMap(\.harnesses)).union(model.tools)).sorted()
+        if newTools != tools { selCols = []; anchorCol = nil; hoverCol = nil; tools = newTools }   // selecao de coluna e por indice
         var m: [String: [ToolGrid.Cell]] = [:]
         for i in items { m[i.key] = tools.map { ToolGrid.cell(i, $0) } }
         now = m
+        let byKey = Dictionary(items.map { ($0.key, $0) }, uniquingKeysWith: { a, _ in a })
+        var w = wanted
+        for (k, marks) in w {
+            guard let i = byKey[k] else { w[k] = nil; continue }
+            let left = marks.filter { $0.value != ToolGrid.want(ToolGrid.cell(i, $0.key)) }
+            w[k] = left.isEmpty ? nil : left
+        }
+        selRows.formIntersection(byKey.keys)
+        if w != wanted { wanted = w } else { plan = ToolGrid.plan(items, wanted: w, direct: direct) }
     }
 
     private var footer: some View {

@@ -104,7 +104,7 @@ struct GridPlaceholder: View {
         .defaultSize(width: 1200, height: 800)
         Window("Grade skills × ferramentas", id: "grid") {
             Group {
-                if let g = model.gridItems, !g.items.isEmpty { GridWindow(model: model, items: g.items).id(g.id) }
+                if let g = model.gridItems, !g.items.isEmpty { GridWindow(model: model, opened: g.items).id(g.id) }
                 else { GridPlaceholder() }
             }.modifier(Themed(skin: model.skin))
         }
