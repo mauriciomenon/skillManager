@@ -58,9 +58,15 @@ public enum Harnesses {
                              env: [String: String] = ProcessInfo.processInfo.environment) -> [Root] {
         let fm = FileManager.default
         return (all + supplement).compactMap { s in
-            guard let dir = globalDir(s, home: home, env: env), fm.fileExists(atPath: dir.path) else { return nil }
+            guard let dir = globalDir(s, home: home, env: env), present(dir, fm) else { return nil }
             return Root(tool: s.id, url: dir)
         }
+    }
+
+    /// Pasta que existe OU atalho quebrado (volume desmontado). `fileExists` segue o atalho: sem isto a raiz quebrada sumia AQUI e
+    /// o scanner nunca a via como ilegivel, entao as exposicoes dela saiam do inventario sem aviso (revisao 10, Codex 10).
+    static func present(_ dir: URL, _ fm: FileManager) -> Bool {
+        fm.fileExists(atPath: dir.path) || (try? fm.destinationOfSymbolicLink(atPath: dir.path)) != nil
     }
 
     /// Heuristica: `~/.<x>/skills` e `~/.config/<x>/skills` que existem e NAO estao no catalogo. So CANDIDATOS: nunca sao
@@ -96,7 +102,7 @@ public enum Harnesses {
         // precisa virar exposicao, senao `incompatibleExposures` subestima justamente o caso que importa.
         return (all + supplement).compactMap { s in
             let dir = project.appendingPathComponent(s.projectDir)
-            return fm.fileExists(atPath: dir.path) ? Root(tool: s.id, url: dir, scope: "project", projectRoot: project.path) : nil
+            return present(dir, fm) ? Root(tool: s.id, url: dir, scope: "project", projectRoot: project.path) : nil
         }
     }
 }

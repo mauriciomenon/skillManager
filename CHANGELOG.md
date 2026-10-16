@@ -2,6 +2,17 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões seguem [SemVer](https://semver.org/lang/pt-BR/).
 
+## [Unreleased]
+
+### Fixed
+- Grade skills × ferramentas: acompanha a lista do app. Antes, com a grade aberta, um rescan ou um "desligar" feito em
+  outra janela não aparecia nela, e "Aplicar" planejava sobre o estado da abertura. Marcações em skill que sumiu, ou que
+  já chegou ao estado marcado, saem.
+- ⌘A num campo de texto da interface clássica (busca, tema...) seleciona o texto, como em todo app do Mac. Antes
+  selecionava todas as skills. O botão "Selecionar tudo" continua igual.
+- Pasta de skills de uma ferramenta que é atalho para um disco desmontado: as skills dela não somem mais da lista sem
+  aviso. O scan para, mantém o último estado e a barra diz qual pasta está ilegível.
+
 ## [0.2.3] - 2026-10-15
 
 ### Changed

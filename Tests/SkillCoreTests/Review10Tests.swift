@@ -148,3 +148,20 @@ import Testing
     #expect(r.applied.count == 1 && r.refused.isEmpty)
     #expect(tool.appendingPathComponent("my-skill").resolvingSymlinksInPath().path == dev.path)
 }
+
+/// Revisao 10, Codex 10: raiz de ferramenta que e atalho QUEBRADO (volume desmontado) nao some antes do scanner: vira ilegivel
+/// (o scan aborta e mantem o ultimo inventario) em vez de tirar as exposicoes dela sem aviso. Vale para projeto tambem.
+@Test func brokenLinkToolRootIsUnreadableNotAbsent() throws {
+    let fm = FileManager.default
+    let home = fm.temporaryDirectory.appendingPathComponent("brokenroot-\(UUID().uuidString)")
+    try fm.createDirectory(at: home.appendingPathComponent(".claude"), withIntermediateDirectories: true)
+    let gone = home.appendingPathComponent("volume-desmontado/skills")
+    try fm.createSymbolicLink(at: home.appendingPathComponent(".claude/skills"), withDestinationURL: gone)
+    let roots = Harnesses.roots(home: home, env: [:]).filter { $0.tool == "claude-code" }
+    #expect(roots.count == 1)
+    #expect(SkillScanner.inspect(roots, hash: false).unreadable.map(\.tool) == ["claude-code"])
+    let proj = home.appendingPathComponent("proj")
+    try fm.createDirectory(at: proj.appendingPathComponent(".claude"), withIntermediateDirectories: true)
+    try fm.createSymbolicLink(at: proj.appendingPathComponent(".claude/skills"), withDestinationURL: gone)
+    #expect(Harnesses.projectRoots(proj).contains { $0.tool == "claude-code" })
+}

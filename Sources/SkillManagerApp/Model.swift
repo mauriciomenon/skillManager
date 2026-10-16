@@ -447,7 +447,9 @@ import SkillCore
             case .suspectLock(let why, _):
                 status = Self.lockAdvice(why)
                 if case .shrunk(_, let to) = why { pending = .acceptLockBaseline(count: to) } else { pending = nil }
-            case .aborted: status = "scan abortado (root ilegivel) — mostrando ultimo estado"; return
+            case .aborted(let paths):
+                let shown = paths.prefix(3).joined(separator: ", ") + (paths.count > 3 ? " e mais \(paths.count - 3)" : "")
+                status = "scan abortado: pasta ilegível ou atalho quebrado (disco desmontado?): \(shown) — mostrando o último estado"; return
             }
             publish(stamped)   // leitura mais velha que uma ja publicada (tema gravado durante o scan) e descartada
             scansApplied += 1   // detalhe da interface nova recarrega com a MESMA selecao (a classica recarrega logo abaixo)
