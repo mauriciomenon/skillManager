@@ -17,6 +17,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões s
   "Desfazer último" diz por que cada item não voltou.
 - Editor e folha do SKILL.md, e a abertura do banco, não travam mais a janela num disco lento.
 - A barra de estado não repete mais o aviso do scan (ex.: "lock AUSENTE") depois de uma ação.
+- Grade: passar o mouse no nome de uma ferramenta não empurra mais a grade para baixo. Antes as células andavam sob o
+  cursor e o clique podia cair na linha de cima.
 
 ## [0.2.3] - 2026-10-15
 
