@@ -12,7 +12,7 @@ Visão geral e uso: `README.md`; mudanças: `CHANGELOG.md`. A UI é verificada �
 - **16/10 (código, em Unreleased no CHANGELOG):** grade segue a lista do app (P-15); ⌘A em campo de texto seleciona o texto
   (P-16); raiz de ferramenta com atalho quebrado não some mais (Codex 10); SKILL.md e banco fora da main thread (Codex 14);
   recusas com o motivo real (Grok 5/10/11). 181 testes.
-- **Pendente (tela):** ver na tela P-15, ⌘A e "Trocar por atalho…" + desfazer. Restaurar config APAGADA segue desligado (decisão).
+- **Visto na tela (16/10, HOME isolado):** grade segue o rescan (P-15), ⌘A real seleciona o texto, "Trocar por atalho…" + "Desfazer último" (P-16). Restaurar config APAGADA segue desligado (decisão).
 
 ## Ver e entender as skills
 | Item | Estado | Observação |

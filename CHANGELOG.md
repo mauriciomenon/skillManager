@@ -16,6 +16,7 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões s
   "já existe" ou "o disco mudou"; erro de leitura ao comparar uma cópia não aparece mais como "deixou de ser idêntica";
   "Desfazer último" diz por que cada item não voltou.
 - Editor e folha do SKILL.md, e a abertura do banco, não travam mais a janela num disco lento.
+- A barra de estado não repete mais o aviso do scan (ex.: "lock AUSENTE") depois de uma ação.
 
 ## [0.2.3] - 2026-10-15
 
