@@ -4,6 +4,25 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões s
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-10-16
+
+### Security
+- Um SKILL.md que é atalho para fora da pasta da skill (por exemplo, num repositório de projeto, para `~/.aws/credentials` ou
+  `~/.zshrc`) não é mais lido nem gravado. Antes, "Melhorar a skill…" podia levar o arquivo de fora para o prompt de IA, e
+  editar a descrição gravava nele. A lista mostra o motivo. Atalho que fica dentro da pasta continua valendo.
+- SKILL.md que não é arquivo comum (FIFO, `/dev/zero`) ou com mais de 4 MB é recusado: antes podia travar o scan ou esgotar a
+  memória.
+- Restaurar config grava só o conteúdo que a prévia mostrou: backup trocado depois da prévia, ou que é atalho, é recusado.
+- Config de projeto com um atalho quebrado no caminho não é gravada (o app subia até a pasta do projeto e aprovava o alvo).
+- Cópias de backup de configs ficam só para o usuário (0600): algumas configs guardam chave de API.
+
+### Fixed
+- Editor do SKILL.md: o texto fica travado até o arquivo carregar. Antes, o que se digitava nesse meio-tempo sumia.
+- Comando do `skills` parado por tempo esgotado não aparece mais como "concluído", mesmo que saia com código 0.
+- Aceitar "pasta global vazia" não libera mais um encolhimento grande do resto do inventário: esse pede confirmação própria.
+- Cada ação (aplicar, restaurar, desfazer) atualizava as ações sugeridas duas vezes seguidas, verificando todos os backups e
+  refazendo hashes; agora uma. A busca de cópias para restaurar fazia uma consulta ao banco por skill perdida; agora uma só.
+
 ## [0.2.4] - 2026-10-16
 
 ### Fixed

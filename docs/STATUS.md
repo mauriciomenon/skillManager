@@ -1,10 +1,12 @@
-# Estado da implementação (2026-10-16, versão 0.2.4)
+# Estado da implementação (2026-10-16, versão 0.2.5)
 
 Legenda: **feito** = existe, testado e visto no app · **parcial** = existe mas incompleto · **falta** = não existe.
 Visão geral e uso: `README.md`; mudanças: `CHANGELOG.md`. A UI é verificada à mão no app empacotado (`scripts/package_app.sh`).
 
 ## Resumo (16/10)
-- **Publicado:** 0.2.4 no GitHub (tag `v0.2.4`) e instalada em /Applications. Zip da release = só o `.app` (sem dado pessoal,
+- **Revisão 11 (16/10, 0.2.5):** 6 modelos + red team + desempenho; correções de segurança do SKILL.md, restaurar config, confine,
+  editor, tempo esgotado, `acceptEmpty`, ações em dobro. Memória medida: sem vazamento. Detalhe e o que falta (P-17): REPORT §4.
+- **Publicado:** 0.2.5 no GitHub (tag `v0.2.5`) e instalada em /Applications. Zip da release = só o `.app` (sem dado pessoal,
   banco ou pasta de IA); desde a 0.2.4 o binário sai sem símbolos de depuração (`strip -S -x`), sem caminho da máquina.
 - **15/10:** teste de tela em HOME isolado + duas caças de falhas (corrigidas; lista no CHANGELOG 0.2.2: backups do lock podados, lixo/desfazer,
   editores de config, janelas da interface nova, CLI/lock). Claude por projeto. Token do GitHub desligado por padrão.
