@@ -58,6 +58,9 @@ aparecem como **ligar**, **desligar** e **remover**.
   **Exportar** (TXT/CSV/XLS/JSON das linhas e colunas mostradas).
 - O que a grade recusa (protegida, fora da restrição, plugin, ferramenta que lê a pasta global direto, skill de projeto)
   aparece em **Não dá: …**.
+- A linha acima da grade diz a pasta da ferramenta sob o mouse e o que cada ação faz nela.
+- A grade acompanha a lista do app: um rescan ou um "desligar" feito em outra janela aparece nela; marcação que já foi
+  cumprida sai sozinha.
 
 ### Desligar na config de cada ferramenta
 
@@ -99,7 +102,7 @@ Pasta real tirada de uma ferramenta (cópia idêntica, pasta própria) vai para 
 `~/Library/Application Support/SkillManager/trash/`, não para a Lixeira do macOS. Cada movimento entra no diário
 `trash/journal.jsonl`, fora do banco. Na aba **Recuperação**, **Lixo do app: N pasta(s)** lista o que está lá com
 **Devolver** (volta só se o lugar de origem estiver livre; nunca sobrescreve) e **Mostrar no Finder**.
-**Desfazer último** (na barra de estado da janela clássica) volta a última leva inteira: atalhos, pastas do lixo e o que ela
+**Desfazer último** (na barra de estado, nas duas interfaces) volta a última leva inteira: atalhos, pastas do lixo e o que ela
 desligou na config.
 
 ### Aba Atualizações
