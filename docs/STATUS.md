@@ -7,8 +7,8 @@ Visão geral e uso: `README.md`; mudanças: `CHANGELOG.md`. A UI é verificada �
 - **Publicado:** 0.2.3 no GitHub e instalada em /Applications. Zip da release = só o `.app` (sem dado pessoal, banco ou pasta de IA).
 - **Hoje:** teste de tela em HOME isolado + duas caças de falhas (corrigidas; lista no CHANGELOG 0.2.2: backups do lock podados, lixo/desfazer,
   editores de config, janelas da interface nova, CLI/lock). Claude por projeto. Token do GitHub desligado por padrão.
-- **Pendente (decisão do usuário):** limpar `.clawness/` e caminhos pessoais dos commits ANTIGOS (reescrever histórico +
-  force push); `docs/review-prompt*.md` e `next-agent-prompt.md` são textos para IA versionados (manter ou tirar?).
+- **Decidido (16/10):** histórico antigo NÃO é reescrito (P-13). Prompts para IA (`docs/review-prompt*.md`,
+  `next-agent-prompt.md`) e `AGENTS.md` saíram do repositório e ficam só no disco (P-14).
 - **Pendente (técnico, P3):** grade trabalha sobre foto antiga se a lista muda com ela aberta; ⌘A na busca da clássica
   não conferido; "Trocar por atalho…" + desfazer não visto na tela; restaurar config APAGADA segue desligado (decisão).
 

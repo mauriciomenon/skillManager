@@ -14,3 +14,7 @@ build/
 *.db
 *.db-shm
 *.db-wal
+# textos escritos para IA (P-14, 16/10): ficam so no disco
+docs/review-prompt*.md
+docs/next-agent-prompt.md
+AGENTS.md
