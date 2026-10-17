@@ -110,3 +110,11 @@ import Testing
     let mode = try fm.attributesOfItem(atPath: snap.appendingPathComponent(copy ?? "").path)[.posixPermissions] as? NSNumber
     #expect(mode?.intValue == 0o600)
 }
+
+/// Revisao 11 (P-17): config com aninhamento enorme e recusada (formato nao entendido), sem estourar a pilha do app.
+@Test func deeplyNestedJSONIsRefusedNotCrash() throws {
+    let deep = Array("{\"a\":".utf8) + Array(repeating: UInt8(ascii: "["), count: 200_000) + Array(repeating: UInt8(ascii: "]"), count: 200_000) + [UInt8(ascii: "}")]
+    #expect(throws: JSONText.Unreadable.self) { _ = try JSONText(deep) }
+    let ok = Array("{\"a\":".utf8) + Array(repeating: UInt8(ascii: "["), count: 100) + Array(repeating: UInt8(ascii: "]"), count: 100) + [UInt8(ascii: "}")]
+    _ = try JSONText(ok)                                                                     // aninhamento normal continua lido
+}

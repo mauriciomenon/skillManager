@@ -111,6 +111,10 @@ private struct Parser {
     let b: [UInt8]
     var json5 = false
     var i = 0
+    /// Aninhamento: `value()` e recursivo. Config de projeto e de terceiros; `[[[[...` aos milhares estourava a pilha e
+    /// derrubava o app (revisao 11). Nenhuma config real chega perto de 128.
+    var depth = 0
+    static let maxDepth = 128
     typealias Node = JSONText.Node
     static let quote = UInt8(ascii: "'")
     static func isIdent(_ c: UInt8, first: Bool) -> Bool {
@@ -181,6 +185,8 @@ private struct Parser {
         n.start = i
         let c = b[i]
         if c == JSONText.objectOpen || c == JSONText.arrayOpen {
+            depth += 1; defer { depth -= 1 }
+            guard depth <= Self.maxDepth else { throw JSONText.Unreadable() }   // fundo demais = formato nao entendido = recusa
             n.open = c
             i += 1
             let close = UInt8(ascii: c == JSONText.objectOpen ? "}" : "]")

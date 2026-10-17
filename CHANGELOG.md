@@ -13,6 +13,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões s
   alcançava as anteriores. Agora o app avisa que a pasta foi apagada, mantém o atalho que a substituiu e libera o botão.
 - Se `~/.config` (ou a pasta de uma ferramenta, como `~/.codex`) fosse um atalho para um disco desconectado, as ferramentas
   dali sumiam da lista sem aviso. Agora aparecem como ilegíveis, e o app mantém a última lista boa até o disco voltar.
+- Uma config JSON com aninhamento enorme (por exemplo, num repositório de projeto) derrubava o app. Agora o app recusa ler essa
+  config, como faz com qualquer formato que não entende.
 
 ## [0.2.5] - 2026-10-16
 
