@@ -142,22 +142,33 @@ public extension Database {
         let allowed = try allowedRoots(lock: lock, home: home)
         let trashRoot = (fm.urls(for: .trashDirectory, in: .userDomainMask).first ?? home.appendingPathComponent(".Trash")).resolvingSymlinksInPath().path
         // recuperavel = esta no lixo do app (atual) ou na Lixeira do macOS (lotes gravados antes de 14/10), ainda existe, e volta para pasta permitida
-        var recoverable = Set<Int64>(), stuck = Set<String>()
-        for t in trash {
+        // ja DEVOLVIDO pela aba Lixo (o diario registra o "restore"): conta como desfeito e sai da fila. Antes ficava "applied" e
+        // travava o "Desfazer ultimo" nesse lote para sempre (caca de 15/10).
+        let returned = Set(try AppTrash.entries(root: appTrash).filter { $0.op == "restore" }.map(\.from))
+        // APAGADA do lixo (Finder): sai da fila como "lost" (decisao do usuario, 16/10, P-17), senao a leva prendia o botao para
+        // sempre e as anteriores ficavam inalcancaveis. So ENOENT conta: ilegivel nao e apagado (continua tentavel).
+        func deleted(_ p: String) -> Bool {
+            do { _ = try fm.attributesOfItem(atPath: p); return false } catch { return (error as NSError).code == NSFileReadNoSuchFileError }
+        }
+        var recoverable = Set<Int64>(), stuck = Set<String>(), lost = Set<Int64>(), lostFrom = Set<String>()
+        for t in trash where !returned.contains(t.to) {
             let inTrash = AppTrash.contains(t.to, root: appTrash) || URL(fileURLWithPath: t.to).resolvingSymlinksInPath().path.hasPrefix(trashRoot + "/")
             if inTrash, LinkOps.inside(t.from, allowed), fm.fileExists(atPath: t.to) { recoverable.insert(t.id) } else { stuck.insert(t.from) }
+            if inTrash, deleted(t.to) { lost.insert(t.id); lostFrom.insert(t.from) }
         }
         // Par copia->atalho: o atalho so sai se a pasta pode voltar para o lugar dele; senao a ferramenta ficaria sem a skill.
-        let steps = try lastLinkBatch().filter { !($0.step.kind == .create && stuck.contains($0.step.path)) }
+        // Pasta apagada: o atalho FICA para sempre (e o unico jeito de a ferramenta ver a skill) e sai da fila junto.
+        let linkSteps = try lastLinkBatch()
+        try markLinkSteps(lost.sorted() + linkSteps.filter { $0.step.kind == .create && lostFrom.contains($0.step.path) }.map(\.id), result: "lost")
+        let steps = linkSteps.filter { !($0.step.kind == .create && stuck.contains($0.step.path)) }
         let lr = try undoLinkSteps(steps, lock: lock, home: home)
         // motivo de cada recusa (revisao 10, Grok 5: antes so a contagem, e o usuario achava que o destino estava ocupado)
         var back = 0, why = lr.refused.map { "\(URL(fileURLWithPath: $0.path).lastPathComponent): \($0.why.explanation)" }
-        // ja DEVOLVIDO pela aba Lixo (o diario registra o "restore"): conta como desfeito e sai da fila. Antes ficava "applied" e
-        // travava o "Desfazer ultimo" nesse lote para sempre (caca de 15/10). O resto recusado continua tentavel (sumico temporario).
-        let returned = Set(try AppTrash.entries(root: appTrash).filter { $0.op == "restore" }.map(\.from))
+        // O resto recusado (ilegivel, origem ocupada, fora das pastas permitidas) continua tentavel.
         for t in trash.reversed() {
             if returned.contains(t.to) { try markLinkSteps([t.id], result: "undone"); continue }
             let name = URL(fileURLWithPath: t.from).lastPathComponent
+            if lost.contains(t.id) { why.append("\(name): foi apagada do lixo do app; o atalho fica e esta ação sai do desfazer"); continue }
             guard recoverable.contains(t.id) else { why.append("\(name): não está mais no lixo do app, ou voltaria para uma pasta não permitida"); continue }
             guard (try? fm.attributesOfItem(atPath: t.from)) == nil else { why.append("\(name): já existe algo no lugar de origem"); continue }
             do {

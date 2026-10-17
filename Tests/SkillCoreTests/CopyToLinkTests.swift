@@ -32,14 +32,6 @@ import Testing
     #expect(aug.appendingPathComponent("b").resolvingSymlinksInPath().path == depot.appendingPathComponent("b").resolvingSymlinksInPath().path)
     #expect(fm.fileExists(atPath: depot.appendingPathComponent("b/SKILL.md").path))                                // global intacta
 
-    // pasta sumiu do lixo: o atalho NAO pode sair (a ferramenta ficaria sem a skill)
-    let inTrash = try #require(AppTrash.entries(root: home.appendingPathComponent("app-trash")).last).to
-    try fm.moveItem(atPath: inTrash, toPath: inTrash + ".x")
-    let stuck = try await db.undoLastBatch(lock: lock, home: home, trash: home.appendingPathComponent("app-trash"))
-    #expect(stuck.links == 0 && stuck.trash == 0 && stuck.refused == 1)
-    #expect((try? fm.destinationOfSymbolicLink(atPath: aug.appendingPathComponent("b").path)) != nil)
-    try fm.moveItem(atPath: inTrash + ".x", toPath: inTrash)
-
     let undo = try await db.undoLastBatch(lock: lock, home: home, trash: home.appendingPathComponent("app-trash"))
     #expect(undo.links == 1 && undo.trash == 1 && undo.refused == 0)
     #expect((try? fm.destinationOfSymbolicLink(atPath: aug.appendingPathComponent("b").path)) == nil)              // voltou a ser pasta
@@ -51,4 +43,29 @@ import Testing
     let r2 = try await db.applyCopyToLink(plan, lock: lock, home: home, trash: home.appendingPathComponent("app-trash"))
     #expect(r2.converted == 0 && r2.refused.count == 1)
     #expect((try? fm.destinationOfSymbolicLink(atPath: aug.appendingPathComponent("b").path)) == nil)
+}
+
+/// P-17 (decisao do usuario, 16/10): pasta APAGADA do lixo do app no Finder. O atalho fica (a ferramenta nao perde a skill),
+/// a leva sai da fila e o "Desfazer ultimo" passa para a leva anterior em vez de recusar para sempre.
+@Test func copyDeletedFromAppTrashLeavesUndoQueue() async throws {
+    let fm = FileManager.default
+    let home = fm.temporaryDirectory.appendingPathComponent("sm-c2l-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: home) }
+    let depot = home.appendingPathComponent(".agents/skills"), lock = LockFile(url: home.appendingPathComponent(".agents/.skill-lock.json"), skillsDir: depot)
+    let aug = home.appendingPathComponent(".augment/skills"), trash = home.appendingPathComponent("app-trash")
+    for root in [depot, aug] {
+        let d = root.appendingPathComponent("b"); try fm.createDirectory(at: d, withIntermediateDirectories: true)
+        try Data("---\nname: b\ndescription: d\n---\ncorpo\n".utf8).write(to: d.appendingPathComponent("SKILL.md"))
+    }
+    let r = SkillScanner.inspect(StandardRoots.all(home: home, lock: lock, env: [:]))
+    let db = try Database(path: ":memory:")
+    try await db.ingest(r.infos, origins: [:], lock: LockFile.Snapshot(version: 3, entries: [:]), exposures: r.exposures)
+    #expect(try await db.applyCopyToLink(try await db.copyToLinkPlan(), lock: lock, home: home, trash: trash).converted == 1)
+
+    try fm.removeItem(atPath: try #require(AppTrash.entries(root: trash).last).to)                   // apagada no Finder
+    let u = try await db.undoLastBatch(lock: lock, home: home, trash: trash)
+    #expect(u.links == 0 && u.trash == 0 && u.refused == 1 && u.why.first?.contains("apagada") == true)
+    #expect((try? fm.destinationOfSymbolicLink(atPath: aug.appendingPathComponent("b").path)) != nil)  // atalho fica
+    let links = try await db.lastLinkBatch(), left = try await db.lastTrashBatch()
+    #expect(links.isEmpty && left.isEmpty)                                                            // fila livre
 }

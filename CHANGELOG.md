@@ -9,6 +9,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões s
   seguir rodando e gravar o lock depois que o app já tinha conferido o resultado. Agora o app encerra o grupo inteiro de
   processos e só confere o lock depois disso.
 - Um duplo clique em "Desfazer último" desfazia também a ação anterior. Agora o botão some enquanto o desfazer está em curso.
+- Se uma pasta guardada no lixo do app fosse apagada no Finder, o "Desfazer último" ficava preso naquela ação para sempre e não
+  alcançava as anteriores. Agora o app avisa que a pasta foi apagada, mantém o atalho que a substituiu e libera o botão.
 
 ## [0.2.5] - 2026-10-16
 
