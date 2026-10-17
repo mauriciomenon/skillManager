@@ -11,6 +11,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões s
 - Um duplo clique em "Desfazer último" desfazia também a ação anterior. Agora o botão some enquanto o desfazer está em curso.
 - Se uma pasta guardada no lixo do app fosse apagada no Finder, o "Desfazer último" ficava preso naquela ação para sempre e não
   alcançava as anteriores. Agora o app avisa que a pasta foi apagada, mantém o atalho que a substituiu e libera o botão.
+- Se `~/.config` (ou a pasta de uma ferramenta, como `~/.codex`) fosse um atalho para um disco desconectado, as ferramentas
+  dali sumiam da lista sem aviso. Agora aparecem como ilegíveis, e o app mantém a última lista boa até o disco voltar.
 
 ## [0.2.5] - 2026-10-16
 

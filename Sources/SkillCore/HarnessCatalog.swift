@@ -65,8 +65,18 @@ public enum Harnesses {
 
     /// Pasta que existe OU atalho quebrado (volume desmontado). `fileExists` segue o atalho: sem isto a raiz quebrada sumia AQUI e
     /// o scanner nunca a via como ilegivel, entao as exposicoes dela saiam do inventario sem aviso (revisao 10, Codex 10).
-    static func present(_ dir: URL, _ fm: FileManager) -> Bool {
-        fm.fileExists(atPath: dir.path) || (try? fm.destinationOfSymbolicLink(atPath: dir.path)) != nil
+    static func present(_ dir: URL, _ fm: FileManager) -> Bool { fm.fileExists(atPath: dir.path) || brokenLinkOnPath(dir, fm) }
+
+    /// O caminho (que nao existe) passa por um atalho QUEBRADO: o proprio dir ou um ANCESTRAL (`~/.config` -> volume desmontado;
+    /// revisao 11). Pasta simplesmente ausente = ferramenta nao instalada. Custo: com `~/.config` quebrado, toda ferramenta XDG
+    /// aparece ilegivel (melhor que sumir em silencio, invariante 3b).
+    static func brokenLinkOnPath(_ dir: URL, _ fm: FileManager) -> Bool {
+        var p = dir.standardizedFileURL
+        while p.path != "/" {
+            if (try? fm.destinationOfSymbolicLink(atPath: p.path)) != nil, !fm.fileExists(atPath: p.path) { return true }
+            p.deleteLastPathComponent()
+        }
+        return false
     }
 
     /// Heuristica: `~/.<x>/skills` e `~/.config/<x>/skills` que existem e NAO estao no catalogo. So CANDIDATOS: nunca sao

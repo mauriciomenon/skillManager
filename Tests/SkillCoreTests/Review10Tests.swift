@@ -164,6 +164,13 @@ import Testing
     try fm.createDirectory(at: proj.appendingPathComponent(".claude"), withIntermediateDirectories: true)
     try fm.createSymbolicLink(at: proj.appendingPathComponent(".claude/skills"), withDestinationURL: gone)
     #expect(Harnesses.projectRoots(proj).contains { $0.tool == "claude-code" })
+    // revisao 11 (P-17, Codex+Gemini): o atalho quebrado e um ANCESTRAL (`~/.codex`, `~/.config` -> volume desmontado)
+    try fm.createSymbolicLink(at: home.appendingPathComponent(".config"), withDestinationURL: home.appendingPathComponent("volume-desmontado/config"))
+    let oc = Harnesses.roots(home: home, env: [:]).filter { $0.tool == "opencode" }
+    #expect(oc.count == 1)
+    #expect(SkillScanner.inspect(oc, hash: false).unreadable.map(\.tool) == ["opencode"])
+    // pasta simplesmente ausente (sem atalho quebrado no caminho) continua "nao instalada"
+    #expect(!Harnesses.present(home.appendingPathComponent("nada/skills"), fm))
 }
 
 /// Revisao 10, Grok 11: o macOS recusar o atalho (pasta sem escrita) e "sem permissao", nao "ja existe".

@@ -54,9 +54,8 @@ public enum SkillScanner {
         var listed: [Listing] = [], bad: [Root] = []
         for r in roots {
             guard fm.fileExists(atPath: r.url.path) else {
-                // `fileExists` segue symlink: root que e um link QUEBRADO (disco desmontado) nao e "harness nao instalado".
-                let brokenLink = (try? fm.destinationOfSymbolicLink(atPath: r.url.path)) != nil
-                if r.required || brokenLink { bad.append(r) }
+                // `fileExists` segue symlink: root atras de link QUEBRADO (ele ou um ancestral; disco desmontado) nao e "harness nao instalado".
+                if r.required || Harnesses.brokenLinkOnPath(r.url, fm) { bad.append(r) }
                 continue
             }
             guard let names = try? fm.contentsOfDirectory(atPath: r.url.path) else { bad.append(r); continue }
