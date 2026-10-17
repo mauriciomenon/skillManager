@@ -669,6 +669,23 @@ private func fakeExe(_ dir: URL, _ name: String, _ body: String) throws -> URL {
     #expect(f.stdout.utf8.count <= 1000)
 }
 
+/// Revisao 11 (P-17): o SIGTERM do `terminate()` ja vai ao grupo, mas um filho que ignora/trata TERM (npm instala tratador)
+/// sobrevivia: o lancador morria, `isRunning` ficava falso e o SIGKILL nunca saia. Agora o SIGKILL vai ao GRUPO.
+@Test func processRunnerTimeoutKillsWholeProcessGroup() async throws {
+    let dir = tmp(), bin = dir.appendingPathComponent("bin"), marker = dir.appendingPathComponent("neto-gravou")
+    let launcher = try fakeExe(bin, "lancador", "(trap '' TERM; sleep 2; touch '\(marker.path)') & wait")
+    let r = try await ProcessRunner.run([launcher.path], env: ["PATH": "/usr/bin:/bin"], timeout: 0.3, killGrace: 0.3)
+    #expect(r.timedOut)
+    try await Task.sleep(for: .seconds(3))
+    #expect(!FileManager.default.fileExists(atPath: marker.path))
+    // e o resultado so volta depois do SIGKILL ao grupo: o neto ja nao existe quando quem chamou confere o lock
+    let pidFile = dir.appendingPathComponent("neto.pid")
+    let l2 = try fakeExe(bin, "lancador2", "(trap '' TERM; sleep 30) & echo $! > '\(pidFile.path)'; wait")
+    _ = try await ProcessRunner.run([l2.path], env: ["PATH": "/usr/bin:/bin"], timeout: 0.3, killGrace: 0.3)
+    let neto = Int32(try String(contentsOf: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+    #expect(neto > 0 && kill(neto, 0) != 0)
+}
+
 @Test func untrustedLauncherIsNeverExecutedNorChosen() async throws {
     let dir = tmp(), bin = dir.appendingPathComponent("bin"), marker = dir.appendingPathComponent("rodou")
     let evil = try fakeExe(bin, "skills", "touch '\(marker.path)'; echo 1.0.0")

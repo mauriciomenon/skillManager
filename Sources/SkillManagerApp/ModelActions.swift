@@ -136,10 +136,12 @@ extension Model {
     }
 
     func undoLast() {
-        guard let db else { return }
+        guard let db, !undoing else { return }
+        undoing = true
         let b = lastConfigBatch, configOnly = b.configOnly, codexFiles = b.codexFiles
         lastConfigBatch = ConfigBatch()
         Task {
+            defer { undoing = false }
             do {
                 if configOnly { status = "desfeito: só a config (a última ação não mexeu em atalhos)" }   // NAO voltar a leva de atalhos ANTERIOR
                 else {
@@ -183,7 +185,7 @@ extension Model {
         }
     }
     /// Botao "Desfazer ultimo": ha leva de atalhos/Lixeira OU config desligada pela ultima acao (`lastConfigBatch`, gravado no banco).
-    var canUndoAny: Bool { canUndo || !lastConfigBatch.isEmpty }
+    var canUndoAny: Bool { !undoing && (canUndo || !lastConfigBatch.isEmpty) }
 
     /// Ferramentas que AINDA enxergam a skill (depois do rescan).
     func toolsSeeing(_ dir: String, _ kind: SkillKind) -> Set<String> {

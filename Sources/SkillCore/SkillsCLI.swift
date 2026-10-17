@@ -217,8 +217,10 @@ enum ProcessRunner {
             }
             pump(o, out: true); pump(e, out: false)
             p.terminationHandler = { [box] proc in
-                // pequena folga para os handlers drenarem o fim da saida; depois resume UMA vez
-                DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) {
+                // pequena folga para os handlers drenarem o fim da saida; depois resume UMA vez. No tempo esgotado, so DEPOIS do
+                // SIGKILL ao grupo: quem confere o lock em seguida nao pode correr com um filho ainda gravando.
+                box.lock.lock(); let wait = box.timedOut ? killGrace + 0.1 : 0.1; box.lock.unlock()
+                DispatchQueue.global().asyncAfter(deadline: .now() + wait) {
                     o.fileHandleForReading.readabilityHandler = nil; e.fileHandleForReading.readabilityHandler = nil
                     box.lock.lock()
                     guard !box.resumed else { box.lock.unlock(); return }
@@ -234,8 +236,10 @@ enum ProcessRunner {
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { [box] in
                 guard p.isRunning else { return }
                 box.lock.lock(); box.timedOut = true; box.lock.unlock()
-                p.terminate()
-                DispatchQueue.global().asyncAfter(deadline: .now() + killGrace) { if p.isRunning { kill(pid, SIGKILL) } }
+                p.terminate()   // no macOS o Foundation poe o filho em grupo proprio (pgid == pid) e o SIGTERM ja vai ao grupo
+                // SIGKILL ao GRUPO, mesmo com o lancador ja morto: filho que trata TERM (npm) seguiria gravando o lock (P-17).
+                // Grupo vazio = ESRCH, inofensivo.
+                DispatchQueue.global().asyncAfter(deadline: .now() + killGrace) { kill(-pid, SIGKILL) }
             }
         }
     }

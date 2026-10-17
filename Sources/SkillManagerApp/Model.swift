@@ -87,6 +87,8 @@ import SkillCore
     var filter: CatalogFilter { if case .filter(let f) = sidebar { f } else { .all } }
     var lost: [String: [RestoreCandidate]] = [:]     // skills que o lock conhece e o deposito perdeu, com copias reais achadas
     var canUndo = false
+    /// Um "Desfazer ultimo" em curso: o segundo clique de um duplo clique desfaria TAMBEM a leva anterior (P-17).
+    var undoing = false
     var proposal: Proposal?
     /// Grupo de itens alvo de uma folha (restricao, tema, restaurar em lote): vale para 1 ou para a selecao inteira.
     struct ItemGroup: Identifiable { let id = UUID(); let items: [CatalogItem] }

@@ -4,6 +4,12 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões s
 
 ## [Unreleased]
 
+### Fixed
+- Quando um comando do `skills` passava do tempo, um processo filho que ignorava o pedido de parada (o `npm` faz isso) podia
+  seguir rodando e gravar o lock depois que o app já tinha conferido o resultado. Agora o app encerra o grupo inteiro de
+  processos e só confere o lock depois disso.
+- Um duplo clique em "Desfazer último" desfazia também a ação anterior. Agora o botão some enquanto o desfazer está em curso.
+
 ## [0.2.5] - 2026-10-16
 
 ### Security
