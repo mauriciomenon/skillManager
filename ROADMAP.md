@@ -26,7 +26,7 @@ O que falta (conferido em 17/10):
   remover, desfazer, desligar na config e instalar via `skills`, no mesmo fluxo plano -> aprovacao -> aplicacao revalidada.
 - **Transporte**: o app roda o `skillctl` remoto pela SSH do usuario (chaves e `~/.ssh/config` dele; o app nao guarda segredo),
   recebe o plano em JSON, mostra, e a aprovacao fica presa ao plano exato que o usuario viu (como `acceptLockBaseline`).
-- **Testes**: um container com ferramentas e o `skills` reais (o que montamos em 17/10, `scripts/linux-home/`) vira teste.
+- **Testes**: um container com ferramentas e o `skills` reais (o que montamos em 17/10, `.local/linux-home/`) vira teste.
 
 ## Proximos
 | # | Entrega | Fecha quando |

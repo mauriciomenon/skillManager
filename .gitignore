@@ -19,3 +19,6 @@ docs/review-prompt*.md
 docs/next-agent-prompt.md
 AGENTS.md
 docs/external-models.md
+
+# so local (17/10, pedido do usuario): como refazer testes (container Linux, checagem ASCII dos docs). Nunca sobe.
+.local/

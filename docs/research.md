@@ -92,7 +92,7 @@ Limite conhecido: revogar uma pasta apaga a linha; importar um estado ANTIGO rea
 `skills add ./src -g -a claude-code -a cursor` -> "universal: Cursor" (le `~/.agents/skills` direto, sem link) e "symlinked: Claude Code" (link em `~/.claude/skills`). Depois: `remove demo -g -a cursor` -> "Successfully removed" mas NADA muda (universal nao tem link); `remove demo -g -a claude-code` -> apagou o link **e a pasta global e a entrada do lock**, mesmo com o Cursor ainda dependendo dela. Conclusao: nunca usar `-a` para "desmarcar uma ferramenta". Para isso o app remove so o SYMLINK da ferramenta (`LinkOps`, com plano/desfazer); o lock nao guarda lista de agentes (entrada tem `source`, `sourceType`, `sourceUrl`, `skillFolderHash`...), entao remover o link nao dessincroniza nada. Ferramenta universal nao tem como "desmarcar" por skill.
 
 ## `skills add` com UM destino grava a pasta REAL na ferramenta, sem deposito (Alpine 3.24.2, skills 1.7.2, 2026-10-17)
-Visto num Linux real (`scripts/linux-home/`, `probe-claude-only.sh`) e confirmado no codigo (`cli.mjs`: `uniqueDirs.size <= 1` ->
+Visto num Linux real (`.local/linux-home/`, `probe-claude-only.sh`) e confirmado no codigo (`cli.mjs`: `uniqueDirs.size <= 1` ->
 `installMode = "copy"`): `skills add anthropics/skills -g -y -s pdf -a claude-code` cria `~/.claude/skills/pdf` como **pasta real**
 e nada em `~/.agents/skills`; a entrada vai para o lock global normalmente, e `skills ls` a mostra instalada. Com dois destinos
 distintos (ex.: `-a claude-code codex`) volta ao deposito + atalho. `--copy` para uma ferramenta universal grava no proprio

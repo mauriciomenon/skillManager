@@ -4,7 +4,7 @@ App macOS (SwiftUI + SwiftPM). `SkillCore` = toda a logica, sem UI e sem deps; `
 
 ## Regra do usuario: documentos so em ASCII
 Nunca emoji, acento, cedilha nem tipografia especial (aspas curvas, travessao, setas, simbolos de tecla) em .md/.txt.
-Escreva "nao", "->", "Shift-Cmd-C". Antes de commitar docs: `python3 -I scripts/ascii_docs.py` (sai 1 se achar; `--fix` converte).
+Escreva "nao", "->", "Shift-Cmd-C". Antes de commitar docs: `python3 -I .local/ascii_docs.py` (pasta so local) (sai 1 se achar; `--fix` converte).
 
 ## Comandos
 - `swift build` - `swift test` (Swift Testing; testes focados em regressao, nao cobertura total)
