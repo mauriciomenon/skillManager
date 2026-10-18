@@ -1077,3 +1077,36 @@ private func fakeExe(_ dir: URL, _ name: String, _ body: String) throws -> URL {
     #expect(c.verified && c.name == "foo" && c.source.hasSuffix("codex/skills/bar"))
     #expect(try GitTree.sha(of: Restore.apply(c, depot: depot)) == h)          // restaura sob o nome do lock
 }
+
+/// Teste em Linux real (17/10, scripts/linux-home): `skills add -a claude-code` grava a pasta REAL em ~/.claude/skills, sem deposito
+/// (destino unico -> copy). Nao e orfa nem perdida: nunca entra em lote. Com atalho quebrado para o nome (prova de que vivia no
+/// deposito), continua perdida e restauravel como antes. Decisao do usuario: mescla de "instalada ali" com "copiar so por clique".
+@Test func singleTargetInstallOutsideDepotIsNotLost() async throws {
+    let dir = tmp(), depot = dir.appendingPathComponent(".agents/skills"), claude = dir.appendingPathComponent(".claude/skills")
+    let codex = dir.appendingPathComponent(".codex/skills")
+    try skillDir(depot, "y"); try skillDir(claude, "pdf"); try skillDir(codex, "foo")
+    try FileManager.default.createSymbolicLink(at: claude.appendingPathComponent("foo"), withDestinationURL: depot.appendingPathComponent("foo"))  // prova
+    let hp = try #require(try GitTree.sha(of: claude.appendingPathComponent("pdf"))), hf = try #require(try GitTree.sha(of: codex.appendingPathComponent("foo")))
+    let roots = [Root(tool: "agents", url: depot, required: true), Root(tool: "claude-code", url: claude), Root(tool: "codex-home", url: codex)]
+    let r = SkillScanner.inspect(roots)
+    let db = try Database(path: ":memory:")
+    let snap = LockFile.Snapshot(version: 3, entries: ["pdf": #"{"source":"a/s","skillFolderHash":"\#(hp)"}"#, "foo": #"{"source":"o/foo","skillFolderHash":"\#(hf)"}"#,
+                                                       "y": #"{"source":"o/y"}"#])
+    try await db.ingest(r.infos, origins: ["pdf": "a/s", "foo": "o/foo", "y": "o/y"], hashes: ["pdf": hp, "foo": hf], lock: snap, exposures: r.exposures)
+    let lost = try await db.restoreCandidates()
+    let pdf = try #require(lost["pdf"]?.first), foo = try #require(lost["foo"]?.first)
+    #expect(pdf.verified && pdf.outsideDepot && !pdf.autoRestorable)        // instalada so no Claude: nunca restaurar sozinho
+    #expect(foo.verified && !foo.outsideDepot && foo.autoRestorable)        // atalho quebrado = vivia no deposito: perdida
+    // `lock:` SEMPRE explicito: o padrao e o lock/deposito REAIS do usuario (17/10 este teste gravou ~/.agents/skills/foo)
+    let lockURL = dir.appendingPathComponent(".agents/.skill-lock.json"), lock = LockFile(url: lockURL, skillsDir: depot)
+    let restored = try await db.restoreVerified(try await db.catalog().filter { ["pdf", "foo"].contains($0.dir) }, lock: lock)
+    #expect(restored.restored == ["foo"] && !FileManager.default.fileExists(atPath: depot.appendingPathComponent("pdf").path))
+
+    // lock: com as raizes das ferramentas, "pdf" e instalada fora do deposito, nao orfa, e a poda recusa tira-la
+    try Data(#"{"version":3,"skills":{"pdf":{"source":"a/s"},"y":{"source":"o/y"},"gone":{"source":"o/g"},"z":{"source":"o/z"}}}"#.utf8).write(to: lockURL)
+    let tools = [claude, codex]
+    let d = try lock.drift(toolRoots: tools)
+    #expect(d.orphanEntries == ["gone", "z"] && d.elsewhere == ["pdf"])
+    let pruned = try lock.repairOrphans(approved: ["pdf", "gone"], backup: Backup(root: dir.appendingPathComponent("bk")), toolRoots: tools)
+    #expect(pruned == ["gone"])
+}

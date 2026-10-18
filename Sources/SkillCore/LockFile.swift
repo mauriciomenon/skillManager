@@ -101,6 +101,16 @@ public struct LockFile: Sendable {
         public var orphanEntries: [String]
         /// Pasta sem entrada no lock: skill nao gerenciada (so informativo; nao mexemos).
         public var unmanaged: [String]
+        /// No lock, fora do deposito, mas com pasta REAL na raiz de uma ferramenta: o `skills` instala assim quando ha um destino
+        /// so (ex.: `-a claude-code`). Instalada, NAO orfa: nunca se poda.
+        public var elsewhere: [String] = []
+    }
+
+    /// Pasta real (nao atalho) `<root>/<name>` em alguma das raizes.
+    static func realDir(_ name: String, in roots: [URL]) -> Bool {
+        roots.contains { r in
+            (try? FileManager.default.attributesOfItem(atPath: r.appendingPathComponent(name).path)[.type] as? FileAttributeType) == .typeDirectory
+        }
     }
 
     /// Le o arquivo seguindo symlink, exigindo arquivo REGULAR e tamanho limitado.
@@ -181,7 +191,8 @@ public struct LockFile: Sendable {
     }
 
     /// Erro de IO no deposito PROPAGA: deposito ilegivel nao e deposito vazio. So DIRETORIOS contam como skills.
-    public func drift() throws -> Drift {
+    /// `toolRoots`: raizes globais das ferramentas (`Harnesses.roots`), onde o `skills` grava quando ha um destino so.
+    public func drift(toolRoots: [URL] = []) throws -> Drift {
         let fm = FileManager.default
         let locked = Set(try entries().keys)
         let onDisk = Set(try fm.contentsOfDirectory(atPath: skillsDir.path).filter { name in
@@ -189,7 +200,9 @@ public struct LockFile: Sendable {
             // pasta oculta so conta se o lock a conhece (ex.: `.clawness`); outras ocultas (staging, .git) nao sao skills
             return (!name.hasPrefix(".") || locked.contains(name)) && fm.fileExists(atPath: skillsDir.appendingPathComponent(name).path, isDirectory: &isDir) && isDir.boolValue
         })
-        return Drift(orphanEntries: locked.subtracting(onDisk).sorted(), unmanaged: onDisk.subtracting(locked).sorted())
+        let missing = locked.subtracting(onDisk)
+        let elsewhere = missing.filter { Self.realDir($0, in: toolRoots) }
+        return Drift(orphanEntries: missing.subtracting(elsewhere).sorted(), unmanaged: onDisk.subtracting(locked).sorted(), elsewhere: elsewhere.sorted())
     }
 
     /// Remove do lock SOMENTE as entradas orfas que o usuario aprovou (politica: nunca podar so porque a pasta sumiu).
@@ -198,11 +211,11 @@ public struct LockFile: Sendable {
     /// Recusa (`massLoss`) quando as aprovadas sao >50% do lock (ou 100% de qualquer lock): restaurar, nao podar.
     /// `allowMassLoss` e para o caso em que o usuario confirmou conscientemente (UI com aviso explicito).
     @discardableResult
-    public func repairOrphans(approved: Set<String>, backup: Backup, allowMassLoss: Bool = false) throws -> [String] {
+    public func repairOrphans(approved: Set<String>, backup: Backup, allowMassLoss: Bool = false, toolRoots: [URL] = []) throws -> [String] {
         // So edita um lock que o guard considera .ok (nunca um v4 que o app nao entende, nem um lock rasgado).
         guard case .ok = inspect().integrity else { throw LockError.notOk }
         let total = try entries().count
-        let candidates = try drift().orphanEntries.filter(approved.contains)
+        let candidates = try drift(toolRoots: toolRoots).orphanEntries.filter(approved.contains)
         guard !candidates.isEmpty else { return [] }
         if !allowMassLoss, candidates.count == total || (total >= 4 && candidates.count * 2 > total) {
             throw LockError.massLoss(orphans: candidates.count, of: total)
@@ -213,7 +226,7 @@ public struct LockFile: Sendable {
             guard var root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   var skills = root["skills"] as? [String: Any] else { throw LockError.malformedEntry("skills") }
             // revalida a ausencia como `drift()`: so um DIRETORIO conta como "a skill voltou" (um arquivo solto com o nome nao trava a poda)
-            removed = candidates.filter { !LinkOps.isDirectory(skillsDir.appendingPathComponent($0)) }
+            removed = candidates.filter { !LinkOps.isDirectory(skillsDir.appendingPathComponent($0)) && !Self.realDir($0, in: toolRoots) }
             removed.forEach { skills.removeValue(forKey: $0) }
             root["skills"] = skills
             let out = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])

@@ -111,12 +111,14 @@ struct CandidateRow: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: c.verified ? "checkmark.seal.fill" : "questionmark.circle").foregroundStyle(c.verified ? skin.ok : skin.warn)
             VStack(alignment: .leading, spacing: 1) {
-                Text(c.verified ? "Cópia verificada · \(c.tool)" : "Cópia NÃO verificada · \(c.tool)").font(.callout.weight(.medium))
+                Text(c.outsideDepot ? "Instalada só em \(c.tool)" + (c.verified ? " · confere com o lock" : "")
+                     : c.verified ? "Cópia verificada · \(c.tool)" : "Cópia NÃO verificada · \(c.tool)").font(.callout.weight(.medium))
                 Text(c.source).font(.caption.monospaced()).foregroundStyle(skin.muted).lineLimit(2).truncationMode(.middle).textSelection(.enabled)
                 if !c.verified { Text("O conteúdo não bate com o hash do lock: pode ser outra versão.").font(.caption).foregroundStyle(skin.warn) }
             }
             Spacer(minLength: 8)
-            if c.verified { Button("Restaurar") { model.restore(c) } }
+            if c.outsideDepot { Button("Copiar para a pasta global…") { model.restoring = c } }   // nunca 1 clique: cria 2a copia
+            else if c.verified { Button("Restaurar") { model.restore(c) } }
             else { Button("Restaurar mesmo assim…") { model.restoring = c } }
         }
     }
@@ -143,10 +145,19 @@ struct RecoveryView: View {
                     }
                 }
             }
+            if !model.outsideDepotNames.isEmpty {
+                Section {
+                    Text("Não estão perdidas. Quando a instalação tem um destino só (por exemplo, só Claude Code), o `skills` grava a pasta direto na ferramenta, sem passar pela pasta global. Copiar para a pasta global é opcional e cria uma segunda cópia.")
+                        .font(.caption).foregroundStyle(skin.muted)
+                    ForEach(model.outsideDepotNames, id: \.self) { name in
+                        ForEach(model.lost[name] ?? [], id: \.source) { CandidateRow(model: model, c: $0) }
+                    }
+                } header: { Text("Fora da pasta global") }
+            }
         }
         .listStyle(.inset).scrollContentBackground(.hidden)
         .overlay {
-            if model.lostNames.isEmpty { ContentUnavailableView("Nada a recuperar", systemImage: "checkmark.circle", description: Text("A pasta global tem tudo o que o lock conhece (ou não há cópia em outro lugar).")) }
+            if model.lostNames.isEmpty && model.outsideDepotNames.isEmpty { ContentUnavailableView("Nada a recuperar", systemImage: "checkmark.circle", description: Text("A pasta global tem tudo o que o lock conhece (ou não há cópia em outro lugar).")) }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { if statusBar { StatusBar(model: model) } }
         .navigationSplitViewColumnWidth(min: 340, ideal: 520)

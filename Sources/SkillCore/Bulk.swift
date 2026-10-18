@@ -69,7 +69,7 @@ public extension Database {
         var restore: [CatalogItem] = [], repair: [CatalogItem] = [], dead: [CatalogItem] = [], misplaced: [CatalogItem] = [], back: [CatalogItem] = []
         for i in items {
             if i.broken {
-                if lost[i.dir]?.contains(where: { $0.verified && $0.expectedHash != nil }) == true { restore.append(i) }
+                if lost[i.dir]?.contains(where: \.autoRestorable) == true { restore.append(i) }
                 else if !(try planRepairLinks(i, lock: lock, home: home).steps.isEmpty) { repair.append(i) }
                 else if i.origin == nil, !(try planRemoveBrokenLinks(i, lock: lock, home: home).steps.isEmpty) { dead.append(i) }
             } else if !i.misplacedTools.isEmpty, !(try planRemoveMisplaced(i, lock: lock, home: home).steps.isEmpty) { misplaced.append(i) }
@@ -104,7 +104,7 @@ public extension Database {
         let lost = try restoreCandidates()
         var ok: [String] = [], bad: [String] = []
         for i in items {
-            guard let c = lost[i.dir]?.first(where: { $0.verified && $0.expectedHash != nil }) else { bad.append(i.dir); continue }
+            guard let c = lost[i.dir]?.first(where: \.autoRestorable) else { bad.append(i.dir); continue }
             do { try restore(c, depot: lock.skillsDir); ok.append(i.dir) } catch let e as Restore.Refused { _ = e; bad.append(i.dir) }
         }
         return (ok, bad)

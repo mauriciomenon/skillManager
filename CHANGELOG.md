@@ -15,6 +15,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versões s
   dali sumiam da lista sem aviso. Agora aparecem como ilegíveis, e o app mantém a última lista boa até o disco voltar.
 - Uma config JSON com aninhamento enorme (por exemplo, num repositório de projeto) derrubava o app. Agora o app recusa ler essa
   config, como faz com qualquer formato que não entende.
+- Uma skill instalada pelo `skills` para uma ferramenta só (por exemplo, `skills add … -a claude-code`) fica numa pasta real
+  dentro da ferramenta, fora da pasta global. O app a tratava como "perdida da pasta global" e oferecia restaurá-la, inclusive
+  nas correções automáticas, criando uma segunda cópia. Agora ela aparece em "Fora da pasta global", e copiar para a pasta
+  global é opcional e pede confirmação. O `skillctl doctor` também deixou de contá-la como órfã. Uma skill só continua "perdida"
+  quando há um atalho quebrado com o nome dela, sinal de que vivia na pasta global.
 
 ## [0.2.5] - 2026-10-16
 

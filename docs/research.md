@@ -91,6 +91,15 @@ Limite conhecido: revogar uma pasta apaga a linha; importar um estado ANTIGO rea
 ## `skills remove -a <ferramenta>` NÃO é "tirar só desta ferramenta" (sandbox, HOME descartável, skills 1.7.2, 2026-10-12)
 `skills add ./src -g -a claude-code -a cursor` → "universal: Cursor" (lê `~/.agents/skills` direto, sem link) e "symlinked: Claude Code" (link em `~/.claude/skills`). Depois: `remove demo -g -a cursor` → "Successfully removed" mas NADA muda (universal não tem link); `remove demo -g -a claude-code` → apagou o link **e a pasta global e a entrada do lock**, mesmo com o Cursor ainda dependendo dela. Conclusão: nunca usar `-a` para "desmarcar uma ferramenta". Para isso o app remove só o SYMLINK da ferramenta (`LinkOps`, com plano/desfazer); o lock não guarda lista de agentes (entrada tem `source`, `sourceType`, `sourceUrl`, `skillFolderHash`...), então remover o link não dessincroniza nada. Ferramenta universal não tem como "desmarcar" por skill.
 
+## `skills add` com UM destino grava a pasta REAL na ferramenta, sem depósito (Alpine 3.24.2, skills 1.7.2, 2026-10-17)
+Visto num Linux real (`scripts/linux-home/`, `probe-claude-only.sh`) e confirmado no código (`cli.mjs`: `uniqueDirs.size <= 1` →
+`installMode = "copy"`): `skills add anthropics/skills -g -y -s pdf -a claude-code` cria `~/.claude/skills/pdf` como **pasta real**
+e nada em `~/.agents/skills`; a entrada vai para o lock global normalmente, e `skills ls` a mostra instalada. Com dois destinos
+distintos (ex.: `-a claude-code codex`) volta ao depósito + atalho. `--copy` para uma ferramenta universal grava no próprio
+depósito. Consequência no app: lock sem pasta no depósito ≠ órfã/perdida (`Drift.elsewhere`, `RestoreCandidate.outsideDepot`);
+só é "perdida" com atalho quebrado de mesmo nome (prova de que vivia no depósito). Decisão do usuário: copiar para o depósito
+só por clique confirmado, nunca em lote.
+
 ## Como reverificar (read-only)
 - `swift run skillctl plan` (simulação do reparo de links; nada é aplicado).
 - `swift run skillctl doctor [--baseline N]` (mesmo código do app, não escreve nada; sai 1 se o lock não estiver `.ok`).

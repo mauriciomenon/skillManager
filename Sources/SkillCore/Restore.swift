@@ -10,6 +10,12 @@ public struct RestoreCandidate: Equatable, Sendable {
     public let verified: Bool          // tree SHA local == skillFolderHash do lock (prova de que e o conteudo upstream)
     public let expectedHash: String?
     public let localHash: String?
+    /// Pasta REAL na raiz global de uma ferramenta, sem prova de que a skill vivia no deposito (nenhum atalho quebrado com o nome).
+    /// E onde o `skills` a instalou: com UM destino so (ex.: `-a claude-code`) ele grava a pasta ali, sem deposito (cli.mjs,
+    /// `uniqueDirs.size <= 1` -> copy). Nao e "perdida": nunca entra em lote; copiar para o deposito so por clique confirmado.
+    public var outsideDepot = false
+    /// Pode entrar em restauracao em lote/automatica: copia provada pelo hash do lock E a skill de fato saiu do deposito.
+    public var autoRestorable: Bool { verified && expectedHash != nil && !outsideDepot }
 }
 
 /// A acao (`done`) aconteceu ou foi decidida, mas o historico duravel nao foi gravado. Nunca confundir com "a acao falhou".
@@ -116,6 +122,10 @@ public extension Database {
         var out: [String: [RestoreCandidate]] = [:]
         // a mesma consulta para todo nome: uma vez so (antes rodava por skill perdida, O(perdidas x linhas) -- revisao 11)
         let rows = try query("SELECT path, real_path, tool, local_hash FROM skill WHERE real_path IS NOT NULL AND tool <> 'agents'")
+        // pasta real (nao atalho) na raiz GLOBAL de uma ferramenta, e nomes com atalho quebrado (prova de que viviam no deposito)
+        let globalReal = Set(try query("SELECT path FROM exposure WHERE scope='global' AND mode <> 'symlink' AND tool <> 'agents' AND kind='pure' AND real_path IS NOT NULL")
+            .compactMap { $0["path"]?.string })
+        let proof = Set(try query("SELECT DISTINCT target_dir FROM exposure WHERE real_path IS NULL").compactMap { $0["target_dir"]?.string })
         // Entrada do lock so com hash (sem `source`) tambem e candidata: iterar a UNIAO das chaves.
         for name in Set(prov.origins.keys).union(prov.hashes.keys).sorted() where !inDepot.contains(name) && Restore.safeName(name) {
             let want = prov.hashes[name]
@@ -125,8 +135,10 @@ public extension Database {
                 // Casa por nome da pasta OU pelo hash do lock: `~/.codex/bar` que e, de fato, a skill perdida `foo` (conteudo identico)
                 // tambem e candidata. A prova e o hash; o destino continua sendo o nome do lock.
                 guard URL(fileURLWithPath: p).lastPathComponent == name || (want != nil && local == want) else { return nil }
-                return RestoreCandidate(name: name, source: rp, tool: r["tool"]?.string ?? "?", verified: want != nil && local == want,
-                                        expectedHash: want, localHash: local)
+                var c = RestoreCandidate(name: name, source: rp, tool: r["tool"]?.string ?? "?", verified: want != nil && local == want,
+                                         expectedHash: want, localHash: local)
+                c.outsideDepot = globalReal.contains(p) && URL(fileURLWithPath: p).lastPathComponent == name && !proof.contains(name)
+                return c
             }
             if !cands.isEmpty { out[name] = cands.sorted { ($0.verified ? 0 : 1, $0.source) < ($1.verified ? 0 : 1, $1.source) } }   // ordem estavel
         }

@@ -89,8 +89,9 @@ print("lock: \(lock.url.path)")
 print("  integridade: \(insp.integrity)\(baseline == nil ? "  (sem --baseline: 'shrunk' nao e checado)" : "")")
 if case .ok = insp.integrity {} else { failed = true }
 do {
-    let d = try lock.drift()
+    let d = try lock.drift(toolRoots: Harnesses.roots().map(\.url))
     print("  entradas sem pasta (orfas): \(d.orphanEntries.count) \(d.orphanEntries.prefix(8))")
+    print("  instaladas fora do deposito (pasta real numa ferramenta, destino unico do `skills`): \(d.elsewhere.count) \(d.elsewhere.prefix(8))")
     print("  pastas sem entrada no lock: \(d.unmanaged.count)")
 } catch { print("  drift NAO verificavel (deposito ou lock ilegivel): \(error)"); failed = true }
 

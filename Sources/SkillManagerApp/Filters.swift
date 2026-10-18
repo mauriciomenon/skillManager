@@ -171,7 +171,7 @@ struct BulkDetail: View {
         let sel = model.selectedItems
         let broken = sel.filter(\.broken)
         let misplaced = sel.filter { !$0.misplacedTools.isEmpty }
-        let restorable = broken.filter { model.lost[$0.dir]?.contains { $0.verified && $0.expectedHash != nil } == true }
+        let restorable = broken.filter { model.lost[$0.dir]?.contains(where: \.autoRestorable) == true }
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("\(sel.count) skills selecionadas").font(.title2.weight(.semibold))

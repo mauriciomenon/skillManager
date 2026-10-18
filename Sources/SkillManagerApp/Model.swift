@@ -209,7 +209,12 @@ import SkillCore
         return out.sorted(using: sortOrder)
     }
     /// Skills que o lock conhece e o deposito perdeu: com copia achada (restaurar) ou so com origem (reinstalar pelo CLI).
-    var lostNames: [String] { Set(lost.keys).union(items.filter { $0.broken && $0.origin != nil }.map(\.dir)).sorted() }
+    /// Perdidas do deposito (com prova). As que so tem pasta real numa ferramenta (`outsideDepot`) ficam em `outsideDepotNames`.
+    var lostNames: [String] {
+        Set(lost.filter { !$0.value.allSatisfy(\.outsideDepot) }.keys).union(items.filter { $0.broken && $0.origin != nil }.map(\.dir)).sorted()
+    }
+    /// Instaladas pelo `skills` direto numa ferramenta (destino unico): nao sao perdidas; copiar para o deposito so por clique.
+    var outsideDepotNames: [String] { lost.filter { $0.value.allSatisfy(\.outsideDepot) }.keys.sorted() }
     func origin(ofLost name: String) -> String? { items.first { $0.broken && $0.dir == name }?.origin }
     /// Contagens da barra lateral e lista de ferramentas: CACHEADAS por versao da lista (a barra tem ~90 linhas e redesenha a cada
     /// selecao; antes cada linha varria as 669 skills).

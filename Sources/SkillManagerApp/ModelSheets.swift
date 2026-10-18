@@ -51,11 +51,16 @@ struct ModelSheets: ViewModifier {
                 Button("Restaurar \(g.items.count)") { model.restoreVerified(g.items) }
                 Button("Cancelar", role: .cancel) { model.confirmingRestore = nil }
             } message: { g in Text("Copia, de uma pasta que bate com o hash do lock, \(g.items.count) skill(s) para a pasta global. Nunca sobrescreve.") }
-            .confirmationDialog("Restaurar uma cópia que não confere com o lock?", isPresented: Binding(get: { model.activeUI == ui && model.restoring != nil }, set: { if !$0 && model.activeUI == ui { model.restoring = nil } }),
+            .confirmationDialog(model.restoring?.outsideDepot == true ? "Copiar para a pasta global?" : "Restaurar uma cópia que não confere com o lock?",
+                                isPresented: Binding(get: { model.activeUI == ui && model.restoring != nil }, set: { if !$0 && model.activeUI == ui { model.restoring = nil } }),
                                 titleVisibility: .visible, presenting: model.restoring) { c in
-                Button("Restaurar mesmo assim", role: .destructive) { model.restore(c, confirmedUnverified: true) }
+                Button(c.outsideDepot ? "Copiar" : "Restaurar mesmo assim", role: .destructive) { model.restore(c, confirmedUnverified: !c.verified) }
                 Button("Cancelar", role: .cancel) { model.restoring = nil }
-            } message: { c in Text("Copia \(c.source) para a pasta global como “\(c.name)”. O conteúdo pode ser de outra versão.") }
+            } message: { c in
+                Text(c.outsideDepot
+                     ? "Copia \(c.source) para a pasta global como “\(c.name)”. A pasta em \(c.tool) continua lá: ficam duas cópias." + (c.verified ? "" : " O conteúdo não confere com o lock.")
+                     : "Copia \(c.source) para a pasta global como “\(c.name)”. O conteúdo pode ser de outra versão.")
+            }
             .confirmationDialog("Restaurar o lock deste backup?", isPresented: Binding(get: { model.activeUI == ui && model.confirmingLockRestore != nil }, set: { if !$0 && model.activeUI == ui { model.confirmingLockRestore = nil } }),
                                 titleVisibility: .visible, presenting: model.confirmingLockRestore) { row in
                 Button("Restaurar lock", role: .destructive) { model.restoreLock(from: row) }

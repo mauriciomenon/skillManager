@@ -14,6 +14,20 @@ Princípios: toda escrita em arquivo de terceiros via `Backup.safeEdit`; **nunca
 
 - **UI-B (parcial, no app)**: 3 colunas (filtros com contagem · lista deduplicada por caminho real · detalhe), tema aplicado a toda a tela (padrão = nativo), `Catalog` no core (skill perdida = 1 item), ações com plano → aprovação → aplicação → desfazer (remover links fora da regra, reapontar/remover quebrados), editor da regra "só estas ferramentas", tela "Perdidas do depósito" (restaurar cópia verificada). `scripts/package_app.sh` gera `build/SkillManager.app`; backup JSON do estado (`skillctl state-backup|state-restore`). Filtros combináveis + seleção em massa + correções automáticas (plano agregado aprovado de uma vez); tela de pastas (candidatas fora do catálogo e projetos: aprovar só o que o app propôs, revogar). Instalar/atualizar/remover pelo CLI `skills` na UI (comando exato + lançador/versão aprovados antes; `GuardedRun` confere/backup/restaura o lock; relatório). Nomes com ponto inicial (`.clawness`) aceitos. Tela Histórico e log. **Ciclo C (feito)**: cada snapshot grava `.manifest.json` (SHA-256, tamanho, modo, destino de links); `Backup.verify` acusa faltando/alterado/sobrando; `rehearse` ensaia a restauração em pasta temporária; `LockFile.restore` recusa snapshot que não confere; o backup diário é refeito na hora se o último não prova estar completo; aba Backups (verificar, ensaiar, restaurar lock com confirmação, fazer agora). **Ciclo E (feito)**: reconstrução aprovada do lock a partir da evidência (`lockRebuildPlan`/`applyLockRebuild`: só acrescenta, só com pasta no depósito, seleção por entrada, hash confere/mudou, `safeEdit` com backup, `create` sem sobrescrever, revalidado na aplicação; lock inválido não se reconstrói — restaura-se backup verificado); banner + diff na UI. YAML: aspas escapadas/dobradas e comentário depois das aspas deixam de ser falso positivo. **Falta**: cache de hash por (path, tamanho, mtime), converter `copy`↔`symlink` (D), `choose` com binário confiável sem versão (decisão: seguir estrito).
 
+## ⚠️ OBRIGATÓRIO no próximo major (1.0): gerenciar outra máquina via SSH
+**Decisão do usuário (17/10): sem isto não há 1.0.** O app no Mac gerencia as skills de uma máquina remota (Linux, servidor,
+container) pela SSH, com as mesmas garantias que tem localmente. O gerenciamento é o mesmo; muda só onde roda.
+O que falta (conferido em 17/10):
+- **Núcleo no Linux**: o `Package.swift` declara só macOS; `CryptoKit` em `Backup`, `BackupManifest` e `GitTree` (exclusivo da
+  Apple; trocar por `swift-crypto` ou SHA próprio, decisão a tomar: hoje o projeto não tem nenhuma dependência); `import SQLite3`
+  é módulo do Darwin (no Linux precisa de alvo `systemLibrary`); `trashDirectory` em `ToolRemoval`. Binário estático com o
+  Swift Static Linux SDK (musl) para rodar até no Alpine. Os testes rodam num container Linux.
+- **`skillctl` que escreve**: hoje só lê (`doctor`, `plan`, `outdated`) e faz backup do estado. Precisa de expor, consertar,
+  remover, desfazer, desligar na config e instalar via `skills`, no mesmo fluxo plano → aprovação → aplicação revalidada.
+- **Transporte**: o app roda o `skillctl` remoto pela SSH do usuário (chaves e `~/.ssh/config` dele; o app não guarda segredo),
+  recebe o plano em JSON, mostra, e a aprovação fica presa ao plano exato que o usuário viu (como `acceptLockBaseline`).
+- **Testes**: um container com ferramentas e o `skills` reais (o que montamos em 17/10, `scripts/linux-home/`) vira teste.
+
 ## Próximos
 | # | Entrega | Fecha quando |
 |---|---|---|
