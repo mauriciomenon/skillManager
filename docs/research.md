@@ -100,6 +100,12 @@ deposito. Consequencia no app: lock sem pasta no deposito != orfa/perdida (`Drif
 so e "perdida" com atalho quebrado de mesmo nome (prova de que vivia no deposito). Decisao do usuario: copiar para o deposito
 so por clique confirmado, nunca em lote.
 
+## Hash do lock nunca confere quando o upstream tem `metadata.json` (skills 1.7.2, 2026-10-17)
+`copyDirectory` do CLI exclui `metadata.json` (e `.git`, `__pycache__`, `__pypackages__`), mas `skillFolderHash` e a arvore do
+GitHub COM esses arquivos. Instalacao recem-feita de vercel-labs/agent-skills: as 5 skills que tem `metadata.json` no repo
+divergem, as outras 5 conferem. Essas copias nunca sao "verificadas" (restaurar pede "mesmo assim"); provar exigiria baixar o
+upstream. O `doctor` ja diz "esperado se o instalador exclui arquivos".
+
 ## Como reverificar (read-only)
 - `swift run skillctl plan` (simulacao do reparo de links; nada e aplicado).
 - `swift run skillctl doctor [--baseline N]` (mesmo codigo do app, nao escreve nada; sai 1 se o lock nao estiver `.ok`).
