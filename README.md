@@ -104,6 +104,8 @@ Pasta real tirada de uma ferramenta (copia identica, pasta propria) vai para o *
 **Devolver** (volta so se o lugar de origem estiver livre; nunca sobrescreve) e **Mostrar no Finder**.
 **Desfazer ultimo** (na barra de estado, nas duas interfaces) volta a ultima leva inteira: atalhos, pastas do lixo e o que ela
 desligou na config.
+Skill instalada pelo `skills` numa ferramenta so (pasta real dentro dela) aparece em **Fora da pasta global**: nao e perdida;
+**Copiar para a pasta global...** e opcional e pede confirmacao. "Perdida" e so a que deixou um atalho quebrado com o nome dela.
 
 ### Aba Atualizacoes
 
@@ -111,6 +113,8 @@ desligou na config.
 Cada linha diz **nova versao**, **em dia** ou **sem resposta**; **Atualizar...** numa skill ou
 **Atualizar todas as desatualizadas (N)...** roda `skills update` pelo CLI, mostrando o comando antes. Enquanto o CLI roda os
 botoes ficam travados. Se o lock nao estiver integro, nada e consultado.
+Na mesma verificacao, o app confere no GitHub (ate 15 consultas) o conteudo das skills que o hash do lock nao confirmava sozinho
+(skill na raiz do repositorio, repositorio com `metadata.json`). O resultado fica guardado; as que batem viram **Verificada**.
 Depois de `skills update` (e de `skills add`), o app confere se cada skill atingida continua no lock e na pasta global com
 um SKILL.md legivel e cabecalho valido. As que sumiram ou quebraram aparecem no relatorio do comando e na barra de estado
 ("N skill(s) sumiram depois do update: ..."); o texto de antes esta no **Arquivo da skill**.
