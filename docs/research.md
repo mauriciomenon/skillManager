@@ -100,11 +100,17 @@ deposito. Consequencia no app: lock sem pasta no deposito != orfa/perdida (`Drif
 so e "perdida" com atalho quebrado de mesmo nome (prova de que vivia no deposito). Decisao do usuario: copiar para o deposito
 so por clique confirmado, nunca em lote.
 
-## Hash do lock nunca confere quando o upstream tem `metadata.json` (skills 1.7.2, 2026-10-17)
-`copyDirectory` do CLI exclui `metadata.json` (e `.git`, `__pycache__`, `__pypackages__`), mas `skillFolderHash` e a arvore do
-GitHub COM esses arquivos. Instalacao recem-feita de vercel-labs/agent-skills: as 5 skills que tem `metadata.json` no repo
-divergem, as outras 5 conferem. Essas copias nunca sao "verificadas" (restaurar pede "mesmo assim"); provar exigiria baixar o
-upstream. O `doctor` ja diz "esperado se o instalador exclui arquivos".
+## Os 3 formatos do `skillFolderHash` (skills 1.7.2, 2026-10-17, conferido no cli.mjs e no GitHub real)
+1. Skill em subpasta de repo GitHub: arvore da pasta (40 hex). Confere com `GitTree` local, EXCETO quando o repo tem arquivos que
+   o `copyDirectory` do CLI exclui (`metadata.json`, `.git`, `__pycache__`, `__pypackages__`): o hash e a arvore COM eles.
+   Linux: 5 de 10 skills de vercel-labs/agent-skills (as com `metadata.json`).
+2. Skill na RAIZ do repo (`skillPath: SKILL.md`): SHA do COMMIT (`getSkillFolderHashFromTree` devolve o `sha` da resposta). Nunca
+   confere localmente. Maquina real: as 2 "divergentes" (codex-subagents, prompt-master) eram identicas ao upstream.
+   Efeito colateral: o `skills update` compara com `HEAD^{tree}` e ve essas skills como desatualizadas ate a 1a atualizacao.
+3. Fonte local/nao GitHub: SHA-256 proprio do CLI (64 hex, ordem por `localeCompare`). Nao reproduzido.
+Prova (`LockHashProof`): `git/trees/<hash>?recursive=1` aceita commit ou arvore; da listagem se recalcula a arvore que a copia
+local deve ter (sem os excluidos). 1 chamada por hash, cache eterno em `lock_hash_proof`. Link simbolico no repo = sem prova (o CLI
+copia o conteudo do destino). Conferido contra o GitHub real nos 3 casos acima.
 
 ## Como reverificar (read-only)
 - `swift run skillctl plan` (simulacao do reparo de links; nada e aplicado).

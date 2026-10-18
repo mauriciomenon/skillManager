@@ -32,6 +32,7 @@ public extension Database {
         default: return nil
         }
         var add: [LockRebuildPlan.Item] = [], skipped: [String: String] = [:]
+        let equivalents = try lockHashEquivalents()
         for r in try query("SELECT name, entry_json FROM lock_evidence ORDER BY name") {
             guard let name = r["name"]?.string, let json = r["entry_json"]?.string, !present.contains(name) else { continue }
             let folder = lock.skillsDir.appendingPathComponent(name)
@@ -43,7 +44,8 @@ public extension Database {
             }
             let want = (d["skillFolderHash"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             let local = (try? GitTree.sha(of: folder)) ?? nil
-            let status: LockRebuildPlan.HashStatus = want == nil || local == nil ? .unknown : (want == local ? .matches : .differs)
+            let status: LockRebuildPlan.HashStatus = want == nil || local == nil ? .unknown
+                : (contentMatches(local: local, lock: want, equivalents: equivalents) ? .matches : .differs)
             add.append(.init(name: name, entryJSON: json, source: d["source"] as? String, hash: status))
         }
         return LockRebuildPlan(base: base, existing: present.count, add: add, skipped: skipped)

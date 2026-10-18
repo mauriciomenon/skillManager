@@ -4,6 +4,11 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versoes se
 
 ## [Unreleased]
 
+### Added
+- "Verificar atualizacoes" agora tambem confere no GitHub o conteudo das skills que o hash do lock nao confirmava sozinho: skill
+  na raiz do repositorio (o lock guarda o commit) e repositorio com `metadata.json` (que o `skills` nao copia). As que batem passam
+  a "Verificada" e podem ser restauradas sem "mesmo assim". Uma consulta por versao, guardada para sempre.
+
 ### Fixed
 - Quando um comando do `skills` passava do tempo, um processo filho que ignorava o pedido de parada (o `npm` faz isso) podia
   seguir rodando e gravar o lock depois que o app ja tinha conferido o resultado. Agora o app encerra o grupo inteiro de

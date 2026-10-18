@@ -219,6 +219,12 @@ public actor Database {
         CREATE TABLE skill_protected (dir_name TEXT PRIMARY KEY, added_at TEXT NOT NULL);
         INSERT INTO skill_protected(dir_name, added_at) VALUES ('superpowers','seed'),('ponytail','seed'),('surgical-patch','seed'),('i-have-adhd','seed'),('coderabbit-review','seed'),('systematic-debugging','seed'),('external-model-audit-coordinator','seed');
         """,
+        // v10: hash do lock -> arvore que a copia LOCAL deve ter (LockHashProof). O lock guarda SHA de commit (skill na raiz do
+        // repo) ou a arvore com arquivos que o CLI nao copia (metadata.json). Enderecamento por conteudo: nunca expira. local_tree
+        // NULL = nao da para provar (motivo em note), e nao se consulta de novo. Cache recalculavel: fora do backup do estado.
+        """
+        CREATE TABLE lock_hash_proof (lock_hash TEXT PRIMARY KEY, local_tree TEXT, note TEXT, checked_at TEXT NOT NULL);
+        """,
         // (approved_root.kind: 'candidate' | 'project'. Nunca termine uma migracao com comentario `--`: o runner concatena
         // `; PRAGMA user_version=N; COMMIT;` na mesma linha e o comentario engoliria o COMMIT.)
     ]

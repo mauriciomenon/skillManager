@@ -12,7 +12,7 @@ public enum GitTree {
     public static func sha(of dir: URL, maxBytes: Int = 64 << 20) throws -> String? {
         var budget = maxBytes
         guard let raw = try tree(dir, &budget) else { return nil }
-        return raw.map { String(format: "%02x", $0) }.joined()
+        return hex(raw)
     }
 
     private static func sha1(_ kind: String, _ body: Data) -> Data {
@@ -45,7 +45,7 @@ public enum GitTree {
         let fm = FileManager.default
         let names: [String]
         do { names = try fm.contentsOfDirectory(atPath: dir.path) } catch { throw HashError.unreadable(dir.path) }
-        var entries: [(sortKey: [UInt8], bytes: Data)] = []
+        var entries: [Entry] = []
         for name in names where name != ".git" {
             let url = dir.appendingPathComponent(name)
             // attributesOfItem NAO segue symlink: o tipo e o do proprio item, como o Git ve.
@@ -74,11 +74,22 @@ public enum GitTree {
             default:
                 continue  // sockets/devices: o Git nao rastreia
             }
-            var key = Array(name.utf8); if type == .typeDirectory { key.append(UInt8(ascii: "/")) }   // regra de ordenacao do Git
-            entries.append((key, Data("\(mode) \(name)\u{0}".utf8) + sha))
+            entries.append(Entry(name: name, isDir: type == .typeDirectory, mode: mode, sha: sha))
         }
-        guard !entries.isEmpty else { return nil }
-        entries.sort { $0.sortKey.lexicographicallyPrecedes($1.sortKey) }
-        return sha1("tree", entries.reduce(into: Data()) { $0.append($1.bytes) })
+        return treeObject(entries)
     }
+
+    /// Uma entrada de arvore do Git (`sha` = 20 bytes brutos).
+    struct Entry { let name: String; let isDir: Bool; let mode: String; let sha: Data }
+
+    /// SHA-1 do objeto tree (nil = sem entradas: o Git nao guarda pasta vazia). Usado pelo disco e pela `LockHashProof`.
+    static func treeObject(_ entries: [Entry]) -> Data? {
+        guard !entries.isEmpty else { return nil }
+        func key(_ e: Entry) -> [UInt8] { Array(e.name.utf8) + (e.isDir ? [UInt8(ascii: "/")] : []) }   // regra de ordenacao do Git
+        let body = entries.sorted { key($0).lexicographicallyPrecedes(key($1)) }
+            .reduce(into: Data()) { $0.append(Data("\($1.mode) \($1.name)\u{0}".utf8) + $1.sha) }
+        return sha1("tree", body)
+    }
+
+    static func hex(_ d: Data) -> String { d.map { String(format: "%02x", $0) }.joined() }
 }

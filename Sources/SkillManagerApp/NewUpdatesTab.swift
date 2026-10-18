@@ -118,6 +118,16 @@ struct NewUpdatesTab: View {
             let n = result.values.filter { if case .outdated = $0 { true } else { false } }.count
             model.note("GitHub: \(n) skill(s) com versão nova de \(check.count) verificada(s)")
             await model.logSafely("info", "desatualizadas: \(n) de \(check.count) (\(repos) repositórios)")
+            // Na mesma ida ao GitHub (pedida pelo usuario): prova o conteudo das que o hash do lock nao confere sozinho (skill na raiz
+            // do repo = SHA de commit; repo com metadata.json). Cache eterno; a cota e dividida com a checagem acima (40 + 15 < 60/h).
+            if let db = model.db {
+                do {
+                    let p = try await db.resolvePendingLockHashProofs(maxRequests: 15)
+                    if p.proved + p.unprovable > 0 { model.note("conteúdo conferido no GitHub: \(p.proved) provada(s), \(p.unprovable) sem como provar") }
+                    if !p.failed.isEmpty { model.note("não deu para conferir \(p.failed.count): \(p.failed.prefix(2).joined(separator: "; "))") }
+                    if p.proved > 0 { await model.rescan() }
+                } catch { model.note("conferência do conteúdo não gravada: \(error)") }
+            }
         } catch { self.error = "lock ilegível: \(error)" }
     }
 }

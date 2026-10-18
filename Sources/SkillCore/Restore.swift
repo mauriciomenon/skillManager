@@ -127,8 +127,10 @@ public extension Database {
             .compactMap { $0["path"]?.string })
         let proof = Set(try query("SELECT DISTINCT target_dir FROM exposure WHERE real_path IS NULL").compactMap { $0["target_dir"]?.string })
         // Entrada do lock so com hash (sem `source`) tambem e candidata: iterar a UNIAO das chaves.
+        let equivalents = try lockHashEquivalents()
         for name in Set(prov.origins.keys).union(prov.hashes.keys).sorted() where !inDepot.contains(name) && Restore.safeName(name) {
-            let want = prov.hashes[name]
+            // o que a copia LOCAL deve dar: o hash do lock ou, se provado, a arvore equivalente (commit / sem metadata.json)
+            let want = prov.hashes[name].map { equivalents[$0.lowercased()] ?? $0 }
             let cands: [RestoreCandidate] = rows.compactMap { r in
                 guard let p = r["path"]?.string, let rp = r["real_path"]?.string else { return nil }
                 let local = r["local_hash"]?.string

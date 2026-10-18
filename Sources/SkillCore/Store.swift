@@ -63,6 +63,7 @@ public extension Database {
         // Proveniencia: vale para o deposito canonico; se o deposito perdeu a skill (incidente), as copias PURAS em outros
         // harnesses herdam a origem por nome de pasta. Skills de plugin homonimas nunca herdam.
         let canonicalNames = Set(infos.filter { $0.tool == "agents" }.map(\.dirName))
+        let equivalents = try lockHashEquivalents()     // commit / arvore com metadata.json -> arvore local provada (LockHashProof)
         try transaction {
             for (dir, t) in themes {   // `themes` (por pasta) vale para skills PURAS; plugin homonimo tem tema proprio
                 try exec("INSERT INTO skill_theme(dir_name,kind,theme) VALUES(?,'pure',?) ON CONFLICT(dir_name,kind) DO UPDATE SET theme=excluded.theme",
@@ -81,7 +82,7 @@ public extension Database {
                 let lockHash = canonical ? hashes[i.dirName] : nil
                 let origin = canonical ? origins[i.dirName] : nil
                 let inherited = origin != nil && i.tool != "agents"          // origem por nome de pasta: restaurar exige confirmacao
-                let verified = lockHash != nil && i.localHash == lockHash    // conteudo local reproduz a tree upstream do lock
+                let verified = contentMatches(local: i.localHash, lock: lockHash, equivalents: equivalents)   // reproduz o upstream do lock
                 try exec("""
                     INSERT INTO skill(name,path,real_path,tool,origin,kind,theme,description,desc_chars,body_chars,folder_hash,health,scanned_at,
                                       local_hash,origin_inherited,verified)
