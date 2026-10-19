@@ -428,7 +428,9 @@ public enum ToolConfig {
             let why = claudeOffCause(i, offKeys: claude, disabledPluginRoots: disabledPluginRoots)
             if !why.keys.isEmpty || why.plugin { off.formUnion(i.harnesses.filter { $0.hasPrefix("claude-code") }) }
             // TODAS as copias que o Codex ve: com uma so desligada ele ainda carrega a outra (global + projeto); a que so o Claude ve nao conta
-            if !codex.isEmpty, i.codexCopies.allSatisfy({ codex.contains(URL(fileURLWithPath: $0).resolvingSymlinksInPath().path) }) {
+            // sem tocar no disco (roda na main, por item): as copias ja sao caminhos REAIS do scanner (resolvingSymlinksInPath), e
+            // `codexOffDirs` resolve o lado da config uma vez (revisao 11, P-17: setItems fazia ~700 realpath na main por publicacao)
+            if !codex.isEmpty, i.codexCopies.allSatisfy({ codex.contains($0) }) {
                 off.formUnion(i.harnesses.filter { $0.hasPrefix("codex") })
             }
             // JSON por nome (Gemini, Qwen, Droid, Copilot, Crush, OpenCode)

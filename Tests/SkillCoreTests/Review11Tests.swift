@@ -118,3 +118,17 @@ import Testing
     let ok = Array("{\"a\":".utf8) + Array(repeating: UInt8(ascii: "["), count: 100) + Array(repeating: UInt8(ascii: "]"), count: 100) + [UInt8(ascii: "}")]
     _ = try JSONText(ok)                                                                     // aninhamento normal continua lido
 }
+
+/// Revisao 11 (P-17): as raizes valem so durante o laco de sugestoes; depois, uma pasta aprovada entra na hora (sem cache velho).
+@Test func allowedRootsMemoIsScopedToOneLoop() async throws {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent("memo-\(UUID().uuidString)")
+    let depot = home.appendingPathComponent(".agents/skills"), extra = home.appendingPathComponent(".extra/skills")
+    try FileManager.default.createDirectory(at: depot, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: extra, withIntermediateDirectories: true)
+    let lock = LockFile(url: home.appendingPathComponent(".agents/.skill-lock.json"), skillsDir: depot)
+    let db = try Database(path: ":memory:")
+    _ = try await db.suggestions(lock: lock, home: home)
+    #expect(await db.allowedRootsMemo == nil)
+    try await db.approveRoot(path: extra.path, kind: "candidate", tool: "extra")
+    #expect(try await db.allowedRoots(lock: lock, home: home).contains { $0.url.path == extra.path })
+}

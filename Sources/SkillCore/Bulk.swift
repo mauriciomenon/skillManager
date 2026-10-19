@@ -65,6 +65,10 @@ public struct Suggestion: Identifiable, Sendable {
 public extension Database {
     /// O que o app consegue consertar SOZINHO agora (cada grupo so aparece se tem item e passo seguro). Somente leitura.
     func suggestions(lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> [Suggestion] {
+        try withAllowedRoots(lock: lock, home: home) { try suggestionsBody(lock: lock, home: home) }
+    }
+
+    private func suggestionsBody(lock: LockFile, home: URL) throws -> [Suggestion] {
         let items = try catalog(), lost = try restoreCandidates()
         var restore: [CatalogItem] = [], repair: [CatalogItem] = [], dead: [CatalogItem] = [], misplaced: [CatalogItem] = [], back: [CatalogItem] = []
         for i in items {
@@ -82,20 +86,22 @@ public extension Database {
 
     /// Plano AGREGADO de varios itens (sugestao ou selecao em massa). Passos de links; restaurar nao e plano de links.
     func bulkPlan(_ kind: Suggestion.Kind, items: [CatalogItem], lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> LinkPlan {
-        var plan = LinkPlan(), seen = Set<String>()
-        for i in items {
-            let p: LinkPlan
-            switch kind {
-            case .repairLinks: p = try planRepairLinks(i, lock: lock, home: home)
-            case .removeDeadLinks: p = try planRemoveBrokenLinks(i, lock: lock, home: home)
-            case .removeMisplaced: p = try planRemoveMisplaced(i, lock: lock, home: home)
-            case .removeReappeared: p = try planRemoveFromTools(i, tools: Set(i.reappearedTools), lock: lock, home: home)
-            case .restoreVerified: continue
+        try withAllowedRoots(lock: lock, home: home) {
+            var plan = LinkPlan(), seen = Set<String>()
+            for i in items {
+                let p: LinkPlan
+                switch kind {
+                case .repairLinks: p = try planRepairLinks(i, lock: lock, home: home)
+                case .removeDeadLinks: p = try planRemoveBrokenLinks(i, lock: lock, home: home)
+                case .removeMisplaced: p = try planRemoveMisplaced(i, lock: lock, home: home)
+                case .removeReappeared: p = try planRemoveFromTools(i, tools: Set(i.reappearedTools), lock: lock, home: home)
+                case .restoreVerified: continue
+                }
+                plan.steps += p.steps.filter { seen.insert($0.path).inserted }
+                plan.refused += p.refused
             }
-            plan.steps += p.steps.filter { seen.insert($0.path).inserted }
-            plan.refused += p.refused
+            return plan
         }
-        return plan
     }
 
     /// Restaura, de uma vez, cada skill perdida que tem copia VERIFICADA (nunca nao verificada). Para na primeira falha de banco; recusas

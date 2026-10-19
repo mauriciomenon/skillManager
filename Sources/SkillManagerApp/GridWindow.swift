@@ -46,7 +46,7 @@ struct GridWindow: View {
         return names[id] ?? id
     }
     @State private var folders: [String: String] = [:]
-    @State private var hoverCol: Int?
+    @State private var hover = HoverColumn()   // so a legenda le: o mouse no cabecalho nao reavalia a grade inteira (P-17)
     @State private var showHelp = false
     private var help: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -155,11 +155,7 @@ struct GridWindow: View {
                     .buttonStyle(.borderless).help("Ajuda da grade")
                     .popover(isPresented: $showHelp, arrowEdge: .bottom) { help }
             }.controlSize(.small)
-            // Altura FIXA: a linha aparecia so com o mouse num nome de ferramenta e empurrava a grade para baixo; as celulas andavam
-            // sob o cursor e o clique caia na linha de cima (visto na tela em 16/10)
-            Text((hoverCol ?? selCols.first).map { about(tools[$0]) } ?? "Passe o mouse no nome de uma ferramenta para ver a pasta dela e o que cada ação faz ali.")
-                .font(.caption).foregroundStyle(hoverCol ?? selCols.first == nil ? skin.muted : skin.fg)
-                .lineLimit(2).frame(maxWidth: .infinity, minHeight: 30, maxHeight: 30, alignment: .topLeading)
+            HoverCaption(hover: hover, fallback: selCols.first, about: { about(tools[$0]) })
             selectionBar
             grid
             footer
@@ -185,7 +181,7 @@ struct GridWindow: View {
         items = model.items.isEmpty ? opened : opened.compactMap { fresh[$0.key] }
         // TODAS as ferramentas do catalogo (nao so as das skills abertas): senao nao da para ligar uma skill numa ferramenta nova
         let newTools = Array(Set(items.flatMap(\.harnesses)).union(model.tools)).sorted()
-        if newTools != tools { selCols = []; anchorCol = nil; hoverCol = nil; tools = newTools }   // selecao de coluna e por indice
+        if newTools != tools { selCols = []; anchorCol = nil; hover.col = nil; tools = newTools }   // selecao de coluna e por indice
         var m: [String: [ToolGrid.Cell]] = [:]
         for i in items { m[i.key] = tools.map { ToolGrid.cell(i, $0) } }
         now = m
@@ -295,7 +291,7 @@ struct GridWindow: View {
             Color.clear.frame(width: gridWidth + labelOverhang, height: headerHeight).contentShape(Rectangle())
                 .overlay {
                     HeaderCatcher(column: headerColumn, onClick: { pos in pick(cols[pos], in: cols, sel: &selCols, anchor: &anchorCol) },
-                                  menu: headerMenu, onHover: { pos in let c = pos.map { cols[$0] }; if c != hoverCol { hoverCol = c } })
+                                  menu: headerMenu, onHover: { pos in let c = pos.map { cols[$0] }; if c != hover.col { hover.col = c } })
                 }   // sem .help aqui: a camada de dica do SwiftUI ficava com o clique (dica vai no proprio NSView)
         }
         .frame(width: contentWidth, alignment: .leading)   // o Canvas do fundo ganha a folga dos nomes inclinados
@@ -448,5 +444,25 @@ struct GridWindow: View {
         case .configOff: ("power", skin.warn)
         case .absent: ("circle", skin.muted)
         }
+    }
+}
+
+/// Coluna sob o mouse no cabecalho da grade. Fora do `@State` da grade: so a legenda observa, entao mover o mouse redesenha uma
+/// linha de texto, nao as centenas de linhas da grade (revisao 11, P-17).
+@Observable final class HoverColumn { var col: Int? }
+
+private struct HoverCaption: View {
+    let hover: HoverColumn
+    let fallback: Int?
+    let about: (Int) -> String
+    @Environment(\.skin) private var skin
+
+    var body: some View {
+        // Altura FIXA: a linha aparecia so com o mouse num nome de ferramenta e empurrava a grade para baixo; as celulas andavam
+        // sob o cursor e o clique caia na linha de cima (visto na tela em 16/10)
+        let col = hover.col ?? fallback
+        Text(col.map(about) ?? "Passe o mouse no nome de uma ferramenta para ver a pasta dela e o que cada ação faz ali.")
+            .font(.caption).foregroundStyle(col == nil ? skin.muted : skin.fg)
+            .lineLimit(2).frame(maxWidth: .infinity, minHeight: 30, maxHeight: 30, alignment: .topLeading)
     }
 }

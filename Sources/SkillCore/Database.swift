@@ -18,6 +18,8 @@ public actor Database {
     nonisolated(unsafe) private var db: OpaquePointer?
     /// Numera as leituras do catalogo na ordem em que o actor as executa (`stampedCatalog`).
     var catalogSeq = 0
+    /// Raizes permitidas calculadas UMA vez durante um laco sincrono por item (`suggestions`, `bulkPlan`); nil fora dele.
+    var allowedRootsMemo: [Root]?
 
     /// `path == ":memory:"` para testes.
     public init(path: String) throws {

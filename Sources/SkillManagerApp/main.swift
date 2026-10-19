@@ -93,7 +93,8 @@ struct GridPlaceholder: View {
                     Button("Exportar decisões (outra máquina)…") { model.exportDecisions() }
                     Button("Importar decisões…") { model.importDecisions() }
                     Divider()
-                    Button("Reescanear") { Task { await model.rescan() } }.keyboardShortcut("r", modifiers: .command)
+                    // como o botao da barra: Cmd-R repetido durante um scan nao abre outra varredura do disco (revisao 11, P-17)
+                    Button("Reescanear") { Task { await model.rescan() } }.keyboardShortcut("r", modifiers: .command).disabled(model.scanning)
                 }
             }
         // Depois da principal: a primeira cena e a que abre ao iniciar.

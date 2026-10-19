@@ -397,8 +397,10 @@ import SkillCore
             await refreshActions()
             Task { await discoverLaunchers() }     // roda `--version` dos binarios: fora do caminho do scan
             Task { await detectTools() }           // quem gerencia cada ferramenta (brew/npm/app...)
+            let applied = scansApplied
             await rescan()
-            await loadConfigRefs()   // estado "desligada no Claude" no painel desde o inicio
+            // o scan aplicado ja rele as configs; aqui e para o scan recusado/abortado na abertura nao deixar tudo "ligado"
+            if scansApplied == applied { await loadConfigRefs() }
         } catch { db = nil; status = "erro: \(error)" }   // sem isso o `guard db == nil` impediria tentar de novo
     }
 
@@ -482,6 +484,10 @@ import SkillCore
                 status = "scan abortado: pasta ilegível ou atalho quebrado (disco desmontado?): \(shown) — mostrando o último estado"; return
             }
             publish(stamped)   // leitura mais velha que uma ja publicada (tema gravado durante o scan) e descartada
+            // configs relidas A CADA scan (depois da lista: quem enxerga o que vem dela). Antes so a abertura e as acoes reliam:
+            // ligar/desligar direto no settings.json ficava com o estado velho ate a proxima acao (revisao 11, P-17).
+            await loadConfigRefs()
+            guard gen == generation else { return }
             scansApplied += 1   // detalhe da interface nova recarrega com a MESMA selecao (a classica recarrega logo abaixo)
             await refreshActions()
             await loadDetail()

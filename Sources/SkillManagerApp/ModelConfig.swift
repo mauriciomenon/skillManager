@@ -90,7 +90,7 @@ extension Model {
         if !byLocation.isEmpty { msg.append("\(byLocation.count) skill(s) seguem desligadas: a pasta está em ignoredSkillsLocations (edite ~/.copilot/settings.json à mão)") }
         defer { if !msg.isEmpty { note(msg.joined(separator: "; ")) } }
         guard !pick.isEmpty else { return ([], []) }
-        let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
+        let backup = backupAt(StateBackup.appSupport.appendingPathComponent("tool-configs"))   // configs: restauraveis com diff em Historico e backups (P-17)
         let home = FileManager.default.homeDirectoryForCurrentUser
         // Codex: um bloco por COPIA que ele ve (item agrupa global + projeto); gravar so `key` deixaria a outra carregando, e
         // gravar a copia que so o Claude ve deixaria entrada orfa no config.toml
@@ -164,7 +164,7 @@ extension Model {
     }
     func setClaudePlugins(_ changes: [String: Bool]) {
         guard !changes.isEmpty else { return }
-        let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
+        let backup = backupAt(StateBackup.appSupport.appendingPathComponent("tool-configs"))   // configs: restauraveis com diff em Historico e backups (P-17)
         let home = FileManager.default.homeDirectoryForCurrentUser
         Task {
             do {
@@ -179,7 +179,7 @@ extension Model {
 
     func cleanConfigRefs(_ refs: [ConfigRef]) {
         guard !refs.isEmpty else { return }
-        let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
+        let backup = backupAt(StateBackup.appSupport.appendingPathComponent("tool-configs"))   // configs: restauraveis com diff em Historico e backups (P-17)
         Task {
             do {
                 let n = try await configWriter.run { try ToolConfig.clean(refs, backup: backup) }   // o que DE FATO saiu

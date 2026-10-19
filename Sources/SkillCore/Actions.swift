@@ -12,7 +12,19 @@ public extension Database {
     }
 
     /// Raizes onde o app tem permissao de mexer em links: catalogo + plugins + o que o usuario aprovou. Nunca varre o HOME.
-    func allowedRoots(lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> [Root] { StandardRoots.all(home: home, lock: lock, approved: try usableApprovedRoots(lock: lock, home: home)) }
+    func allowedRoots(lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> [Root] {
+        if let m = allowedRootsMemo { return m }
+        return StandardRoots.all(home: home, lock: lock, approved: try usableApprovedRoots(lock: lock, home: home))
+    }
+
+    /// Roda `body` com as raizes calculadas uma vez (antes, cada item com problema refazia ~80 checagens de disco + consulta;
+    /// revisao 11, P-17). So para corpo SINCRONO: o actor nao intercala outra chamada no meio.
+    func withAllowedRoots<T>(lock: LockFile, home: URL, _ body: () throws -> T) throws -> T {
+        guard allowedRootsMemo == nil else { return try body() }
+        allowedRootsMemo = try allowedRoots(lock: lock, home: home)
+        defer { allowedRootsMemo = nil }
+        return try body()
+    }
 
     /// Exposicoes de UM item (mesma pasta e mesmo tipo), UMA por caminho: ferramentas que compartilham a mesma pasta geram varias
     /// exposicoes para o MESMO link, e planejar o mesmo `unlink` duas vezes faria o segundo passo ser recusado por "mudou".
