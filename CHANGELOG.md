@@ -18,6 +18,13 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versoes se
   ferramenta, com **Comparar...**.
 
 ### Fixed
+- Desligar ou religar skills na config (Claude, Codex e as outras), mexer nos plugins do Claude e limpar entradas da config
+  guardavam o backup junto com os do lock, onde "Restaurar..." recusava. Agora ficam em configs e voltam com diff em
+  **Historico e backups**.
+- Reescanear (Cmd-R) agora rele as configs das ferramentas: ligar ou desligar uma skill direto no `settings.json` aparece na hora.
+  Cmd-R repetido durante um scan nao abre outra varredura.
+- Exportar a lista inteira e importar/exportar decisoes nao congelam mais a janela; passar o mouse no cabecalho da grade nao
+  redesenha a grade inteira.
 - Quando um comando do `skills` passava do tempo, um processo filho que ignorava o pedido de parada (o `npm` faz isso) podia
   seguir rodando e gravar o lock depois que o app ja tinha conferido o resultado. Agora o app encerra o grupo inteiro de
   processos e so confere o lock depois disso.
