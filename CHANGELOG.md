@@ -8,6 +8,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versoes se
 - "Verificar atualizacoes" agora tambem confere no GitHub o conteudo das skills que o hash do lock nao confirmava sozinho: skill
   na raiz do repositorio (o lock guarda o commit) e repositorio com `metadata.json` (que o `skills` nao copia). As que batem passam
   a "Verificada" e podem ser restauradas sem "mesmo assim". Uma consulta por versao, guardada para sempre.
+- Antes de "Atualizar" pelo `skills`, a folha do comando lista as versoes diferentes da mesma skill que o CLI vai apagar em
+  ferramentas com pasta propria (Claude, Kiro, Roo, Windsurf...) e, por padrao, guarda essas pastas no lixo do app antes de rodar.
+  Antes elas sumiam sem backup.
+- Quando uma skill sai de uma ferramenta fora do app (a mao, por outro app ou por acidente), o painel de problemas mostra
+  "Sairam de ferramentas desde o ultimo scan". Voce decide: **Lembrar** (se o `skills update` recolocar, o app propoe tirar de
+  novo) ou **Dispensar**.
+- O detalhe da skill mostra, discretamente, "Outra versao em: ..." quando a mesma skill existe com outro conteudo em outra
+  ferramenta, com **Comparar...**.
 
 ### Fixed
 - Quando um comando do `skills` passava do tempo, um processo filho que ignorava o pedido de parada (o `npm` faz isso) podia

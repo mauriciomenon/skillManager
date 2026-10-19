@@ -106,6 +106,8 @@ Pasta real tirada de uma ferramenta (copia identica, pasta propria) vai para o *
 desligou na config.
 Skill instalada pelo `skills` numa ferramenta so (pasta real dentro dela) aparece em **Fora da pasta global**: nao e perdida;
 **Copiar para a pasta global...** e opcional e pede confirmacao. "Perdida" e so a que deixou um atalho quebrado com o nome dela.
+Skill que saiu de uma ferramenta fora do app aparece no painel de problemas em **Sairam de ferramentas desde o ultimo scan**:
+**Lembrar** (vira retirada; se voltar, o app propoe tirar de novo) ou **Dispensar**. O app nao desfaz nada sozinho.
 
 ### Aba Atualizacoes
 
@@ -113,6 +115,8 @@ Skill instalada pelo `skills` numa ferramenta so (pasta real dentro dela) aparec
 Cada linha diz **nova versao**, **em dia** ou **sem resposta**; **Atualizar...** numa skill ou
 **Atualizar todas as desatualizadas (N)...** roda `skills update` pelo CLI, mostrando o comando antes. Enquanto o CLI roda os
 botoes ficam travados. Se o lock nao estiver integro, nada e consultado.
+O `skills update` reinstala em toda ferramenta detectada e, nas que tem pasta propria, apaga a pasta real que estiver la. A folha
+do comando lista as versoes diferentes que seriam apagadas e, por padrao, as guarda antes no lixo do app.
 Na mesma verificacao, o app confere no GitHub (ate 15 consultas) o conteudo das skills que o hash do lock nao confirmava sozinho
 (skill na raiz do repositorio, repositorio com `metadata.json`). O resultado fica guardado; as que batem viram **Verificada**.
 Depois de `skills update` (e de `skills add`), o app confere se cada skill atingida continua no lock e na pasta global com

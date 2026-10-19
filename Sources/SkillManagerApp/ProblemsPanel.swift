@@ -18,7 +18,7 @@ struct ProblemsPanel: View {
         let list = source ?? model.visible
         let groups = IssueGuide.groups(list)
         // vazio so quando NAO ha avisos, orcamento estourado nem copias divergentes (antes os dois cartoes sumiam)
-        if groups.isEmpty && Budget.overLimit(model.items, limits: model.budgetLimits).isEmpty && IssueGuide.sameNameDifferentContent(model.items).isEmpty {
+        if groups.isEmpty && Budget.overLimit(model.items, limits: model.budgetLimits).isEmpty && IssueGuide.sameNameDifferentContent(model.items).isEmpty && model.gone.isEmpty {
             ContentUnavailableView("Selecione uma skill", systemImage: "sidebar.right", description: Text("Nenhum problema nas skills da lista. Origem, onde aparece e avisos ficam aqui."))
         } else {
             ScrollView {
@@ -27,6 +27,7 @@ struct ProblemsPanel: View {
                     Text("Das \(list.count) skills da lista, \(groups.reduce(0) { $0 + $1.items.count }) têm problema (conta o mais grave de cada uma). Selecione uma skill para ver todos os avisos dela.")
                         .font(.caption).foregroundStyle(skin.muted).fixedSize(horizontal: false, vertical: true)
                     budgetCard
+                    GoneCard(model: model)
                     conflictsCard
                     ForEach(groups, id: \.code) { g in card(g.code, g.items) }
                 }.padding(18).frame(maxWidth: .infinity, alignment: .leading)

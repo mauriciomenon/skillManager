@@ -97,6 +97,7 @@ import SkillCore
     var activeUI: UIKind = .classic                  // interface na frente: as folhas compartilhadas abrem so nela
     var centralRequest: UUID?                        // pedido de abrir a janela Central (teste); a ContentView abre
     var comparing: ItemGroup?                        // folha "Comparar copias" (2 itens: mesmo nome, conteudo diferente)
+    var gone: [GoneExposure] = []                    // skills que sairam de uma ferramenta desde o ultimo scan (fora do app): o usuario decide
     var gridItems: ItemGroup? {                       // grade global skill x ferramenta (linhas = lista atual ou selecao)
         // pedido sem linhas (filtro vazio, ferramenta sem skills): nao abre janela vazia (que pulava para a classica) -- avisa
         didSet { if let g = gridItems, g.items.isEmpty { gridItems = nil; status = "nada para mostrar na grade: nenhuma skill nesta lista ou filtro" } }
@@ -343,6 +344,7 @@ import SkillCore
         do { let p = try await db.lockRebuildPlan(); rebuildPlan = (p?.isEmpty ?? true) ? nil : p } catch { note("reconstruir lock", error) }
         do { let r = try await db.rootProposals(); proposedFolders = r.proposed; approvedFolders = r.approved } catch { note("pastas", error) }
         do { recoveries = try await db.recoveries(limit: 500) } catch { note("histórico", error) }
+        do { gone = try await db.goneExposures() } catch { note("skills que saíram de ferramentas", error) }
         do { logRows = try await db.recentLog(300) } catch { note("log", error) }
         if !failed.isEmpty { self.note("não foi possível ler: " + failed.joined(separator: "; ")) }   // acrescenta: nao apaga o aviso da acao
         await refreshBackups()

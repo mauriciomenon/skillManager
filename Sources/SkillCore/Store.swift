@@ -101,6 +101,7 @@ public extension Database {
             try exec("INSERT INTO stat_snapshot VALUES(?,?,?,?,?)",
                       [.text(now), .int(Int64(infos.count)), .int(Int64(broken)), .int(Int64(bad)), .int(Int64(tokens))])
             if let exposures {  // nil = nao re-escaneou exposicoes: mantem as existentes
+                try recordGoneExposures(exposures, infos: infos, now: now)   // o que saiu de uma ferramenta desde o ultimo scan: avisar
                 try exec("DELETE FROM exposure")
                 for e in exposures {
                     try exec("""

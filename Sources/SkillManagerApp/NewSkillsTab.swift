@@ -167,6 +167,7 @@ struct NewSkillsTab: View {
 
             section("Onde aparece (\(i.harnesses.count))") {
                 ToolChips(tools: i.harnesses, off: i.configOff)
+                OtherVersionsLine(model: model, item: i)
                 if let r = i.restrictedTo { Text("Restrita a: \(r.joined(separator: ", "))").font(.caption).foregroundStyle(skin.warn) }
                 if !i.misplacedTools.isEmpty { Text("Fora da regra em: \(i.misplacedTools.joined(separator: ", "))").font(.caption).foregroundStyle(skin.bad) }
             }

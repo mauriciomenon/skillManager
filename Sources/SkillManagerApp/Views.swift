@@ -412,6 +412,7 @@ struct DetailView: View {
 
             if let d = model.detail, !d.exposures.isEmpty {
                 group("Onde aparece (\(d.exposures.count))") {
+                    OtherVersionsLine(model: model, item: item)
                     ForEach(Array(d.exposures.enumerated()), id: \.offset) { _, e in
                         let link = e["mode"]?.string == "symlink"
                         HStack(alignment: .firstTextBaseline, spacing: 8) {

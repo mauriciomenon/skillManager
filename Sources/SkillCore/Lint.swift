@@ -130,6 +130,12 @@ public struct IssueGuide: Sendable, Equatable {
             .sorted { $0.name < $1.name }
     }
 
+    /// Outras versoes de `item` (mesma pasta, conteudo diferente) no inventario, para o detalhe avisar com discricao onde estao.
+    public static func otherVersions(of item: CatalogItem, in items: [CatalogItem]) -> [CatalogItem] {
+        guard item.kind != .plugin, !item.broken, let h = item.contentHash else { return [] }
+        return items.filter { $0.dir == item.dir && $0.kind != .plugin && !$0.broken && $0.contentHash != nil && $0.contentHash != h }
+    }
+
     /// Skills agrupadas pelo problema PRINCIPAL (o mais grave), do grupo maior ao menor; grupos "bad" primeiro.
     public static func groups(_ items: [CatalogItem]) -> [(code: String, items: [CatalogItem])] {
         Dictionary(grouping: items.filter { $0.topIssue != nil }, by: { $0.topIssue! })

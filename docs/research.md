@@ -112,6 +112,17 @@ Prova (`LockHashProof`): `git/trees/<hash>?recursive=1` aceita commit ou arvore;
 local deve ter (sem os excluidos). 1 chamada por hash, cache eterno em `lock_hash_proof`. Link simbolico no repo = sem prova (o CLI
 copia o conteudo do destino). Conferido contra o GitHub real nos 3 casos acima.
 
+## O que o `skills update` reescreve fora da pasta global (skills 1.7.2, 2026-10-19, conferido no cli.mjs)
+- `update` reinstala cada skill com `add <fonte> --skill <nome> -g -y`, SEM `-a`: com `-y` o alvo e `ensureUniversalAgents(
+  detectInstalledAgents())`, ou seja, toda ferramenta detectada (pasta de config existe).
+- Ferramenta "universal" (`skillsDir: ".agents/skills"`, 24 no catalogo, incluindo OpenCode e Droid) em modo global: o CLI so
+  escreve na pasta global e retorna; nunca toca `~/.config/opencode/skills` nem `~/.factory/skills`.
+- Ferramenta com pasta propria (Claude, Kiro, Qwen, Roo, Trae, Windsurf, Continue...): `createSymlink` faz `rm -r` na pasta REAL
+  em `<pasta da ferramenta>/<nome>` e poe um atalho. Copia identica nao perde nada; versao DIFERENTE some sem backup.
+  O app lista essas versoes na folha do update (`CLIOverwrite`) e, por padrao, guarda no lixo do app antes de rodar.
+- Remocao feita fora do app nao era lembrada (`tool_exclusion` so nascia de acoes do app). Agora o scan registra o que saiu de
+  uma ferramenta (`exposure_gone`) e o usuario decide: lembrar como retirada (o "Tirar de novo" passa a valer) ou dispensar.
+
 ## Como reverificar (read-only)
 - `swift run skillctl plan` (simulacao do reparo de links; nada e aplicado).
 - `swift run skillctl doctor [--baseline N]` (mesmo codigo do app, nao escreve nada; sai 1 se o lock nao estiver `.ok`).

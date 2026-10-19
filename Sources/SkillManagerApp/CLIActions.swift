@@ -9,6 +9,9 @@ struct CLIPlan: Identifiable {
     let command: SkillsCommands.Command
     let launcher: SkillsLauncher?
     let skew: [String: [String]]
+    /// Versoes DIFERENTES da pasta global que o comando apagaria em ferramentas com pasta propria (`CLIOverwrite`).
+    var atRisk: [CLIOverwrite.AtRisk] = []
+    var riskError: String?
     var commandLine: String { ((launcher?.argv ?? ["skills"]) + command.argv).joined(separator: " ") }
 }
 
@@ -33,12 +36,18 @@ extension Model {
     /// selecao de plugin, de copia de projeto ou de skill perdida com o mesmo nome removeria a skill errada.
     static func cliTargets(_ items: [CatalogItem]) -> [CatalogItem] { items.filter { $0.kind == .pure && $0.inDepot && !$0.broken } }
 
-    func proposeCLI(_ title: String, consequence: String, _ build: () throws -> SkillsCommands.Command) {
+    func proposeCLI(_ title: String, consequence: String, risk: Result<[CLIOverwrite.AtRisk], any Error>? = nil, _ build: () throws -> SkillsCommands.Command) {
         guard !running else { note("NADA foi feito: já há um comando do `skills` em execução; aguarde terminar e tente de novo"); return }   // dois comandos no mesmo lock = corrida
         do {
             let cmd = try build()
             cliReport = nil   // relatorio de um comando ANTERIOR nunca aparece no lugar deste plano (ele fica no Historico)
-            cliPlan = CLIPlan(title: title, consequence: consequence, command: cmd, launcher: installedLauncher ?? runnerLauncher, skew: SkillsCLI.versionSkew(launchers))
+            var plan = CLIPlan(title: title, consequence: consequence, command: cmd, launcher: installedLauncher ?? runnerLauncher, skew: SkillsCLI.versionSkew(launchers))
+            switch risk {
+            case .success(let r): plan.atRisk = r
+            case .failure(let e): plan.riskError = "\(e)"
+            case nil: break
+            }
+            cliPlan = plan
         } catch { status = "comando recusado: \(error)" }
     }
 
@@ -49,8 +58,16 @@ extension Model {
         if !items.isEmpty && names.isEmpty { note("nada a atualizar pelo CLI: só skills da pasta global com entrada no lock"); return }
         let skipped = items.count - names.count
         if !items.isEmpty && skipped > 0 { note("\(skipped) skill(s) ficaram de fora (sem entrada no lock ou fora da pasta global)") }
-        proposeCLI(names.isEmpty ? "Atualizar todas as skills do lock" : "Atualizar \(names.count) skill(s): \(names.joined(separator: ", "))",
-                   consequence: "Baixa a versão mais nova do repositório de origem e troca a pasta na pasta global. Só skills com entrada no lock podem ser atualizadas.") { try SkillsCommands.update(names: names) }
+        let lock = LockFile.standard()
+        Task {
+            // O `skills update` reinstala em TODA ferramenta detectada e apaga a pasta real que estiver la (CLIOverwrite). Disco fora da main.
+            let risk = await Task.detached(priority: .userInitiated) { () -> Result<[CLIOverwrite.AtRisk], any Error> in
+                Result { try CLIOverwrite.atRisk(names: names.isEmpty ? Array(try lock.entries().keys) : names, depot: lock.skillsDir) }
+            }.value
+            proposeCLI(names.isEmpty ? "Atualizar todas as skills do lock" : "Atualizar \(names.count) skill(s): \(names.joined(separator: ", "))",
+                       consequence: "Baixa a versão mais nova do repositório de origem e troca a pasta na pasta global. Só skills com entrada no lock podem ser atualizadas.",
+                       risk: risk) { try SkillsCommands.update(names: names) }
+        }
     }
 
     func removeSkills(_ items: [CatalogItem]) {
@@ -67,13 +84,20 @@ extension Model {
     }
 
     /// Executa pelo `GuardedRun`: confere o lock antes, guarda backup validado, roda, confere depois e restaura sozinho se o lock for destruido.
-    func runCLI(_ plan: CLIPlan, allowDownloading: Bool) {
+    func runCLI(_ plan: CLIPlan, allowDownloading: Bool, keepVersions: Bool = false) {
         guard !running else { status = "já há um comando do `skills` em execução"; cliPlan = nil; return }
         guard let l = plan.launcher, let db = databaseForCLI else { status = "nenhum lançador do `skills` encontrado"; cliPlan = nil; return }
         cliPlan = nil; running = true; status = "executando skills…"
         Task {
             defer { running = false }
             do {
+                // antes do comando: as versoes diferentes vao para o lixo do app (revalidadas); falhou = o comando NAO roda
+                var kept = 0
+                if keepVersions, !plan.atRisk.isEmpty {
+                    let risk = plan.atRisk
+                    kept = try await Task.detached(priority: .userInitiated) { try CLIOverwrite.keep(risk).count }.value
+                    await logSafely("info", "\(kept) versão(ões) diferente(s) guardada(s) no lixo do app antes do skills: \(risk.map(\.path).joined(separator: ", "))")
+                }
                 let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
                 // token do GitHub do ambiente: so se o usuario ligou em Skills > "Repassar GITHUB_TOKEN ao CLI" (padrao desligado)
                 let r = try await db.runSkills(plan.command, launcher: l, allowDownloading: allowDownloading, lock: .standard(), backup: backup, archive: StateBackup.skillArchive,
@@ -81,6 +105,7 @@ extension Model {
                 cliReport = CLIReport(title: plan.title, report: r, error: nil)
                 status = r.restored ? "lock destruído e restaurado automaticamente" : r.suspect ? "lock suspeito depois do comando" : r.output.succeeded ? "comando concluído" : r.output.timedOut ? "comando parado: tempo esgotado" : "comando saiu com \(r.output.exit)"
                 if !r.missingAfter.isEmpty { status += " — \(r.missingAfter.count) skill(s) sumiram depois do \(plan.command.argv.first ?? "comando"): \(r.missingAfter.map(\.name).joined(separator: ", ")) (veja Arquivo da skill)" }
+                if kept > 0 { status += " — \(kept) versão(ões) diferente(s) guardada(s) antes no lixo do app (aba Recuperação)" }
                 if let h = r.historyError { status += " — histórico não gravado: \(h)" }
                 if let e = r.restoreError { status = "LOCK DESTRUÍDO e a restauração automática FALHOU (\(e)); backup de antes: \(r.backup?.path ?? "?")" }
                 await rescanAfterAction()
@@ -109,6 +134,7 @@ struct CLIPlanSheet: View {
     let model: Model
     let plan: CLIPlan
     @State private var allowDownload = false
+    @State private var keepVersions = true
     @Environment(\.skin) private var skin
     @Environment(\.dismiss) private var dismiss
 
@@ -132,6 +158,20 @@ struct CLIPlanSheet: View {
                 Text("Atenção: há versões diferentes do CLI instaladas (\(plan.skew.map { "\($0.key): \($0.value.joined(separator: ", "))" }.joined(separator: " · "))). Quem escreve o lock importa.")
                     .font(.caption).foregroundStyle(skin.warn)
             }
+            if !plan.atRisk.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("O `skills` vai apagar \(plan.atRisk.count) versão(ões) diferente(s) da pasta global e pôr um atalho no lugar:", systemImage: "exclamationmark.triangle")
+                        .font(.callout).foregroundStyle(skin.warn).fixedSize(horizontal: false, vertical: true)
+                    ForEach(plan.atRisk.prefix(6)) { r in
+                        Text("• \(r.name) em \(r.tools.joined(separator: ", "))\(r.hash == nil ? " (ilegível)" : "")").font(.caption).textSelection(.enabled).help(r.path)
+                    }
+                    if plan.atRisk.count > 6 { Text("e mais \(plan.atRisk.count - 6)").font(.caption).foregroundStyle(skin.muted) }
+                    Toggle(isOn: $keepVersions) { Text("Guardar antes no lixo do app (dá para recuperar em Recuperação)").font(.callout) }
+                }
+            }
+            if let e = plan.riskError {
+                Text("Não deu para conferir se o `skills` vai apagar versões em outras ferramentas: \(e)").font(.caption).foregroundStyle(skin.warn)
+            }
             if needsDownloadConfirm {
                 Toggle(isOn: $allowDownload) { Text("Permitir baixar e executar código da rede (\(plan.launcher?.origin ?? "runner")). \(plan.launcher?.note ?? "")").font(.callout) }
             }
@@ -139,7 +179,7 @@ struct CLIPlanSheet: View {
             HStack {
                 Spacer()
                 Button("Cancelar", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Executar") { model.runCLI(plan, allowDownloading: allowDownload); dismiss() }
+                Button("Executar") { model.runCLI(plan, allowDownloading: allowDownload, keepVersions: keepVersions); dismiss() }
                     .keyboardShortcut(.defaultAction).disabled(plan.launcher == nil || (needsDownloadConfirm && !allowDownload))
             }
         }
