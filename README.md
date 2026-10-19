@@ -107,7 +107,8 @@ desligou na config.
 Skill instalada pelo `skills` numa ferramenta so (pasta real dentro dela) aparece em **Fora da pasta global**: nao e perdida;
 **Copiar para a pasta global...** e opcional e pede confirmacao. "Perdida" e so a que deixou um atalho quebrado com o nome dela.
 Skill que saiu de uma ferramenta fora do app aparece no painel de problemas em **Sairam de ferramentas desde o ultimo scan**:
-**Lembrar** (vira retirada; se voltar, o app propoe tirar de novo) ou **Dispensar**. O app nao desfaz nada sozinho.
+**Recolocar** (foi engano: atalho da pasta global de volta, revisado e com desfazer), **Lembrar** (vira retirada; se voltar,
+o app propoe tirar de novo) ou **Dispensar**. O app nao desfaz nada sozinho.
 
 ### Aba Atualizacoes
 

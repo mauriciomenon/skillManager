@@ -12,8 +12,9 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versoes se
   ferramentas com pasta propria (Claude, Kiro, Roo, Windsurf...) e, por padrao, guarda essas pastas no lixo do app antes de rodar.
   Antes elas sumiam sem backup.
 - Quando uma skill sai de uma ferramenta fora do app (a mao, por outro app ou por acidente), o painel de problemas mostra
-  "Sairam de ferramentas desde o ultimo scan". Voce decide: **Lembrar** (se o `skills update` recolocar, o app propoe tirar de
-  novo) ou **Dispensar**.
+  "Sairam de ferramentas desde o ultimo scan". Voce decide: **Recolocar** (atalho da pasta global de volta, com plano e
+  desfazer), **Lembrar** (se o `skills update` recolocar, o app propoe tirar de novo) ou **Dispensar**. Vale tambem quando a
+  ultima skill da ferramenta sai; o que o proprio app tirou (desfazer, remover atalho, lixo do app) nao vira aviso.
 - O detalhe da skill mostra, discretamente, "Outra versao em: ..." quando a mesma skill existe com outro conteudo em outra
   ferramenta, com **Comparar...**.
 

@@ -54,6 +54,40 @@ private func skill(_ root: URL, _ name: String, body: String = "corpo") throws {
     #expect(try await db.goneExposures().isEmpty)
 }
 
+/// Foi acidente: "Recolocar" poe o atalho da pasta global de volta (plano, aplicar, desfazer). O desfazer do app nao vira aviso.
+@Test func goneSkillCanBeReplacedAndAppUndoIsNotReported() async throws {
+    let fm = FileManager.default
+    let home = tmp(), depot = home.appendingPathComponent(".agents/skills")
+    let lock = LockFile(url: home.appendingPathComponent(".agents/.skill-lock.json"), skillsDir: depot)
+    let aug = home.appendingPathComponent(".augment/skills"), bob = home.appendingPathComponent(".bob/skills")
+    try skill(depot, "sec")
+    for r in [aug, bob] {
+        try fm.createDirectory(at: r, withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: r.appendingPathComponent("sec"), withDestinationURL: depot.appendingPathComponent("sec"))
+    }
+    let db = try Database(path: ":memory:")
+    func scan() async throws {
+        let r = SkillScanner.inspect(StandardRoots.all(home: home, lock: lock))
+        try await db.ingest(r.infos, origins: [:], lock: LockFile.Snapshot(version: 3, entries: [:]), exposures: r.exposures)
+    }
+    try await scan()
+    try fm.removeItem(at: aug.appendingPathComponent("sec"))          // apagado fora do app
+    try await scan()
+    let gone = try await db.goneExposures()
+    #expect(gone.map(\.tool) == ["augment"])
+
+    let r = try await db.planReplaceGone(gone + [GoneExposure(dir: "sumiu", kind: .pure, tool: "bob", path: "/x/sumiu", goneAt: "")], lock: lock, home: home)
+    #expect(r.plan.steps.map(\.path) == [aug.appendingPathComponent("sec").path])
+    #expect(r.plan.refused.map(\.why) == [.targetMissing])            // fora da pasta global: nunca recria copia
+    #expect(try await db.applyLinks(r.plan, lock: lock, home: home).applied.count == 1)
+    try await scan()
+    #expect(try await db.goneExposures().isEmpty)                      // voltou: o aviso some
+
+    try await db.undoLastLinkBatch(lock: lock, home: home)             // o proprio app tirou: o diario explica, sem aviso
+    try await scan()
+    #expect(try await db.goneExposures().isEmpty)
+}
+
 @Test func ruleRemovalAndUninstalledToolAreNotReported() async throws {
     let home = tmp(), depot = home.appendingPathComponent(".agents/skills"), droid = home.appendingPathComponent(".factory/skills")
     try skill(depot, "x"); try skill(droid, "x", body: "outra"); try skill(droid, "w", body: "outra")

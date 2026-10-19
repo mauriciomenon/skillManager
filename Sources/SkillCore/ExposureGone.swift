@@ -20,9 +20,13 @@ extension Database {
             guard let d = r["dir_name"]?.string, let k = r["kind"]?.string, let t = r["tool"]?.string, present.contains(key(k, d, t)) else { continue }
             try exec("DELETE FROM exposure_gone WHERE dir_name=? AND kind=? AND tool=?", [.text(d), .text(k), .text(t)])
         }
-        // A ferramenta continua sendo vista (raiz sumida inteira = ferramenta desinstalada, nao "tirou uma skill") e a skill continua
+        // A ferramenta continua instalada (raiz sumida inteira = ferramenta desinstalada, nao "tirou uma skill") e a skill continua
         // existindo em algum lugar (sumiu de tudo = desinstalada).
-        let liveTools = Set(new.map(\.tool))
+        // pasta da ferramenta ainda existe (vazia conta: a ultima skill saiu); nao basta "ainda tem skill"
+        func rootAlive(_ path: String) -> Bool {
+            var isDir: ObjCBool = false
+            return FileManager.default.fileExists(atPath: URL(fileURLWithPath: path).deletingLastPathComponent().path, isDirectory: &isDir) && isDir.boolValue
+        }
         let liveDirs = Set(infos.filter { $0.realPath != nil }.map(\.dirName)).union(new.filter { $0.realPath != nil }.map(\.targetDir))
         let excluded = Set(try query("SELECT dir_name, kind, tool FROM tool_exclusion").compactMap { r -> String? in
             guard let d = r["dir_name"]?.string, let k = r["kind"]?.string, let t = r["tool"]?.string else { return nil }
@@ -35,10 +39,16 @@ extension Database {
         let depots = Set(try query("SELECT path FROM exposure WHERE tool='agents'").compactMap {
             $0["path"]?.string.map { URL(fileURLWithPath: $0).deletingLastPathComponent().resolvingSymlinksInPath().path }
         })
+        // Saida feita PELO APP (desfazer de um "ligar", remover atalho, mandar ao lixo do app) nao e mudanca de fora: o diario explica.
+        // ponytail: sem recorte por data (o desfazer nao grava quando foi); um caminho que o app ja tirou uma vez nao avisa mais.
+        let byApp = Set(try query("""
+            SELECT evidence AS p FROM recovery_history WHERE (kind='link-create' AND result='undone') OR (kind='link-remove' AND result='applied')
+            UNION SELECT source_path AS p FROM recovery_history WHERE kind LIKE 'trash-%' AND result='applied'
+            """).compactMap { $0["p"]?.string })
         for r in try query("SELECT skill_dir, target_dir, tool, path FROM exposure WHERE scope='global' AND kind='pure' AND real_path IS NOT NULL AND tool<>'agents'") {
             guard let d = r["skill_dir"]?.string, let t = r["tool"]?.string, let p = r["path"]?.string else { continue }
             let target = r["target_dir"]?.string ?? d
-            guard !present.contains(key("pure", d, t)), liveTools.contains(t), liveDirs.contains(target), !excluded.contains(key("pure", d, t)) else { continue }
+            guard !present.contains(key("pure", d, t)), !byApp.contains(p), rootAlive(p), liveDirs.contains(target), !excluded.contains(key("pure", d, t)) else { continue }
             // fora da regra "so estas ferramentas": sair dali e a regra funcionando, nao algo a perguntar
             if let only = compat["pure/\(d)"], !only.contains(String(t.split(separator: ":").first ?? Substring(t))) { continue }
             if depots.contains(URL(fileURLWithPath: p).deletingLastPathComponent().resolvingSymlinksInPath().path) { continue }
@@ -51,6 +61,26 @@ extension Database {
         try query("SELECT dir_name, kind, tool, path, gone_at FROM exposure_gone ORDER BY gone_at DESC, dir_name, tool").compactMap { r in
             guard let d = r["dir_name"]?.string, let t = r["tool"]?.string, let p = r["path"]?.string else { return nil }
             return GoneExposure(dir: d, kind: SkillKind(rawValue: r["kind"]?.string ?? "pure") ?? .pure, tool: t, path: p, goneAt: r["gone_at"]?.string ?? "")
+        }
+    }
+
+    /// "Recolocar" (foi acidente ou app intrometido): atalho da pasta global de volta na ferramenta, pelo plano de sempre (aprovacao,
+    /// revalidacao, desfazer). Nunca recria copia: sem a pasta na pasta global, o conteudo so existia ali e o passo e recusado.
+    /// O aviso some sozinho no proximo scan, quando a skill aparece de novo na ferramenta.
+    public func planReplaceGone(_ gone: [GoneExposure], lock: LockFile = .standard(), home: URL = FileManager.default.homeDirectoryForCurrentUser) throws -> (plan: LinkPlan, items: [CatalogItem]) {
+        try withAllowedRoots(lock: lock, home: home) {
+            let depot = try catalog().filter(\.inDepot)
+            var plan = LinkPlan(), items: [CatalogItem] = [], seen = Set<String>()
+            for g in gone {
+                guard let i = depot.first(where: { $0.dir == g.dir && $0.kind == g.kind }) else {
+                    plan.refused.append(.init(path: g.path, why: .targetMissing)); continue
+                }
+                let p = try planToolLinks(i, add: [g.tool], remove: [], lock: lock, home: home)
+                plan.steps += p.steps.filter { seen.insert(Self.canonicalLinkKey($0.path)).inserted }
+                plan.refused += p.refused
+                if !items.contains(where: { $0.id == i.id }) { items.append(i) }
+            }
+            return (plan, items)
         }
     }
 
