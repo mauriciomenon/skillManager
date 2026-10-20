@@ -172,6 +172,9 @@ import SkillCore
         }
     }
     var pending: Pending?
+    /// O encolhimento pendente veio de um scan em que o usuario JA aceitou a pasta global vazia: o segundo aceite leva o primeiro junto
+    /// (senao o scan voltava a ser recusado por "vazio" e o usuario ficava num laco).
+    private var shrinkFollowsEmptyAccept = false
 
     // MARK: Derivados (puros, baratos: a lista e de poucos milhares)
     /// Lista do meio. CACHEADA: so refiltra/reordena quando muda alguma entrada (antes: a cada leitura, varias vezes por desenho).
@@ -245,7 +248,7 @@ import SkillCore
         do {
             switch p {
             case .acceptLockBaseline(let n): try await db.acceptLockBaseline(count: n); await rescan()
-            case .acceptInventoryShrink(_, let to): await rescan(shrinkApprovedTo: to)
+            case .acceptInventoryShrink(_, let to): await rescan(shrinkApprovedTo: to, acceptEmpty: shrinkFollowsEmptyAccept)
             case .acceptEmptyDepot: await rescan(acceptEmpty: true)
             }
             await logSafely("info", "usuario aceitou: \(p)")
@@ -472,9 +475,10 @@ import SkillCore
             switch outcome {
             case .applied(let n):
                 // Uma linha por scan no log ciclico (antes so erros entravam e o log parecia quebrado de tao vazio).
+                var logFailed = ""
                 do { try await db.log("info", "scan: \(fresh.count) skills (\(n) caminhos), \(fresh.filter { $0.health != .ok }.count) com problema, \(fresh.filter(\.broken).count) atalhos quebrados" + (s.backupError.map { " — backup falhou: \($0)" } ?? "")) }
-                catch { status = "log falhou: \(error)" }
-                status = "\(n) skills" + (s.backupError.map { " — BACKUP DO LOCK FALHOU: \($0)" } ?? "")  // sem tela de log ainda: nao esconder
+                catch { logFailed = " — log falhou: \(error)" }   // antes era sobrescrito logo abaixo
+                status = "\(n) skills" + (s.backupError.map { " — BACKUP DO LOCK FALHOU: \($0)" } ?? "") + logFailed  // sem tela de log ainda: nao esconder
                 pending = nil
             case .suspectLock(let why, _):
                 status = Self.lockAdvice(why)
@@ -497,7 +501,9 @@ import SkillCore
             guard gen == generation else { return }
             switch refused {
             case .empty: status = "scan vazio recusado (deposito vazio ou desmontado?) — mostrando ultimo estado"; pending = .acceptEmptyDepot(from: items.count)
-            case .shrink(let a, let b): status = "inventario cairia de \(a) para \(b) — mostrando ultimo estado"; pending = .acceptInventoryShrink(from: a, to: b)
+            case .shrink(let a, let b):
+                status = "inventario cairia de \(a) para \(b) — mostrando ultimo estado"; pending = .acceptInventoryShrink(from: a, to: b)
+                shrinkFollowsEmptyAccept = acceptEmpty
             }
         } catch {
             do { try await db.log("error", "rescan falhou: \(error)") } catch let e { NSLog("SkillManager: log falhou (%@): rescan", "\(e)") }

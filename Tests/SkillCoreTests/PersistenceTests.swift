@@ -118,15 +118,79 @@ private func skill(_ root: URL, _ name: String, body: String = "corpo") throws {
     let risk = try CLIOverwrite.atRisk(names: ["x", "y", "z"], depot: depot, harnesses: specs, home: home, env: [:])
     #expect(risk.map { "\($0.name)@\($0.tools)" } == [#"x@["droid"]"#])
 
+    // clone git com a mesma arvore da pasta global: o hash ignora `.git`, mas o CLI apagaria os commits locais
+    try skill(droid, "y")
+    try FileManager.default.createDirectory(at: droid.appendingPathComponent("y/.git"), withIntermediateDirectories: true)
+    #expect(try CLIOverwrite.atRisk(names: ["y"], depot: depot, harnesses: specs, home: home, env: [:]).map(\.name) == ["y"])
+    try FileManager.default.removeItem(at: droid.appendingPathComponent("y/.git"))
+
+    // pasta real que apareceu depois do aviso mostrado: o usuario nao a viu
+    try skill(droid, "w", body: "nova")
+    try skill(depot, "w")
+    #expect(try CLIOverwrite.appearedSince(risk, names: ["x", "w"], depot: depot, harnesses: specs, home: home, env: [:]).map(\.name) == ["w"])
+    try FileManager.default.removeItem(at: droid.appendingPathComponent("w"))
+
     // mudou depois do aviso: recusa, nada sai do lugar
     try Data("editada".utf8).write(to: droid.appendingPathComponent("x/extra.md"))
     let trash = home.appendingPathComponent("trash")
-    #expect(throws: CLIOverwrite.Changed.self) { try CLIOverwrite.keep(risk, trash: trash) }
+    #expect(throws: CLIOverwrite.Changed.self) { try CLIOverwrite.keep(risk, trash: trash, depot: depot) }
     #expect(FileManager.default.fileExists(atPath: droid.appendingPathComponent("x/SKILL.md").path))
 
     // com o aviso em dia: vai para o lixo do app, com diario (Devolver)
     let fresh = try CLIOverwrite.atRisk(names: ["x"], depot: depot, harnesses: specs, home: home, env: [:])
-    let moved = try CLIOverwrite.keep(fresh, trash: trash)
+    let moved = try CLIOverwrite.keep(fresh, trash: trash, depot: depot)
     #expect(moved.count == 1 && !FileManager.default.fileExists(atPath: droid.appendingPathComponent("x").path))
     #expect(try AppTrash.pending(root: trash).map(\.from) == [droid.appendingPathComponent("x").path])
+
+    // o CLI NAO reinstalou (skill ja em dia): a copia do usuario volta ao lugar, nao fica a ferramenta sem a skill
+    let g = CLIOverwrite.giveBack(moved, trash: trash, depot: depot)
+    #expect(g.back == [droid.appendingPathComponent("x").path] && g.stayed.isEmpty && g.failed.isEmpty)
+    #expect(try String(contentsOf: droid.appendingPathComponent("x/SKILL.md"), encoding: .utf8).contains("versao do droid"))
+
+    // o CLI reinstalou (atalho no lugar): a versao antiga fica no lixo, com Devolver
+    let again = try CLIOverwrite.keep(try CLIOverwrite.atRisk(names: ["x"], depot: depot, harnesses: specs, home: home, env: [:]), trash: trash, depot: depot)
+    try FileManager.default.createSymbolicLink(at: droid.appendingPathComponent("x"), withDestinationURL: depot.appendingPathComponent("x"))
+    let g2 = CLIOverwrite.giveBack(again, trash: trash, depot: depot)
+    #expect(g2.stayed == [droid.appendingPathComponent("x").path] && g2.back.isEmpty)
+}
+
+/// Cursor/Codex (19/10): raiz de ferramenta ilegivel nao faz a skill virar orfa; so "nao existe" conta como ausente.
+@Test func unreadableToolRootIsNotAbsent() throws {
+    let fm = FileManager.default
+    let root = tmp().appendingPathComponent("tool")
+    try skill(root, "solo")
+    #expect(LockFile.realDir("solo", in: [root]))
+    #expect(!LockFile.realDir("nao-existe", in: [root]))
+    try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: root.path)
+    defer { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: root.path) }
+    #expect(LockFile.realDir("solo", in: [root]))              // permissao negada != ausente
+}
+
+/// Codex (19/10): atalho com nome diferente do destino (`augment/bar -> agents/foo`): Recolocar nao o refaz, nem instala outra skill `bar`.
+@Test func replaceNeverGuessesAnAliasTarget() async throws {
+    let home = tmp(), depot = home.appendingPathComponent(".agents/skills")
+    let lock = LockFile(url: home.appendingPathComponent(".agents/.skill-lock.json"), skillsDir: depot)
+    try skill(depot, "foo"); try skill(depot, "bar", body: "outra skill")
+    let db = try Database(path: ":memory:")
+    let r = SkillScanner.inspect(StandardRoots.all(home: home, lock: lock))
+    try await db.ingest(r.infos, origins: [:], lock: LockFile.Snapshot(version: 3, entries: [:]), exposures: r.exposures)
+    let alias = GoneExposure(dir: "bar", kind: .pure, tool: "augment", path: "/x/bar", goneAt: "", target: "foo")
+    #expect(alias.isAlias)
+    let p = try await db.planReplaceGone([alias], lock: lock, home: home)
+    #expect(p.plan.steps.isEmpty && p.plan.refused.count == 1)
+}
+
+/// Codex (19/10): pasta de ferramenta que e atalho para uma SUBPASTA da pasta global nunca entra no aviso nem e movida.
+@Test func toolFolderInsideDepotIsNeverAtRiskNorMoved() throws {
+    let home = tmp(), depot = home.appendingPathComponent(".agents/skills")
+    try skill(depot.appendingPathComponent("container"), "x", body: "dentro do deposito")
+    try skill(depot, "x", body: "outra")
+    let augment = home.appendingPathComponent(".augment/skills")
+    try FileManager.default.createDirectory(at: augment.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(at: augment, withDestinationURL: depot.appendingPathComponent("container"))
+    let specs = [HarnessSpec(id: "augment", name: "Augment", projectDir: ".augment/skills", global: .home(".augment/skills"))]
+    #expect(try CLIOverwrite.atRisk(names: ["x"], depot: depot, harnesses: specs, home: home, env: [:]).isEmpty)
+    let forged = CLIOverwrite.AtRisk(name: "x", tools: ["augment"], path: augment.appendingPathComponent("x").path, hash: try GitTree.sha(of: augment.appendingPathComponent("x")))
+    #expect(throws: CLIOverwrite.Changed.self) { try CLIOverwrite.keep([forged], trash: home.appendingPathComponent("trash"), depot: depot) }
+    #expect(FileManager.default.fileExists(atPath: depot.appendingPathComponent("container/x/SKILL.md").path))
 }

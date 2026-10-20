@@ -1,4 +1,4 @@
-# Estado da implementacao (2026-10-16, versao 0.2.5)
+# Estado da implementacao (2026-10-19, versao 0.2.6)
 
 Legenda: **feito** = existe, testado e visto no app - **parcial** = existe mas incompleto - **falta** = nao existe.
 Visao geral e uso: `README.md`; mudancas: `CHANGELOG.md`. A UI e verificada a mao no app empacotado (`scripts/package_app.sh`).
@@ -6,7 +6,14 @@ Visao geral e uso: `README.md`; mudancas: `CHANGELOG.md`. A UI e verificada a ma
 ## Resumo (16/10)
 - **Revisao 11 (16/10, 0.2.5):** 6 modelos + red team + desempenho; correcoes de seguranca do SKILL.md, restaurar config, confine,
   editor, tempo esgotado, `acceptEmpty`, acoes em dobro. Memoria medida: sem vazamento. Detalhe e o que falta (P-17): REPORT secao 4.
-- **Publicado:** 0.2.5 no GitHub (tag `v0.2.5`) e instalada em /Applications. Zip da release = so o `.app` (sem dado pessoal,
+- **19/10 (0.2.6, persistencia):** mudancas feitas fora do app (a mao, outro app, acidente) viram aviso, nunca desfazer sozinho; o
+  usuario decide. (1) antes de `skills update`, a folha lista as pastas reais diferentes que o CLI apagaria em ferramentas nao
+  universais e as guarda no lixo do app (OpenCode e Droid sao universais: o CLI nunca escreve la, conferido no `cli.mjs` 1.7.2);
+  (2) painel "Sairam de ferramentas": Recolocar (atalho, com plano e desfazer), Lembrar (vira retirada) ou Dispensar; o que o proprio
+  app tirou nao avisa; (3) "Outra versao em" no detalhe. P-17 fechada; `acceptEmpty` nao libera mais o encolhimento do resto; falha
+  do log do scan aparece na barra. Descartados do omp: grade recalculando por scan (1x por scan) e linha de orcamento (~700 itens).
+  201 testes. Visto na tela so o aviso (banco); Recolocar/desfazer na tela ficam para o usuario.
+- **Publicado:** 0.2.6 no GitHub (tag `v0.2.6`) e instalada em /Applications. Zip da release = so o `.app` (sem dado pessoal,
   banco ou pasta de IA); desde a 0.2.4 o binario sai sem simbolos de depuracao (`strip -S -x`), sem caminho da maquina.
 - **15/10:** teste de tela em HOME isolado + duas cacas de falhas (corrigidas; lista no CHANGELOG 0.2.2: backups do lock podados, lixo/desfazer,
   editores de config, janelas da interface nova, CLI/lock). Claude por projeto. Token do GitHub desligado por padrao.

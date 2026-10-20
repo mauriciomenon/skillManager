@@ -12,6 +12,7 @@ struct CLIPlan: Identifiable {
     /// Versoes DIFERENTES da pasta global que o comando apagaria em ferramentas com pasta propria (`CLIOverwrite`).
     var atRisk: [CLIOverwrite.AtRisk] = []
     var riskError: String?
+    var riskNames: [String] = []   // as skills conferidas: o `runCLI` confere de novo antes de guardar
     var commandLine: String { ((launcher?.argv ?? ["skills"]) + command.argv).joined(separator: " ") }
 }
 
@@ -36,12 +37,13 @@ extension Model {
     /// selecao de plugin, de copia de projeto ou de skill perdida com o mesmo nome removeria a skill errada.
     static func cliTargets(_ items: [CatalogItem]) -> [CatalogItem] { items.filter { $0.kind == .pure && $0.inDepot && !$0.broken } }
 
-    func proposeCLI(_ title: String, consequence: String, risk: Result<[CLIOverwrite.AtRisk], any Error>? = nil, _ build: () throws -> SkillsCommands.Command) {
+    func proposeCLI(_ title: String, consequence: String, risk: Result<[CLIOverwrite.AtRisk], any Error>? = nil, riskNames: [String] = [], _ build: () throws -> SkillsCommands.Command) {
         guard !running else { note("NADA foi feito: já há um comando do `skills` em execução; aguarde terminar e tente de novo"); return }   // dois comandos no mesmo lock = corrida
         do {
             let cmd = try build()
             cliReport = nil   // relatorio de um comando ANTERIOR nunca aparece no lugar deste plano (ele fica no Historico)
             var plan = CLIPlan(title: title, consequence: consequence, command: cmd, launcher: installedLauncher ?? runnerLauncher, skew: SkillsCLI.versionSkew(launchers))
+            plan.riskNames = riskNames
             switch risk {
             case .success(let r): plan.atRisk = r
             case .failure(let e): plan.riskError = "\(e)"
@@ -61,12 +63,15 @@ extension Model {
         let lock = LockFile.standard()
         Task {
             // O `skills update` reinstala em TODA ferramenta detectada e apaga a pasta real que estiver la (CLIOverwrite). Disco fora da main.
-            let risk = await Task.detached(priority: .userInitiated) { () -> Result<[CLIOverwrite.AtRisk], any Error> in
-                Result { try CLIOverwrite.atRisk(names: names.isEmpty ? Array(try lock.entries().keys) : names, depot: lock.skillsDir) }
+            let checked = await Task.detached(priority: .userInitiated) { () -> (names: [String], risk: Result<[CLIOverwrite.AtRisk], any Error>) in
+                do {
+                    let all = names.isEmpty ? Array(try lock.entries().keys) : names
+                    return (all, Result { try CLIOverwrite.atRisk(names: all, depot: lock.skillsDir) })
+                } catch { return ([], .failure(error)) }
             }.value
             proposeCLI(names.isEmpty ? "Atualizar todas as skills do lock" : "Atualizar \(names.count) skill(s): \(names.joined(separator: ", "))",
                        consequence: "Baixa a versão mais nova do repositório de origem e troca a pasta na pasta global. Só skills com entrada no lock podem ser atualizadas.",
-                       risk: risk) { try SkillsCommands.update(names: names) }
+                       risk: checked.risk, riskNames: checked.names) { try SkillsCommands.update(names: names) }
         }
     }
 
@@ -80,7 +85,7 @@ extension Model {
 
     func installSkill(source: String) {
         installing = false
-        proposeCLI("Instalar \(source)", consequence: "Baixa o repositório e instala na pasta global, com links para as ferramentas. Código de terceiros: confira a origem.") { try SkillsCommands.add(source: source) }
+        proposeCLI("Instalar \(source)", consequence: "Baixa o repositório e instala na pasta global, com links para as ferramentas. Código de terceiros: confira a origem. ATENÇÃO: se uma ferramenta com pasta própria (Claude, Kiro, Roo, Windsurf...) já tiver uma skill de mesmo nome e conteúdo diferente, o `skills` a substitui sem backup. O app só sabe os nomes depois do download; se tiver versão sua para guardar, copie-a antes.") { try SkillsCommands.add(source: source) }
     }
 
     /// Executa pelo `GuardedRun`: confere o lock antes, guarda backup validado, roda, confere depois e restaura sozinho se o lock for destruido.
@@ -90,13 +95,29 @@ extension Model {
         cliPlan = nil; running = true; status = "executando skills…"
         Task {
             defer { running = false }
+            var moved: [CLIOverwrite.Moved] = []
+            // O `skills update` so reinstala quem tem atualizacao: o que ele nao substituiu volta ao lugar (comando rodou ou nao).
+            func giveBack() async -> String {
+                guard !moved.isEmpty else { return "" }
+                let m = moved; moved = []
+                let g = await Task.detached(priority: .userInitiated) { CLIOverwrite.giveBack(m) }.value
+                await logSafely("info", "versões guardadas antes do skills: \(g.back.count) devolvida(s) (o comando não as substituiu), \(g.stayed.count) ficaram no lixo, \(g.failed.count) não devolvidas")
+                var s = ""
+                if !g.stayed.isEmpty { s += " — \(g.stayed.count) versão(ões) diferente(s) guardada(s) no lixo do app (aba Recuperação)" }
+                if !g.back.isEmpty { s += " — \(g.back.count) devolvida(s) ao lugar (o comando não as substituiu)" }
+                if !g.failed.isEmpty { s += " — \(g.failed.count) não voltaram sozinhas: estão no lixo do app (Recuperação, Devolver)" }
+                return s
+            }
             do {
                 // antes do comando: as versoes diferentes vao para o lixo do app (revalidadas); falhou = o comando NAO roda
-                var kept = 0
                 if keepVersions, !plan.atRisk.isEmpty {
-                    let risk = plan.atRisk
-                    kept = try await Task.detached(priority: .userInitiated) { try CLIOverwrite.keep(risk).count }.value
-                    await logSafely("info", "\(kept) versão(ões) diferente(s) guardada(s) no lixo do app antes do skills: \(risk.map(\.path).joined(separator: ", "))")
+                    let risk = plan.atRisk, names = plan.riskNames, depot = LockFile.standard().skillsDir
+                    moved = try await Task.detached(priority: .userInitiated) {
+                        // pasta real que apareceu depois de a folha abrir: o usuario nao a viu, o comando nao roda
+                        if let n = try CLIOverwrite.appearedSince(risk, names: names, depot: depot).first { throw CLIOverwrite.Changed(path: n.path) }
+                        return try CLIOverwrite.keep(risk, depot: depot)
+                    }.value
+                    await logSafely("info", "\(moved.count) versão(ões) diferente(s) guardada(s) no lixo do app antes do skills: \(risk.map(\.path).joined(separator: ", "))")
                 }
                 let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
                 // token do GitHub do ambiente: so se o usuario ligou em Skills > "Repassar GITHUB_TOKEN ao CLI" (padrao desligado)
@@ -105,13 +126,13 @@ extension Model {
                 cliReport = CLIReport(title: plan.title, report: r, error: nil)
                 status = r.restored ? "lock destruído e restaurado automaticamente" : r.suspect ? "lock suspeito depois do comando" : r.output.succeeded ? "comando concluído" : r.output.timedOut ? "comando parado: tempo esgotado" : "comando saiu com \(r.output.exit)"
                 if !r.missingAfter.isEmpty { status += " — \(r.missingAfter.count) skill(s) sumiram depois do \(plan.command.argv.first ?? "comando"): \(r.missingAfter.map(\.name).joined(separator: ", ")) (veja Arquivo da skill)" }
-                if kept > 0 { status += " — \(kept) versão(ões) diferente(s) guardada(s) antes no lixo do app (aba Recuperação)" }
+                status += await giveBack()
                 if let h = r.historyError { status += " — histórico não gravado: \(h)" }
                 if let e = r.restoreError { status = "LOCK DESTRUÍDO e a restauração automática FALHOU (\(e)); backup de antes: \(r.backup?.path ?? "?")" }
                 await rescanAfterAction()
             } catch {
                 cliReport = CLIReport(title: plan.title, report: nil, error: Self.explain(error))
-                status = "comando não executado"
+                status = "comando não executado" + (await giveBack())
             }
         }
     }
@@ -170,7 +191,7 @@ struct CLIPlanSheet: View {
                 }
             }
             if let e = plan.riskError {
-                Text("Não deu para conferir se o `skills` vai apagar versões em outras ferramentas: \(e)").font(.caption).foregroundStyle(skin.warn)
+                Text("Não deu para conferir se o `skills` vai apagar versões em outras ferramentas, então o comando ficou desligado: \(e)").font(.caption).foregroundStyle(skin.warn)
             }
             if needsDownloadConfirm {
                 Toggle(isOn: $allowDownload) { Text("Permitir baixar e executar código da rede (\(plan.launcher?.origin ?? "runner")). \(plan.launcher?.note ?? "")").font(.callout) }
@@ -180,7 +201,7 @@ struct CLIPlanSheet: View {
                 Spacer()
                 Button("Cancelar", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Executar") { model.runCLI(plan, allowDownloading: allowDownload, keepVersions: keepVersions); dismiss() }
-                    .keyboardShortcut(.defaultAction).disabled(plan.launcher == nil || (needsDownloadConfirm && !allowDownload))
+                    .keyboardShortcut(.defaultAction).disabled(plan.launcher == nil || plan.riskError != nil || (needsDownloadConfirm && !allowDownload))
             }
         }
         .padding(20).frame(width: 560).modifier(Themed(skin: skin))

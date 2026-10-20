@@ -231,6 +231,10 @@ public actor Database {
         CREATE TABLE exposure_gone (dir_name TEXT NOT NULL, kind TEXT NOT NULL, tool TEXT NOT NULL, path TEXT NOT NULL, gone_at TEXT NOT NULL,
                                     PRIMARY KEY (dir_name, kind, tool));
         """,
+        // v12: atalho com nome diferente da pasta que aponta (alias): o Recolocar precisa saber o destino. '' = linha antiga (nome = destino)
+        """
+        ALTER TABLE exposure_gone ADD COLUMN target_dir TEXT NOT NULL DEFAULT '';
+        """,
         // (approved_root.kind: 'candidate' | 'project'. Nunca termine uma migracao com comentario `--`: o runner concatena
         // `; PRAGMA user_version=N; COMMIT;` na mesma linha e o comentario engoliria o COMMIT.)
     ]

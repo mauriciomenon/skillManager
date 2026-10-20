@@ -98,6 +98,22 @@ import Testing
     await #expect(throws: ScanRefused.shrink(from: 52, to: 11)) { try await db.ingest(few, origins: [:], acceptEmpty: true) }
 }
 
+/// Aceitar o deposito vazio nao libera os plugins sumirem junto; com os plugins intactos, o aceite passa.
+@Test func acceptEmptyDoesNotCoverVanishedPlugins() async throws {
+    let fm = FileManager.default
+    let dir = fm.temporaryDirectory.appendingPathComponent("ae12-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: dir) }
+    let big = dir.appendingPathComponent("big"), plug = dir.appendingPathComponent("plug")
+    for (b, n) in [(big, 12), (plug, 40)] { for i in 0..<n {
+        let d = b.appendingPathComponent("s\(i)"); try fm.createDirectory(at: d, withIntermediateDirectories: true)
+        try Data("---\nname: s\(i)\ndescription: d\n---\n".utf8).write(to: d.appendingPathComponent("SKILL.md")) } }
+    let all = SkillScanner.scan([Root(tool: "agents", url: big), Root(tool: "x", url: plug, kind: .plugin)])
+    let db = try Database(path: ":memory:")
+    try await db.ingest(all, origins: [:])
+    await #expect(throws: ScanRefused.shrink(from: 40, to: 0)) { try await db.ingest([], origins: [:], acceptEmpty: true) }
+    try await db.ingest(all.filter { $0.tool != "agents" }, origins: [:], acceptEmpty: true)   // so o deposito esvaziou
+}
+
 /// Revisao 11: a copia de backup de uma config (que pode ter chave de API) fica so para o usuario.
 @Test func backupCopiesArePrivate() throws {
     let fm = FileManager.default

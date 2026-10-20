@@ -66,7 +66,7 @@ struct GoneCard: View {
         }
     }
 
-    private func inDepot(_ g: GoneExposure) -> Bool { model.items.contains { $0.inDepot && $0.dir == g.dir && $0.kind == g.kind } }
+    private func inDepot(_ g: GoneExposure) -> Bool { !g.isAlias && model.items.contains { $0.inDepot && $0.dir == g.dir && $0.kind == g.kind } }
 }
 
 /// Linha discreta no detalhe: a mesma skill existe com outro conteudo em outras ferramentas.

@@ -8,6 +8,9 @@ import Foundation
 public struct GoneExposure: Sendable, Hashable, Identifiable {
     public var id: String { "\(kind.rawValue)/\(dir)/\(tool)" }
     public let dir: String, kind: SkillKind, tool: String, path: String, goneAt: String
+    /// Pasta da pasta global que o atalho apontava. Diferente de `dir` = alias: Recolocar nao sabe refazer o nome e nao se oferece.
+    public var target: String = ""
+    public var isAlias: Bool { !target.isEmpty && target != dir }
 }
 
 extension Database {
@@ -40,11 +43,13 @@ extension Database {
             $0["path"]?.string.map { URL(fileURLWithPath: $0).deletingLastPathComponent().resolvingSymlinksInPath().path }
         })
         // Saida feita PELO APP (desfazer de um "ligar", remover atalho, mandar ao lixo do app) nao e mudanca de fora: o diario explica.
-        // ponytail: sem recorte por data (o desfazer nao grava quando foi); um caminho que o app ja tirou uma vez nao avisa mais.
+        // So o que o app fez DESDE O SCAN ANTERIOR (o diario guarda a hora): um caminho que ele tirou ha semanas nao esconde uma
+        // retirada nova feita por outro app. Mesmo segundo conta (>=): mascarar a mais e inofensivo.
+        let since = try query("SELECT MAX(ts) AS t FROM stat_snapshot WHERE ts < ?", [.text(now)]).first?["t"]?.string ?? ""
         let byApp = Set(try query("""
-            SELECT evidence AS p FROM recovery_history WHERE (kind='link-create' AND result='undone') OR (kind='link-remove' AND result='applied')
-            UNION SELECT source_path AS p FROM recovery_history WHERE kind LIKE 'trash-%' AND result='applied'
-            """).compactMap { $0["p"]?.string })
+            SELECT evidence AS p FROM recovery_history WHERE ts >= ? AND ((kind='link-create' AND result='undone') OR (kind='link-remove' AND result='applied'))
+            UNION SELECT source_path AS p FROM recovery_history WHERE ts >= ? AND kind LIKE 'trash-%' AND result='applied'
+            """, [.text(since), .text(since)]).compactMap { $0["p"]?.string })
         for r in try query("SELECT skill_dir, target_dir, tool, path FROM exposure WHERE scope='global' AND kind='pure' AND real_path IS NOT NULL AND tool<>'agents'") {
             guard let d = r["skill_dir"]?.string, let t = r["tool"]?.string, let p = r["path"]?.string else { continue }
             let target = r["target_dir"]?.string ?? d
@@ -52,15 +57,16 @@ extension Database {
             // fora da regra "so estas ferramentas": sair dali e a regra funcionando, nao algo a perguntar
             if let only = compat["pure/\(d)"], !only.contains(String(t.split(separator: ":").first ?? Substring(t))) { continue }
             if depots.contains(URL(fileURLWithPath: p).deletingLastPathComponent().resolvingSymlinksInPath().path) { continue }
-            try exec("INSERT OR IGNORE INTO exposure_gone(dir_name,kind,tool,path,gone_at) VALUES(?,?,?,?,?)",
-                     [.text(d), .text("pure"), .text(t), .text(p), .text(now)])
+            try exec("INSERT OR IGNORE INTO exposure_gone(dir_name,kind,tool,path,gone_at,target_dir) VALUES(?,?,?,?,?,?)",
+                     [.text(d), .text("pure"), .text(t), .text(p), .text(now), .text(target)])
         }
     }
 
     public func goneExposures() throws -> [GoneExposure] {
-        try query("SELECT dir_name, kind, tool, path, gone_at FROM exposure_gone ORDER BY gone_at DESC, dir_name, tool").compactMap { r in
+        try query("SELECT dir_name, kind, tool, path, gone_at, target_dir FROM exposure_gone ORDER BY gone_at DESC, dir_name, tool").compactMap { r in
             guard let d = r["dir_name"]?.string, let t = r["tool"]?.string, let p = r["path"]?.string else { return nil }
-            return GoneExposure(dir: d, kind: SkillKind(rawValue: r["kind"]?.string ?? "pure") ?? .pure, tool: t, path: p, goneAt: r["gone_at"]?.string ?? "")
+            return GoneExposure(dir: d, kind: SkillKind(rawValue: r["kind"]?.string ?? "pure") ?? .pure, tool: t, path: p, goneAt: r["gone_at"]?.string ?? "",
+                                target: r["target_dir"]?.string ?? "")
         }
     }
 
@@ -72,7 +78,7 @@ extension Database {
             let depot = try catalog().filter(\.inDepot)
             var plan = LinkPlan(), items: [CatalogItem] = [], seen = Set<String>()
             for g in gone {
-                guard let i = depot.first(where: { $0.dir == g.dir && $0.kind == g.kind }) else {
+                guard !g.isAlias, let i = depot.first(where: { $0.dir == g.dir && $0.kind == g.kind }) else {   // alias: o nome mudaria
                     plan.refused.append(.init(path: g.path, why: .targetMissing)); continue
                 }
                 let p = try planToolLinks(i, add: [g.tool], remove: [], lock: lock, home: home)

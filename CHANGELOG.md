@@ -4,6 +4,8 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versoes se
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-10-19
+
 ### Added
 - "Verificar atualizacoes" agora tambem confere no GitHub o conteudo das skills que o hash do lock nao confirmava sozinho: skill
   na raiz do repositorio (o lock guarda o commit) e repositorio com `metadata.json` (que o `skills` nao copia). As que batem passam
@@ -19,6 +21,21 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versoes se
   ferramenta, com **Comparar...**.
 
 ### Fixed
+- Aceitar "pasta global vazia" nao libera mais o resto do inventario sumir junto (plugins, outras ferramentas): esse
+  encolhimento pede confirmacao propria.
+- O aviso do `skills update` agora conta como risco um clone git (o hash ignora `.git` e os commits locais se perderiam), nao
+  perde a protecao inteira se uma skill da pasta global estiver ilegivel (o botao Executar fica desligado se a conferencia
+  falhar) e recusa rodar se surgir uma pasta real nova depois de a folha abrir.
+- O `skills update` so reinstala quem tem atualizacao. Se o app guardou uma versao sua no lixo e o comando nao a substituiu (ou
+  nem rodou), a pasta volta ao lugar sozinha; so fica no lixo a que o `skills` trocou por atalho. Pasta de ferramenta que e atalho
+  para dentro da pasta global nunca e movida.
+- Aceitar a pasta global vazia e depois o encolhimento do resto nao fica mais num laco de recusa.
+- Skill instalada so numa ferramenta cuja pasta nao da para ler (permissao) nao vira mais "orfa".
+- "Recolocar" nao se oferece para atalho com nome diferente da pasta que aponta (nao instala outra skill de mesmo nome).
+- Instalar uma skill nova avisa que o `skills` substitui sem backup uma skill de mesmo nome nas ferramentas com pasta propria.
+- "Recolocar" recusado nao apaga mais a retirada lembrada, e o que o app tirou so esconde o aviso ate o scan seguinte (antes,
+  para sempre).
+- Se o log do scan falhar, a barra de estado mostra o aviso. Antes ele era apagado logo em seguida.
 - Desligar ou religar skills na config (Claude, Codex e as outras), mexer nos plugins do Claude e limpar entradas da config
   guardavam o backup junto com os do lock, onde "Restaurar..." recusava. Agora ficam em configs e voltam com diff em
   **Historico e backups**.

@@ -106,10 +106,13 @@ public struct LockFile: Sendable {
         public var elsewhere: [String] = []
     }
 
-    /// Pasta real (nao atalho) `<root>/<name>` em alguma das raizes.
+    /// Pasta real (nao atalho) `<root>/<name>` em alguma das raizes. Ilegivel (permissao, E/S) NAO e "ausente": conta como presente,
+    /// senao uma raiz sem permissao fazia a skill virar orfa (invariante 3b). So ENOENT/ENOTDIR significam "nao existe".
     static func realDir(_ name: String, in roots: [URL]) -> Bool {
         roots.contains { r in
-            (try? FileManager.default.attributesOfItem(atPath: r.appendingPathComponent(name).path)[.type] as? FileAttributeType) == .typeDirectory
+            var st = stat()
+            if lstat(r.appendingPathComponent(name).path, &st) == 0 { return (st.st_mode & S_IFMT) == S_IFDIR }
+            return errno != ENOENT && errno != ENOTDIR
         }
     }
 

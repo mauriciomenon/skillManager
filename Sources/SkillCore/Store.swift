@@ -46,8 +46,11 @@ public extension Database {
         // saida: o scan era recusado para sempre e a skill removida ficava na lista (caca de 15/10).
         if (infos.isEmpty && existing > 0) || (newDepot == 0 && existingDepot > 0), !acceptEmpty { throw ScanRefused.empty }
         // o aceite vale SO para o deposito vazio que o usuario viu (invariante 3e): outro encolhimento do total pede de novo
-        if existing >= 10, infos.count * 2 < existing, shrinkApprovedTo != infos.count, !(acceptEmpty && newDepot == 0) {
-            throw ScanRefused.shrink(from: existing, to: infos.count)
+        // Com o deposito vazio aceito, o resto (plugins, ferramentas) continua sob o guard proprio: sumir junto pede confirmacao.
+        let accepted = acceptEmpty && newDepot == 0
+        let (before, after) = accepted ? (existing - existingDepot, infos.count) : (existing, infos.count)
+        if before >= 10, after * 2 < before, shrinkApprovedTo != after {
+            throw ScanRefused.shrink(from: before, to: after)
         }
         // Guard do deposito: a aprovacao tem de ser do NUMERO DO DEPOSITO (aprovar "52 -> 44 no total" nao libera "12 -> 4 no deposito").
         if existingDepot >= 10, newDepot * 2 < existingDepot, shrinkApprovedTo != newDepot, !(acceptEmpty && newDepot == 0) {

@@ -127,7 +127,8 @@ extension Model {
                 for c in p.toolChanges {
                     // "tirada" so onde o disco confirma que saiu: recusa (protegida, atalho compartilhado) nao vira exclusao falsa
                     try await db.setExcluded(c.dir, kind: c.kind, tools: c.remove.subtracting(toolsSeeing(c.dir, c.kind)), true)
-                    try await db.setExcluded(c.dir, kind: c.kind, tools: c.add, false)
+                    // idem para religar: so esquece a retirada onde o atalho de fato voltou (Recolocar recusado nao apaga a decisao)
+                    try await db.setExcluded(c.dir, kind: c.kind, tools: c.add.intersection(toolsSeeing(c.dir, c.kind)), false)
                 }
                 if !p.toolChanges.isEmpty { try await reloadCatalog() }
                 await refreshActions()
