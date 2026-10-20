@@ -1,4 +1,4 @@
-# Estado da implementacao (2026-10-19, versao 0.2.8)
+# Estado da implementacao (2026-10-19, versao 0.2.9)
 
 Legenda: **feito** = existe, testado e visto no app - **parcial** = existe mas incompleto - **falta** = nao existe.
 Visao geral e uso: `README.md`; mudancas: `CHANGELOG.md`. A UI e verificada a mao no app empacotado (`scripts/package_app.sh`).
@@ -16,8 +16,8 @@ Visao geral e uso: `README.md`; mudancas: `CHANGELOG.md`. A UI e verificada a ma
 - **19/10 (0.2.7 e 0.2.8):** revisao 12 (Codex, Cursor, omp, red team, revisao de seguranca automatica) corrigida: o que o
   `skills update` nao substituiu volta ao lugar; clone git e guard falhando contam como risco; dois aceites de encolhimento;
   aviso preso quando a ferramenta some; `add --list` antes de instalar e install fixo nos nomes conferidos. Lista no REPORT, P-18.
-  208 testes. Gemini (agy) ficou sem rodar: precisa de permissao de leitura em modo headless.
-- **Publicado:** 0.2.8 no GitHub (tag `v0.2.8`; 0.2.6 trouxe a persistencia, 0.2.7 a lista previa do add, 0.2.8 fixa o add nos nomes conferidos) e instalada em /Applications. Zip da release = so o `.app` (sem dado pessoal,
+  209 testes. Gemini (agy) rodou depois que a leitura foi liberada no settings dele; achados 1-4 corrigidos na 0.2.9.
+- **Publicado:** 0.2.9 no GitHub (tag `v0.2.9`; 0.2.6 persistencia, 0.2.7 lista previa do add, 0.2.8 add fixo nos nomes conferidos, 0.2.9 correcoes da revisao do Gemini) e instalada em /Applications. Zip da release = so o `.app` (sem dado pessoal,
   banco ou pasta de IA); desde a 0.2.4 o binario sai sem simbolos de depuracao (`strip -S -x`), sem caminho da maquina.
 - **15/10:** teste de tela em HOME isolado + duas cacas de falhas (corrigidas; lista no CHANGELOG 0.2.2: backups do lock podados, lixo/desfazer,
   editores de config, janelas da interface nova, CLI/lock). Claude por projeto. Token do GitHub desligado por padrao.

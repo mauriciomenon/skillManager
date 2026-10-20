@@ -177,6 +177,42 @@ private func skill(_ root: URL, _ name: String, body: String = "corpo") throws {
     #expect(try await db.goneExposures().isEmpty)
 }
 
+/// Gemini (19/10): o desfazer do app com o scan anterior MAIS NOVO que o atalho criado: a hora do diario acompanha o desfazer
+/// (antes parecia antigo e a retirada do proprio app virava aviso); skill desinstalada depois do aviso limpa a linha.
+@Test func appUndoAfterLaterScanIsNotReportedAndUninstallClearsWarning() async throws {
+    let fm = FileManager.default
+    let home = tmp(), depot = home.appendingPathComponent(".agents/skills")
+    let lock = LockFile(url: home.appendingPathComponent(".agents/.skill-lock.json"), skillsDir: depot)
+    let aug = home.appendingPathComponent(".augment/skills"), bob = home.appendingPathComponent(".bob/skills")
+    try skill(depot, "sec"); try skill(depot, "outra")
+    for r in [aug, bob] { try fm.createDirectory(at: r, withIntermediateDirectories: true) }
+    try fm.createSymbolicLink(at: aug.appendingPathComponent("outra"), withDestinationURL: depot.appendingPathComponent("outra"))
+    let db = try Database(path: ":memory:")
+    func scan() async throws {
+        let r = SkillScanner.inspect(StandardRoots.all(home: home, lock: lock))
+        try await db.ingest(r.infos, origins: [:], lock: LockFile.Snapshot(version: 3, entries: [:]), exposures: r.exposures)
+    }
+    try await scan()
+    let item = try #require(try await db.catalog().first { $0.name == "sec" })
+    let plan = try await db.planToolLinks(item, add: ["bob"], remove: [], lock: lock, home: home)
+    #expect(try await db.applyLinks(plan, lock: lock, home: home).applied.count == 1)
+    try await scan()
+    // o scan seguinte e o diario "envelhecem": o scan guardado fica de 2026-01-01, a criacao do atalho de antes dele
+    try await db.exec("UPDATE stat_snapshot SET ts='2026-01-01T00-00-00Z'")
+    try await db.exec("UPDATE recovery_history SET ts='2025-12-31T00-00-00Z'")
+    try await db.undoLastLinkBatch(lock: lock, home: home)         // o app desfaz AGORA: o ts do diario passa a ser agora
+    try await scan()
+    #expect(try await db.goneExposures().isEmpty)
+
+    // desinstalada de tudo depois do aviso: a linha sai sozinha
+    try fm.removeItem(at: aug.appendingPathComponent("outra"))
+    try await scan()
+    #expect(try await db.goneExposures().map(\.dir) == ["outra"])
+    try fm.removeItem(at: depot.appendingPathComponent("outra"))
+    try await scan()
+    #expect(try await db.goneExposures().isEmpty)
+}
+
 /// Cursor (19/10): os testes montam specs a mao; aqui o catalogo real confirma o que elas supoem (universal = le `.agents/skills`).
 @Test func realCatalogUniversalToolsMatchTheTestAssumptions() {
     func spec(_ id: String) -> HarnessSpec? { Harnesses.all.first { $0.id == id } }

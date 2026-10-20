@@ -4,6 +4,18 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versoes se
 
 ## [Unreleased]
 
+## [0.2.9] - 2026-10-19
+
+### Fixed
+- O que o proprio app desfaz (Desfazer ultimo) nao vira mais aviso "saiu por fora" quando houve um scan entre criar e desfazer
+  o atalho. O diario guardava a hora de quando o atalho foi criado, nao a do desfazer.
+- O "Atualizar" confere, antes de rodar, se surgiu uma pasta real nova desde que a folha abriu, mesmo com "guardar" desligado
+  ou sem nada a guardar; surgiu = o comando nao roda e o plano reabre.
+- A versao devolvida ao lugar depois do `skills update` nao fica no diario como "guardada": isso podia esconder uma retirada
+  futura feita por outro app.
+- "Sairam de ferramentas" (aviso preso): a linha sai sozinha se a skill foi desinstalada de tudo, lembrada como retirada ou
+  restringida a outras ferramentas. Skill de plugin com o mesmo nome nao a mantem viva.
+
 ## [0.2.8] - 2026-10-19
 
 ### Fixed

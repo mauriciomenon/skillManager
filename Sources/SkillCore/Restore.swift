@@ -188,6 +188,9 @@ public extension Database {
     }
 
     func markLinkSteps(_ ids: [Int64], result: String) throws {
-        for id in ids { try exec("UPDATE recovery_history SET result=? WHERE id=?", [.text(result), .int(id)]) }
+        // `ts` acompanha a mudanca: o aviso "saiu por fora" (ExposureGone) so confia no que o app fez DESDE o scan anterior; um desfazer
+        // com a hora de quando o atalho foi criado parecia antigo e a retirada do proprio app virava aviso (Gemini, 19/10).
+        let now = isoStamp()
+        for id in ids { try exec("UPDATE recovery_history SET result=?, ts=? WHERE id=?", [.text(result), .text(now), .int(id)]) }
     }
 }

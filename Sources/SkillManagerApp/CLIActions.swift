@@ -124,6 +124,10 @@ extension Model {
                 let m = moved; moved = []
                 let g = await Task.detached(priority: .userInitiated) { CLIOverwrite.giveBack(m) }.value
                 await logSafely("info", "versões guardadas antes do skills: \(g.back.count) devolvida(s) (o comando não as substituiu), \(g.stayed.count) ficaram no lixo, \(g.failed.count) não devolvidas")
+                // diario SO do que de fato ficou fora do lugar (o devolvido nao pode esconder uma retirada futura feita por outro app)
+                let out = Set(g.stayed + g.failed)
+                do { try await db.recordKept(m.filter { out.contains($0.from) }.map { ($0.from, $0.dest.path) }) }
+                catch { await logSafely("error", "guardadas no lixo, mas o diario nao gravou: \(error)") }
                 var s = ""
                 if !g.stayed.isEmpty { s += " — \(g.stayed.count) versão(ões) diferente(s) guardada(s) no lixo do app (aba Recuperação)" }
                 if !g.back.isEmpty { s += " — \(g.back.count) devolvida(s) ao lugar (o comando não as substituiu)" }
@@ -132,17 +136,14 @@ extension Model {
             }
             do {
                 // antes do comando: as versoes diferentes vao para o lixo do app (revalidadas); falhou = o comando NAO roda
-                if keepVersions, !plan.atRisk.isEmpty {
-                    let risk = plan.atRisk, names = plan.riskNames, depot = LockFile.standard().skillsDir
-                    moved = try await Task.detached(priority: .userInitiated) {
-                        // pasta real que apareceu depois de a folha abrir: o usuario nao a viu, o comando nao roda
-                        if let n = try CLIOverwrite.appearedSince(risk, names: names, depot: depot).first { throw CLIOverwrite.Changed(path: n.path) }
-                        return try CLIOverwrite.keep(risk, depot: depot)
-                    }.value
-                    await logSafely("info", "\(moved.count) versão(ões) diferente(s) guardada(s) no lixo do app antes do skills: \(risk.map(\.path).joined(separator: ", "))")
-                    do { try await db.recordKept(moved.map { ($0.from, $0.dest.path) }) }
-                    catch { await logSafely("error", "guardadas no lixo, mas o diario nao gravou: \(error)") }
-                }
+                // A conferencia vale SEMPRE (mesmo com nada a guardar ou com o guardar desligado): pasta real que apareceu depois de a
+                // folha abrir o usuario nao viu, entao o comando nao roda (Gemini, 19/10).
+                let risk = plan.atRisk, names = plan.riskNames, depot = LockFile.standard().skillsDir, wantKeep = keepVersions
+                moved = try await Task.detached(priority: .userInitiated) {
+                    if !names.isEmpty, let n = try CLIOverwrite.appearedSince(risk, names: names, depot: depot).first { throw CLIOverwrite.Changed(path: n.path) }
+                    return wantKeep && !risk.isEmpty ? try CLIOverwrite.keep(risk, depot: depot) : []
+                }.value
+                if !moved.isEmpty { await logSafely("info", "\(moved.count) versão(ões) diferente(s) guardada(s) no lixo do app antes do skills: \(risk.map(\.path).joined(separator: ", "))") }
                 let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
                 // token do GitHub do ambiente: so se o usuario ligou em Skills > "Repassar GITHUB_TOKEN ao CLI" (padrao desligado)
                 let r = try await db.runSkills(plan.command, launcher: l, allowDownloading: allowDownloading, lock: .standard(), backup: backup, archive: StateBackup.skillArchive,

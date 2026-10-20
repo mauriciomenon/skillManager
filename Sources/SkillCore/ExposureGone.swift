@@ -23,17 +23,9 @@ extension Database {
             var isDir: ObjCBool = false
             return FileManager.default.fileExists(atPath: URL(fileURLWithPath: path).deletingLastPathComponent().path, isDirectory: &isDir) && isDir.boolValue
         }
-        // O aviso perde o sentido quando a skill VOLTOU para a ferramenta ou quando a ferramenta inteira sumiu depois (desinstalada:
-        // o Recolocar nao teria onde pôr o atalho e o aviso ficaria preso).
-        for r in try query("SELECT dir_name, kind, tool, path FROM exposure_gone") {
-            guard let d = r["dir_name"]?.string, let k = r["kind"]?.string, let t = r["tool"]?.string else { continue }
-            let alive = r["path"]?.string.map(rootAlive) ?? false
-            if present.contains(key(k, d, t)) || !alive {
-                try exec("DELETE FROM exposure_gone WHERE dir_name=? AND kind=? AND tool=?", [.text(d), .text(k), .text(t)])
-            }
-        }
-        // A skill continua existindo em algum lugar (sumiu de tudo = desinstalada).
-        let liveDirs = Set(infos.filter { $0.realPath != nil }.map(\.dirName)).union(new.filter { $0.realPath != nil }.map(\.targetDir))
+        // A skill continua existindo em algum lugar (sumiu de tudo = desinstalada). So skill PURA conta: um plugin homonimo nao a mantem viva.
+        let liveDirs = Set(infos.filter { $0.realPath != nil && $0.kind == .pure }.map(\.dirName))
+            .union(new.filter { $0.realPath != nil && $0.kind == .pure }.map(\.targetDir))
         let excluded = Set(try query("SELECT dir_name, kind, tool FROM tool_exclusion").compactMap { r -> String? in
             guard let d = r["dir_name"]?.string, let k = r["kind"]?.string, let t = r["tool"]?.string else { return nil }
             return key(k, d, t)
@@ -41,6 +33,17 @@ extension Database {
         var compat: [String: [String]] = [:]
         for r in try query("SELECT skill_name, kind, tools FROM skill_compat") {
             if let n = r["skill_name"]?.string, let k = r["kind"]?.string, let t = r["tools"]?.string { compat["\(k)/\(n)"] = t.split(separator: ",").map(String.init) }
+        }
+        // O aviso perde o sentido quando: a skill VOLTOU para a ferramenta; a ferramenta inteira sumiu (o Recolocar nao teria onde por
+        // o atalho); a skill foi desinstalada de tudo; o usuario ja a lembrou como retirada; ou a regra "so estas ferramentas" a exclui.
+        for r in try query("SELECT dir_name, kind, tool, path, target_dir FROM exposure_gone") {
+            guard let d = r["dir_name"]?.string, let k = r["kind"]?.string, let t = r["tool"]?.string else { continue }
+            let alive = r["path"]?.string.map(rootAlive) ?? false
+            let target = (r["target_dir"]?.string).flatMap { $0.isEmpty ? nil : $0 } ?? d
+            let restricted = (compat["\(k)/\(d)"] ?? compat["\(k)/\(target)"]).map { !$0.contains(String(t.split(separator: ":").first ?? Substring(t))) } ?? false
+            if present.contains(key(k, d, t)) || !alive || !liveDirs.contains(target) || excluded.contains(key(k, d, t)) || restricted {
+                try exec("DELETE FROM exposure_gone WHERE dir_name=? AND kind=? AND tool=?", [.text(d), .text(k), .text(t)])
+            }
         }
         let depots = Set(try query("SELECT path FROM exposure WHERE tool='agents'").compactMap {
             $0["path"]?.string.map { URL(fileURLWithPath: $0).deletingLastPathComponent().resolvingSymlinksInPath().path }
