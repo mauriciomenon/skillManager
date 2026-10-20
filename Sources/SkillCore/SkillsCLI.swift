@@ -136,12 +136,12 @@ public enum SkillsCLI {
     /// Nomes das skills de uma fonte, SEM instalar (`add --list`). Binario instalado e confiavel apenas: runner (npx...) baixa codigo e
     /// so roda com a confirmacao do plano, nao antes dela. Sem token do GitHub (so o plano, depois, pode repassa-lo).
     public static func listRepoSkills(source: String, launcher: SkillsLauncher, env: [String: String] = ProcessInfo.processInfo.environment,
-                                      timeout: TimeInterval = 120) async throws -> [String] {
+                                      timeout: TimeInterval = 120) async throws -> (names: [String], complete: Bool) {
         guard !launcher.downloadsCode else { throw ListUnavailable.needsConfirmation }
         let cmd = try SkillsCommands.addList(source: source)
         let out = try await ProcessRunner.run(launcher.argv + cmd.argv, env: childEnvironment(from: env), cwd: FileManager.default.homeDirectoryForCurrentUser, timeout: timeout)
         guard out.succeeded else { throw ListUnavailable.failed(out.timedOut ? "tempo esgotado" : "saiu com \(out.exit)") }
-        return SkillsCommands.listedNames(out.stdout)
+        return SkillsCommands.listing(out.stdout)
     }
 
     /// `forwardTokens`: tokens do GitHub so vao para BINARIO instalado e confiavel; runners (que baixam e executam codigo de rede) nunca os recebem.
@@ -209,7 +209,11 @@ public enum SkillsCommands {
     /// Nomes na saida de `--list`. A saida e texto para humanos (cores, barra do clack, grupos): le o MENOR recuo positivo depois de
     /// "Available Skills" e fica com as linhas de uma palavra so nesse recuo (a descricao vem mais recuada). Falha segura: o que
     /// nao reconhecer nao entra, e o chamador diz que a lista pode estar incompleta.
-    public static func listedNames(_ stdout: String) -> [String] {
+    public static func listedNames(_ stdout: String) -> [String] { listing(stdout).names }
+
+    /// `complete` = TODA linha no recuo dos nomes foi reconhecida como nome. Uma linha estranha (nome com espaco, formato novo) torna a
+    /// lista nao verificada: quem usa nao pode tratar "nao apareceu" como "nao existe".
+    public static func listing(_ stdout: String) -> (names: [String], complete: Bool) {
         let plain = stdout.replacingOccurrences(of: "\u{1B}\\[[0-9;]*[A-Za-z]", with: "", options: .regularExpression)
         var rows: [(indent: Int, text: String)] = []
         var seen = false
@@ -221,15 +225,22 @@ public enum SkillsCommands {
             guard !text.isEmpty else { continue }
             rows.append((line.prefix { $0 == " " }.count, text))
         }
-        guard let base = rows.map(\.indent).filter({ $0 > 0 }).min() else { return [] }
-        var out: [String] = []
-        for r in rows where r.indent == base && r.text.range(of: "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$", options: .regularExpression) != nil && !out.contains(r.text) {
-            out.append(r.text)
+        guard let base = rows.map(\.indent).filter({ $0 > 0 }).min() else { return ([], false) }
+        var out: [String] = [], complete = true
+        for r in rows where r.indent == base {
+            if r.text.range(of: "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$", options: .regularExpression) != nil { if !out.contains(r.text) { out.append(r.text) } }
+            else { complete = false }
         }
-        return out
+        return (out, complete && !out.isEmpty)
     }
 
-    public static func add(source: String) throws -> Command { Command(["add", try safe(source), "-g", "-y", "--json"]) }
+    /// `only` (nomes ja listados e conferidos): instala SO esses (`--skill`). O repositorio pode mudar entre a listagem e o comando;
+    /// sem isto o `add` instalaria o que aparecer, inclusive nomes que ninguem conferiu.
+    public static func add(source: String, only: [String] = []) throws -> Command {
+        let names = try only.map { try safe($0) }
+        let pick = names.isEmpty ? [] : ["--skill"] + names
+        return Command(["add", try safe(source)] + pick + ["-g", "-y", "--json"])
+    }
     public static func remove(names: [String]) throws -> Command {
         guard !names.isEmpty else { throw Invalid.argument("(vazio)") }   // erro tipado, nunca crash do app
         let n = try names.map { try safe($0, allowLeadingDot: true) }

@@ -96,14 +96,17 @@ extension Model {
         Task {
             let checked = await Task.detached(priority: .userInitiated) { () -> (names: [String], risk: Result<[CLIOverwrite.AtRisk], any Error>?, why: String?) in
                 do {
-                    let names = try await SkillsCLI.listRepoSkills(source: source, launcher: launcher)
-                    guard !names.isEmpty else { return ([], nil, "a listagem não trouxe nenhum nome") }
-                    return (names, Result { try CLIOverwrite.atRisk(names: names, depot: LockFile.standard().skillsDir) }, nil)
+                    let l = try await SkillsCLI.listRepoSkills(source: source, launcher: launcher)
+                    // lista incompleta (linha nao reconhecida) = nao verificada: nao se trata "nao apareceu" como "nao existe"
+                    guard l.complete else { return ([], nil, l.names.isEmpty ? "a listagem não trouxe nenhum nome" : "a listagem tem linhas que o app não entendeu") }
+                    return (l.names, Result { try CLIOverwrite.atRisk(names: l.names, depot: LockFile.standard().skillsDir) }, nil)
                 } catch { return ([], nil, "\(error)") }
             }.value
+            // Conferido = instalado: o comando leva `--skill` com SO os nomes listados, entao um nome novo no repositorio, entre a
+            // listagem e o comando, nao entra sem ninguem ter conferido.
             let consequence = checked.why.map { base + " Não deu para conferir o que seria substituído (\($0))." + manual }
-                ?? base + " O repositório traz \(checked.names.count) skill(s): \(checked.names.prefix(8).joined(separator: ", "))\(checked.names.count > 8 ? "…" : "")."
-            proposeCLI("Instalar \(source)", consequence: consequence, risk: checked.risk, riskNames: checked.names) { try SkillsCommands.add(source: source) }
+                ?? base + " Instala só as \(checked.names.count) skill(s) listadas e conferidas: \(checked.names.prefix(8).joined(separator: ", "))\(checked.names.count > 8 ? "…" : "")."
+            proposeCLI("Instalar \(source)", consequence: consequence, risk: checked.risk, riskNames: checked.names) { try SkillsCommands.add(source: source, only: checked.names) }
         }
     }
 

@@ -4,6 +4,14 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versoes se
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-10-19
+
+### Fixed
+- Instalar uma skill nova agora instala SO as skills que a listagem previa mostrou e o app conferiu (`--skill`). Antes, o
+  repositorio podia ganhar um nome novo entre a listagem e o comando, e ele entrava sem que ninguem tivesse conferido o que
+  substituiria. Se a listagem tiver uma linha que o app nao entende, ela conta como nao verificada e a folha mantem o aviso
+  em texto.
+
 ## [0.2.7] - 2026-10-19
 
 ### Added

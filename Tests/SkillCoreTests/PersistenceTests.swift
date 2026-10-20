@@ -185,7 +185,7 @@ private func skill(_ root: URL, _ name: String, body: String = "corpo") throws {
 }
 
 /// `skills add <fonte> --list` (saida REAL do 1.7.2, 19/10): so os nomes, nao as descricoes nem as linhas de status.
-@Test func listedNamesReadsOnlySkillNames() {
+@Test func listedNamesReadsOnlySkillNames() throws {
     let bar = "\u{2502}", dia = "\u{25C7}", esc = "\u{1B}"
     let out = """
         \(bar)
@@ -208,6 +208,13 @@ private func skill(_ root: URL, _ name: String, body: String = "corpo") throws {
         \u{2514}  Use --skill <name> to install specific skills
         """
     #expect(SkillsCommands.listedNames(out) == ["alpha-skill", "beta"])
+    #expect(SkillsCommands.listing(out).complete)
+    // uma linha no recuo dos nomes que o app nao entende (nome com espaco): a lista deixa de ser "completa"
+    let odd = out.replacingOccurrences(of: "\(bar)    beta", with: "\(bar)    Nome Com Espaco")
+    #expect(SkillsCommands.listing(odd).names == ["alpha-skill"] && !SkillsCommands.listing(odd).complete)
+    // conferido = instalado: so os nomes listados vao ao comando (--skill); sem lista, o comando de sempre
+    #expect(try SkillsCommands.add(source: "o/r", only: ["alpha-skill", "beta"]).argv == ["add", "o/r", "--skill", "alpha-skill", "beta", "-g", "-y", "--json"])
+    #expect(try SkillsCommands.add(source: "o/r").argv == ["add", "o/r", "-g", "-y", "--json"])
     #expect(SkillsCommands.listedNames("nada reconhecivel").isEmpty)
     #expect(throws: (any Error).self) { _ = try SkillsCommands.addList(source: "--evil") }
 }
