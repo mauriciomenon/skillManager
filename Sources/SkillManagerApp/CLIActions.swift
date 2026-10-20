@@ -85,7 +85,26 @@ extension Model {
 
     func installSkill(source: String) {
         installing = false
-        proposeCLI("Instalar \(source)", consequence: "Baixa o repositório e instala na pasta global, com links para as ferramentas. Código de terceiros: confira a origem. ATENÇÃO: se uma ferramenta com pasta própria (Claude, Kiro, Roo, Windsurf...) já tiver uma skill de mesmo nome e conteúdo diferente, o `skills` a substitui sem backup. O app só sabe os nomes depois do download; se tiver versão sua para guardar, copie-a antes.") { try SkillsCommands.add(source: source) }
+        let base = "Baixa o repositório e instala na pasta global, com links para as ferramentas. Código de terceiros: confira a origem."
+        let manual = " ATENÇÃO: se uma ferramenta com pasta própria (Claude, Kiro, Roo, Windsurf...) já tiver uma skill de mesmo nome e conteúdo diferente, o `skills` a substitui sem backup; se tiver versão sua para guardar, copie-a antes."
+        // `add` instala TUDO o que o repositorio tem: lista os nomes antes (`add --list`, sem instalar) e confere o que seria substituido.
+        guard let launcher = installedLauncher, !launcher.downloadsCode else {
+            proposeCLI("Instalar \(source)", consequence: base + " Não deu para listar o repositório antes (sem `skills` instalado)." + manual) { try SkillsCommands.add(source: source) }
+            return
+        }
+        note("listando as skills de \(source)…")
+        Task {
+            let checked = await Task.detached(priority: .userInitiated) { () -> (names: [String], risk: Result<[CLIOverwrite.AtRisk], any Error>?, why: String?) in
+                do {
+                    let names = try await SkillsCLI.listRepoSkills(source: source, launcher: launcher)
+                    guard !names.isEmpty else { return ([], nil, "a listagem não trouxe nenhum nome") }
+                    return (names, Result { try CLIOverwrite.atRisk(names: names, depot: LockFile.standard().skillsDir) }, nil)
+                } catch { return ([], nil, "\(error)") }
+            }.value
+            let consequence = checked.why.map { base + " Não deu para conferir o que seria substituído (\($0))." + manual }
+                ?? base + " O repositório traz \(checked.names.count) skill(s): \(checked.names.prefix(8).joined(separator: ", "))\(checked.names.count > 8 ? "…" : "")."
+            proposeCLI("Instalar \(source)", consequence: consequence, risk: checked.risk, riskNames: checked.names) { try SkillsCommands.add(source: source) }
+        }
     }
 
     /// Executa pelo `GuardedRun`: confere o lock antes, guarda backup validado, roda, confere depois e restaura sozinho se o lock for destruido.
@@ -118,6 +137,8 @@ extension Model {
                         return try CLIOverwrite.keep(risk, depot: depot)
                     }.value
                     await logSafely("info", "\(moved.count) versão(ões) diferente(s) guardada(s) no lixo do app antes do skills: \(risk.map(\.path).joined(separator: ", "))")
+                    do { try await db.recordKept(moved.map { ($0.from, $0.dest.path) }) }
+                    catch { await logSafely("error", "guardadas no lixo, mas o diario nao gravou: \(error)") }
                 }
                 let backup = backupAt(StateBackup.appSupport.appendingPathComponent("backups"))
                 // token do GitHub do ambiente: so se o usuario ligou em Skills > "Repassar GITHUB_TOKEN ao CLI" (padrao desligado)

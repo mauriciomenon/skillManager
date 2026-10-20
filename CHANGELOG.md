@@ -4,6 +4,23 @@ Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versoes se
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-10-19
+
+### Added
+- Instalar uma skill nova agora lista antes as skills do repositorio (`skills add <fonte> --list`, que nao instala) e, como no
+  "Atualizar", avisa e guarda no lixo do app as versoes suas que o `skills` substituiria sem backup. So com o `skills` instalado;
+  com runner (npx) a folha mantem o aviso em texto.
+
+### Fixed
+- Total e pasta global encolhendo ao mesmo tempo pedem dois aceites, e os dois valem. Antes, aceitar um recusava o outro, e a
+  tela nao tinha saida.
+- "Sairam de ferramentas": o aviso some sozinho se a ferramenta inteira foi desinstalada; Recolocar sem onde por o atalho recusa
+  em vez de aplicar nada; a regra "so estas ferramentas" vale tambem para atalho com nome diferente do destino.
+- As versoes guardadas antes do `skills update` entram no diario do app: se uma nao puder voltar, o scan nao a acusa como
+  retirada por fora.
+- Uma leitura antiga das configs nao sobrescreve mais o estado de uma acao feita depois.
+- "Verificada": a copia fora da pasta global tambem e provada no GitHub quando a skill saiu da pasta global.
+
 ## [0.2.6] - 2026-10-19
 
 ### Added

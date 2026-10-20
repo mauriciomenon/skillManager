@@ -18,18 +18,21 @@ extension Database {
     func recordGoneExposures(_ new: [Exposure], infos: [SkillInfo], now: String) throws {
         func key(_ kind: String, _ dir: String, _ tool: String) -> String { "\(kind)/\(dir)/\(tool)" }
         let present = Set(new.filter { $0.scope == "global" }.map { key($0.kind.rawValue, $0.skillDir, $0.tool) })
-        // voltou para a ferramenta: o aviso perde o sentido
-        for r in try query("SELECT dir_name, kind, tool FROM exposure_gone") {
-            guard let d = r["dir_name"]?.string, let k = r["kind"]?.string, let t = r["tool"]?.string, present.contains(key(k, d, t)) else { continue }
-            try exec("DELETE FROM exposure_gone WHERE dir_name=? AND kind=? AND tool=?", [.text(d), .text(k), .text(t)])
-        }
-        // A ferramenta continua instalada (raiz sumida inteira = ferramenta desinstalada, nao "tirou uma skill") e a skill continua
-        // existindo em algum lugar (sumiu de tudo = desinstalada).
         // pasta da ferramenta ainda existe (vazia conta: a ultima skill saiu); nao basta "ainda tem skill"
         func rootAlive(_ path: String) -> Bool {
             var isDir: ObjCBool = false
             return FileManager.default.fileExists(atPath: URL(fileURLWithPath: path).deletingLastPathComponent().path, isDirectory: &isDir) && isDir.boolValue
         }
+        // O aviso perde o sentido quando a skill VOLTOU para a ferramenta ou quando a ferramenta inteira sumiu depois (desinstalada:
+        // o Recolocar nao teria onde pôr o atalho e o aviso ficaria preso).
+        for r in try query("SELECT dir_name, kind, tool, path FROM exposure_gone") {
+            guard let d = r["dir_name"]?.string, let k = r["kind"]?.string, let t = r["tool"]?.string else { continue }
+            let alive = r["path"]?.string.map(rootAlive) ?? false
+            if present.contains(key(k, d, t)) || !alive {
+                try exec("DELETE FROM exposure_gone WHERE dir_name=? AND kind=? AND tool=?", [.text(d), .text(k), .text(t)])
+            }
+        }
+        // A skill continua existindo em algum lugar (sumiu de tudo = desinstalada).
         let liveDirs = Set(infos.filter { $0.realPath != nil }.map(\.dirName)).union(new.filter { $0.realPath != nil }.map(\.targetDir))
         let excluded = Set(try query("SELECT dir_name, kind, tool FROM tool_exclusion").compactMap { r -> String? in
             guard let d = r["dir_name"]?.string, let k = r["kind"]?.string, let t = r["tool"]?.string else { return nil }
@@ -48,14 +51,14 @@ extension Database {
         let since = try query("SELECT MAX(ts) AS t FROM stat_snapshot WHERE ts < ?", [.text(now)]).first?["t"]?.string ?? ""
         let byApp = Set(try query("""
             SELECT evidence AS p FROM recovery_history WHERE ts >= ? AND ((kind='link-create' AND result='undone') OR (kind='link-remove' AND result='applied'))
-            UNION SELECT source_path AS p FROM recovery_history WHERE ts >= ? AND kind LIKE 'trash-%' AND result='applied'
+            UNION SELECT source_path AS p FROM recovery_history WHERE ts >= ? AND (kind LIKE 'trash-%' OR kind='keep-cli') AND result='applied'
             """, [.text(since), .text(since)]).compactMap { $0["p"]?.string })
         for r in try query("SELECT skill_dir, target_dir, tool, path FROM exposure WHERE scope='global' AND kind='pure' AND real_path IS NOT NULL AND tool<>'agents'") {
             guard let d = r["skill_dir"]?.string, let t = r["tool"]?.string, let p = r["path"]?.string else { continue }
             let target = r["target_dir"]?.string ?? d
             guard !present.contains(key("pure", d, t)), !byApp.contains(p), rootAlive(p), liveDirs.contains(target), !excluded.contains(key("pure", d, t)) else { continue }
             // fora da regra "so estas ferramentas": sair dali e a regra funcionando, nao algo a perguntar
-            if let only = compat["pure/\(d)"], !only.contains(String(t.split(separator: ":").first ?? Substring(t))) { continue }
+            if let only = compat["pure/\(d)"] ?? compat["pure/\(target)"], !only.contains(String(t.split(separator: ":").first ?? Substring(t))) { continue }
             if depots.contains(URL(fileURLWithPath: p).deletingLastPathComponent().resolvingSymlinksInPath().path) { continue }
             try exec("INSERT OR IGNORE INTO exposure_gone(dir_name,kind,tool,path,gone_at,target_dir) VALUES(?,?,?,?,?,?)",
                      [.text(d), .text("pure"), .text(t), .text(p), .text(now), .text(target)])
@@ -82,11 +85,24 @@ extension Database {
                     plan.refused.append(.init(path: g.path, why: .targetMissing)); continue
                 }
                 let p = try planToolLinks(i, add: [g.tool], remove: [], lock: lock, home: home)
-                plan.steps += p.steps.filter { seen.insert(Self.canonicalLinkKey($0.path)).inserted }
+                let steps = p.steps.filter { seen.insert(Self.canonicalLinkKey($0.path)).inserted }
+                plan.steps += steps
                 plan.refused += p.refused
+                // nem passo nem recusa (ferramenta sem raiz conhecida): o botao nao pode "aplicar" nada em silencio
+                if p.steps.isEmpty && p.refused.isEmpty { plan.refused.append(.init(path: g.path, why: .outsideAllowedRoots)) }
                 if !items.contains(where: { $0.id == i.id }) { items.append(i) }
             }
             return (plan, items)
+        }
+    }
+
+    /// Versoes guardadas no lixo do app antes do `skills update`: entram no diario (nao no "Desfazer ultimo"), para o scan seguinte
+    /// nao acusar como "saiu por fora" uma pasta que o proprio app moveu e que o comando nao pode devolver.
+    public func recordKept(_ moved: [(from: String, dest: String)]) throws {
+        try transaction {
+            for m in moved {
+                try recordRecovery(kind: "keep-cli", skill: URL(fileURLWithPath: m.from).lastPathComponent, source: m.from, dest: m.dest, result: "applied")
+            }
         }
     }
 

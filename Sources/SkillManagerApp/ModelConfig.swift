@@ -14,11 +14,14 @@ extension Model {
         let projects = approvedFolders.filter { $0.kind == .project }.map(\.path)   // config de projeto: so de projeto aprovado
         // Cada fonte por si: um settings.json do Claude ilegivel nao pode descartar o que foi lido do Gemini/OpenCode/... (antes um
         // `try` unico jogava tudo fora e, na primeira abertura, tudo parecia "ligado" -- caca de 15/10).
+        configReadGen += 1
+        let mine = configReadGen
         let (r, p, j) = await Task.detached {
             (Result { try ToolConfig.refs(home: home, claudeSkills: claudeSees, projects: projects) },
              Result { try ToolConfig.disabledPluginRoots(home: home) },
              ToolConfig.jsonRefs(home: home, seen: seen, projects: projects))
         }.value
+        guard mine == configReadGen else { return }   // outra leitura comecou depois desta: a dela e a que vale
         var errors: [String] = []
         var fresh = j.refs
         switch r {   // Claude/Codex ilegivel: dizer, e MANTER o ultimo estado lido deles (vazio faria tudo parecer "ligado")

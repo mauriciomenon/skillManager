@@ -114,6 +114,24 @@ import Testing
     try await db.ingest(all.filter { $0.tool != "agents" }, origins: [:], acceptEmpty: true)   // so o deposito esvaziou
 }
 
+/// omp (19/10): total e deposito encolhem juntos = dois guards. Cada aceite cobre um numero; a cadeia leva o anterior junto (antes: laco).
+@Test func twoShrinkGuardsCanBothBeApproved() async throws {
+    let fm = FileManager.default
+    let dir = fm.temporaryDirectory.appendingPathComponent("sh12-\(UUID().uuidString)")
+    defer { try? fm.removeItem(at: dir) }
+    let big = dir.appendingPathComponent("big"), plug = dir.appendingPathComponent("plug")
+    for (b, n) in [(big, 12), (plug, 40)] { for i in 0..<n {
+        let d = b.appendingPathComponent("s\(i)"); try fm.createDirectory(at: d, withIntermediateDirectories: true)
+        try Data("---\nname: s\(i)\ndescription: d\n---\n".utf8).write(to: d.appendingPathComponent("SKILL.md")) } }
+    let all = SkillScanner.scan([Root(tool: "agents", url: big), Root(tool: "x", url: plug, kind: .plugin)])
+    let db = try Database(path: ":memory:")
+    try await db.ingest(all, origins: [:])
+    let few = Array(all.filter { $0.tool == "agents" }.prefix(4)) + Array(all.filter { $0.tool == "x" }.prefix(10))   // total 52 -> 14, deposito 12 -> 4
+    await #expect(throws: ScanRefused.shrink(from: 52, to: 14)) { try await db.ingest(few, origins: [:]) }
+    await #expect(throws: ScanRefused.shrink(from: 12, to: 4)) { try await db.ingest(few, origins: [:], shrinkApprovedTo: 14) }
+    try await db.ingest(few, origins: [:], shrinkApprovedTo: 4, shrinkApprovedAlso: 14)
+}
+
 /// Revisao 11: a copia de backup de uma config (que pode ter chave de API) fica so para o usuario.
 @Test func backupCopiesArePrivate() throws {
     let fm = FileManager.default

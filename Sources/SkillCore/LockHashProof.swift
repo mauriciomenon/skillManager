@@ -92,7 +92,9 @@ public extension Database {
     /// Skills do GitHub cujo conteudo local ainda nao confere com o lock e cujo hash nunca foi consultado: (repo, hash), sem repetir hash.
     func pendingLockHashProofs() throws -> [(repo: String, lockHash: String)] {
         let done = Set(try query("SELECT lock_hash FROM lock_hash_proof").compactMap { $0["lock_hash"]?.string })
-        let unverified = Set(try query("SELECT path FROM skill WHERE tool='agents' AND verified=0 AND local_hash IS NOT NULL").compactMap {
+        // Qualquer copia pura nao verificada, nao so a do deposito: skill que SAIU do deposito deixa so copias em ferramentas, e e
+        // justamente a que o Restaurar precisa provar (Codex, 19/10).
+        let unverified = Set(try query("SELECT path FROM skill WHERE kind='pure' AND verified=0 AND local_hash IS NOT NULL").compactMap {
             $0["path"]?.string.map { URL(fileURLWithPath: $0).lastPathComponent } })
         var seen = Set<String>(), out: [(String, String)] = []
         for r in try query("SELECT name, entry_json FROM lock_evidence WHERE in_lock=1 ORDER BY name") {

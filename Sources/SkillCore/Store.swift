@@ -32,12 +32,12 @@ public extension Database {
     /// Recusa substituir um inventario NAO vazio por um scan vazio (deposito ausente/renomeado): isso apagaria o catalogo.
     /// Recusa tambem queda >50% (>= 10 skills) sem aprovacao. O limite vale para o inventario TOTAL e, separadamente, para o
     /// DEPOSITO CANONICO (`tool == "agents"`): perder as 130 skills do deposito com 1200 de plugin intactos nao pode passar.
-    /// `shrinkApprovedTo`: o usuario aprovou ESPECIFICAMENTE chegar a esta contagem; qualquer outra contagem e recusada de novo.
+    /// `shrinkApprovedTo`: o usuario aprovou ESPECIFICAMENTE chegar a esta contagem; qualquer outra contagem e recusada de novo. `shrinkApprovedAlso`: a aprovacao anterior da MESMA cadeia (total e deposito sao dois guards; cada aceite cobre um numero).
     /// Lacunas do lock (ex.: entrada `{}`) sao preenchidas com a ultima evidencia boa DAS ENTRADAS AINDA NO LOCK, e o hash so
     /// vem da MESMA evidencia da origem (origem B nunca herda o hash de A).
     func ingest(_ infos: [SkillInfo], origins suppliedOrigins: [String: String], hashes suppliedHashes: [String: String] = [:],
                 themes: [String: String] = [:], lock: LockFile.Snapshot? = nil, exposures: [Exposure]? = nil,
-                shrinkApprovedTo: Int? = nil, acceptEmpty: Bool = false) throws {
+                shrinkApprovedTo: Int? = nil, shrinkApprovedAlso: Int? = nil, acceptEmpty: Bool = false) throws {
         let now = isoStamp()
         let existing = Int(try query("SELECT COUNT(*) AS n FROM skill").first?["n"]?.int ?? 0)
         let existingDepot = Int(try query("SELECT COUNT(*) AS n FROM skill WHERE tool='agents'").first?["n"]?.int ?? 0)
@@ -49,11 +49,11 @@ public extension Database {
         // Com o deposito vazio aceito, o resto (plugins, ferramentas) continua sob o guard proprio: sumir junto pede confirmacao.
         let accepted = acceptEmpty && newDepot == 0
         let (before, after) = accepted ? (existing - existingDepot, infos.count) : (existing, infos.count)
-        if before >= 10, after * 2 < before, shrinkApprovedTo != after {
+        if before >= 10, after * 2 < before, shrinkApprovedTo != after, shrinkApprovedAlso != after {
             throw ScanRefused.shrink(from: before, to: after)
         }
         // Guard do deposito: a aprovacao tem de ser do NUMERO DO DEPOSITO (aprovar "52 -> 44 no total" nao libera "12 -> 4 no deposito").
-        if existingDepot >= 10, newDepot * 2 < existingDepot, shrinkApprovedTo != newDepot, !(acceptEmpty && newDepot == 0) {
+        if existingDepot >= 10, newDepot * 2 < existingDepot, shrinkApprovedTo != newDepot, shrinkApprovedAlso != newDepot, !(acceptEmpty && newDepot == 0) {
             throw ScanRefused.shrink(from: existingDepot, to: newDepot)
         }
         var origins = suppliedOrigins, hashes = suppliedHashes
@@ -169,20 +169,20 @@ public extension Database {
 
     /// Ordem importa: (1) root ilegivel/obrigatorio ausente aborta ANTES de tocar no banco; (2) so lock `.ok` escreve
     /// evidencia/baseline; (3) lock suspeito ainda atualiza o inventario, com origem da ultima evidencia boa.
-    func applyScan(_ scan: SkillScanner.Result, lock: LockFile.Inspection, shrinkApprovedTo: Int? = nil, acceptEmpty: Bool = false) throws -> ScanOutcome {
+    func applyScan(_ scan: SkillScanner.Result, lock: LockFile.Inspection, shrinkApprovedTo: Int? = nil, shrinkApprovedAlso: Int? = nil, acceptEmpty: Bool = false) throws -> ScanOutcome {
         if !scan.unreadable.isEmpty {
             let paths = scan.unreadable.map(\.url.path)
             try log("error", "scan abortado, roots ilegiveis: \(paths)")
             return .aborted(unreadable: paths)
         }
         if case .ok = lock.integrity, let snap = lock.snapshot {
-            try ingest(scan.infos, origins: lock.origins, hashes: lock.hashes, lock: snap, exposures: scan.exposures, shrinkApprovedTo: shrinkApprovedTo, acceptEmpty: acceptEmpty)
+            try ingest(scan.infos, origins: lock.origins, hashes: lock.hashes, lock: snap, exposures: scan.exposures, shrinkApprovedTo: shrinkApprovedTo, shrinkApprovedAlso: shrinkApprovedAlso, acceptEmpty: acceptEmpty)
             return .applied(count: scan.infos.count)
         }
         // Sem lock confiavel, a ultima evidencia das entradas AINDA NO LOCK preenche a origem. Entradas removidas de proposito
         // (in_lock=0) NAO voltam: uma skill recriada com o mesmo nome nao herda o artefato antigo (`includeLost` so para restauracao).
         let k = try knownProvenance()
-        try ingest(scan.infos, origins: k.origins, hashes: k.hashes, exposures: scan.exposures, shrinkApprovedTo: shrinkApprovedTo, acceptEmpty: acceptEmpty)
+        try ingest(scan.infos, origins: k.origins, hashes: k.hashes, exposures: scan.exposures, shrinkApprovedTo: shrinkApprovedTo, shrinkApprovedAlso: shrinkApprovedAlso, acceptEmpty: acceptEmpty)
         try log("error", "lock suspeito: \(lock.integrity); origens vieram da evidencia")
         return .suspectLock(lock.integrity, count: scan.infos.count)
     }

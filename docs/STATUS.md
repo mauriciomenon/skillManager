@@ -1,4 +1,4 @@
-# Estado da implementacao (2026-10-19, versao 0.2.6)
+# Estado da implementacao (2026-10-19, versao 0.2.7)
 
 Legenda: **feito** = existe, testado e visto no app - **parcial** = existe mas incompleto - **falta** = nao existe.
 Visao geral e uso: `README.md`; mudancas: `CHANGELOG.md`. A UI e verificada a mao no app empacotado (`scripts/package_app.sh`).
@@ -13,7 +13,7 @@ Visao geral e uso: `README.md`; mudancas: `CHANGELOG.md`. A UI e verificada a ma
   app tirou nao avisa; (3) "Outra versao em" no detalhe. P-17 fechada; `acceptEmpty` nao libera mais o encolhimento do resto; falha
   do log do scan aparece na barra. Descartados do omp: grade recalculando por scan (1x por scan) e linha de orcamento (~700 itens).
   201 testes. Visto na tela so o aviso (banco); Recolocar/desfazer na tela ficam para o usuario.
-- **Publicado:** 0.2.6 no GitHub (tag `v0.2.6`) e instalada em /Applications. Zip da release = so o `.app` (sem dado pessoal,
+- **Publicado:** 0.2.7 no GitHub (tag `v0.2.7`; 0.2.6 trouxe a persistencia) e instalada em /Applications. Zip da release = so o `.app` (sem dado pessoal,
   banco ou pasta de IA); desde a 0.2.4 o binario sai sem simbolos de depuracao (`strip -S -x`), sem caminho da maquina.
 - **15/10:** teste de tela em HOME isolado + duas cacas de falhas (corrigidas; lista no CHANGELOG 0.2.2: backups do lock podados, lixo/desfazer,
   editores de config, janelas da interface nova, CLI/lock). Claude por projeto. Token do GitHub desligado por padrao.

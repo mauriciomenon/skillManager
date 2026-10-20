@@ -154,6 +154,64 @@ private func skill(_ root: URL, _ name: String, body: String = "corpo") throws {
     #expect(g2.stayed == [droid.appendingPathComponent("x").path] && g2.back.isEmpty)
 }
 
+/// omp (19/10): ferramenta desinstalada DEPOIS do aviso: a linha sai sozinha (o Recolocar nao teria onde pôr o atalho).
+@Test func goneWarningDisappearsWhenTheWholeToolIsRemoved() async throws {
+    let fm = FileManager.default
+    let home = tmp(), depot = home.appendingPathComponent(".agents/skills")
+    let lock = LockFile(url: home.appendingPathComponent(".agents/.skill-lock.json"), skillsDir: depot)
+    let aug = home.appendingPathComponent(".augment/skills")
+    try skill(depot, "sec")
+    try fm.createDirectory(at: aug, withIntermediateDirectories: true)
+    try fm.createSymbolicLink(at: aug.appendingPathComponent("sec"), withDestinationURL: depot.appendingPathComponent("sec"))
+    let db = try Database(path: ":memory:")
+    func scan() async throws {
+        let r = SkillScanner.inspect(StandardRoots.all(home: home, lock: lock))
+        try await db.ingest(r.infos, origins: [:], lock: LockFile.Snapshot(version: 3, entries: [:]), exposures: r.exposures)
+    }
+    try await scan()
+    try fm.removeItem(at: aug.appendingPathComponent("sec"))
+    try await scan()
+    #expect(try await db.goneExposures().map(\.tool) == ["augment"])
+    try fm.removeItem(at: home.appendingPathComponent(".augment"))
+    try await scan()
+    #expect(try await db.goneExposures().isEmpty)
+}
+
+/// Cursor (19/10): os testes montam specs a mao; aqui o catalogo real confirma o que elas supoem (universal = le `.agents/skills`).
+@Test func realCatalogUniversalToolsMatchTheTestAssumptions() {
+    func spec(_ id: String) -> HarnessSpec? { Harnesses.all.first { $0.id == id } }
+    #expect(spec("droid")?.projectDir == ".agents/skills" && spec("opencode")?.projectDir == ".agents/skills")
+    #expect(spec("claude-code").map { $0.projectDir != ".agents/skills" } == true)
+}
+
+/// `skills add <fonte> --list` (saida REAL do 1.7.2, 19/10): so os nomes, nao as descricoes nem as linhas de status.
+@Test func listedNamesReadsOnlySkillNames() {
+    let bar = "\u{2502}", dia = "\u{25C7}", esc = "\u{1B}"
+    let out = """
+        \(bar)
+        \(dia)  Agent detected \u{2014} installing non-interactively
+        \(esc)[?25l\(bar)
+        \(dia)  Found 2 skills
+        \(esc)[?25h
+        \(bar)
+        \(dia)  Available Skills
+        \(bar)
+        \(bar)    alpha-skill
+        \(bar)
+        \(bar)      Primeira
+        \(bar)
+        \(bar)    beta
+        \(bar)
+        \(bar)      Segunda
+
+        \(bar)
+        \u{2514}  Use --skill <name> to install specific skills
+        """
+    #expect(SkillsCommands.listedNames(out) == ["alpha-skill", "beta"])
+    #expect(SkillsCommands.listedNames("nada reconhecivel").isEmpty)
+    #expect(throws: (any Error).self) { _ = try SkillsCommands.addList(source: "--evil") }
+}
+
 /// Cursor/Codex (19/10): raiz de ferramenta ilegivel nao faz a skill virar orfa; so "nao existe" conta como ausente.
 @Test func unreadableToolRootIsNotAbsent() throws {
     let fm = FileManager.default

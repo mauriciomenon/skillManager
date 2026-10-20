@@ -123,6 +123,27 @@ public enum SkillsCLI {
 
     /// Ambiente do processo filho em ALLOWLIST: nada de `NODE_OPTIONS`, `NODE_PATH`, `DYLD_*`, `npm_config_*` herdados do app. O PATH e
     /// reconstruido com pastas absolutas conhecidas (um app GUI tem PATH minimo e `#!/usr/bin/env node` falharia sem ele).
+    public enum ListUnavailable: Error, LocalizedError, Equatable {
+        case needsConfirmation, failed(String)
+        public var errorDescription: String? {
+            switch self {
+            case .needsConfirmation: "o lançador baixa código da rede e só roda com confirmação"
+            case .failed(let why): "a listagem do repositório falhou (\(why))"
+            }
+        }
+    }
+
+    /// Nomes das skills de uma fonte, SEM instalar (`add --list`). Binario instalado e confiavel apenas: runner (npx...) baixa codigo e
+    /// so roda com a confirmacao do plano, nao antes dela. Sem token do GitHub (so o plano, depois, pode repassa-lo).
+    public static func listRepoSkills(source: String, launcher: SkillsLauncher, env: [String: String] = ProcessInfo.processInfo.environment,
+                                      timeout: TimeInterval = 120) async throws -> [String] {
+        guard !launcher.downloadsCode else { throw ListUnavailable.needsConfirmation }
+        let cmd = try SkillsCommands.addList(source: source)
+        let out = try await ProcessRunner.run(launcher.argv + cmd.argv, env: childEnvironment(from: env), cwd: FileManager.default.homeDirectoryForCurrentUser, timeout: timeout)
+        guard out.succeeded else { throw ListUnavailable.failed(out.timedOut ? "tempo esgotado" : "saiu com \(out.exit)") }
+        return SkillsCommands.listedNames(out.stdout)
+    }
+
     /// `forwardTokens`: tokens do GitHub so vao para BINARIO instalado e confiavel; runners (que baixam e executam codigo de rede) nunca os recebem.
     /// O PATH so inclui pastas CONFIAVEIS (dono = usuario/root, sem escrita de grupo/outros).
     public static func childEnvironment(from env: [String: String], home: URL = FileManager.default.homeDirectoryForCurrentUser,
@@ -182,6 +203,32 @@ public enum SkillsCommands {
         let n = try names.map { try safe($0, allowLeadingDot: true) }
         return Command(["update", "-g", "-y"] + n, targets: n)
     }
+    /// `skills add <fonte> --list`: lista as skills do repositorio SEM instalar (cli.mjs 1.7.2). Nao toca no lock nem na pasta global.
+    public static func addList(source: String) throws -> Command { Command(["add", try safe(source), "--list"]) }
+
+    /// Nomes na saida de `--list`. A saida e texto para humanos (cores, barra do clack, grupos): le o MENOR recuo positivo depois de
+    /// "Available Skills" e fica com as linhas de uma palavra so nesse recuo (a descricao vem mais recuada). Falha segura: o que
+    /// nao reconhecer nao entra, e o chamador diz que a lista pode estar incompleta.
+    public static func listedNames(_ stdout: String) -> [String] {
+        let plain = stdout.replacingOccurrences(of: "\u{1B}\\[[0-9;]*[A-Za-z]", with: "", options: .regularExpression)
+        var rows: [(indent: Int, text: String)] = []
+        var seen = false
+        for raw in plain.split(separator: "\n", omittingEmptySubsequences: false) {
+            if !seen { seen = raw.contains("Available Skills"); continue }
+            if raw.contains("Use --skill") { break }
+            let line = raw.drop { "│┃|".contains($0) }
+            let text = line.trimmingCharacters(in: .whitespaces)
+            guard !text.isEmpty else { continue }
+            rows.append((line.prefix { $0 == " " }.count, text))
+        }
+        guard let base = rows.map(\.indent).filter({ $0 > 0 }).min() else { return [] }
+        var out: [String] = []
+        for r in rows where r.indent == base && r.text.range(of: "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$", options: .regularExpression) != nil && !out.contains(r.text) {
+            out.append(r.text)
+        }
+        return out
+    }
+
     public static func add(source: String) throws -> Command { Command(["add", try safe(source), "-g", "-y", "--json"]) }
     public static func remove(names: [String]) throws -> Command {
         guard !names.isEmpty else { throw Invalid.argument("(vazio)") }   // erro tipado, nunca crash do app
