@@ -12,7 +12,11 @@ Visao geral e uso: `README.md`; mudancas: `CHANGELOG.md`. A UI e verificada a ma
   (2) painel "Sairam de ferramentas": Recolocar (atalho, com plano e desfazer), Lembrar (vira retirada) ou Dispensar; o que o proprio
   app tirou nao avisa; (3) "Outra versao em" no detalhe. P-17 fechada; `acceptEmpty` nao libera mais o encolhimento do resto; falha
   do log do scan aparece na barra. Descartados do omp: grade recalculando por scan (1x por scan) e linha de orcamento (~700 itens).
-  201 testes. Visto na tela so o aviso (banco); Recolocar/desfazer na tela ficam para o usuario.
+  Visto na tela so o aviso (banco); Recolocar/desfazer na tela ficam para o usuario.
+- **19/10 (0.2.7 e 0.2.8):** revisao 12 (Codex, Cursor, omp, red team, revisao de seguranca automatica) corrigida: o que o
+  `skills update` nao substituiu volta ao lugar; clone git e guard falhando contam como risco; dois aceites de encolhimento;
+  aviso preso quando a ferramenta some; `add --list` antes de instalar e install fixo nos nomes conferidos. Lista no REPORT, P-18.
+  208 testes. Gemini (agy) ficou sem rodar: precisa de permissao de leitura em modo headless.
 - **Publicado:** 0.2.8 no GitHub (tag `v0.2.8`; 0.2.6 trouxe a persistencia, 0.2.7 a lista previa do add, 0.2.8 fixa o add nos nomes conferidos) e instalada em /Applications. Zip da release = so o `.app` (sem dado pessoal,
   banco ou pasta de IA); desde a 0.2.4 o binario sai sem simbolos de depuracao (`strip -S -x`), sem caminho da maquina.
 - **15/10:** teste de tela em HOME isolado + duas cacas de falhas (corrigidas; lista no CHANGELOG 0.2.2: backups do lock podados, lixo/desfazer,

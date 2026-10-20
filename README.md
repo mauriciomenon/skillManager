@@ -152,7 +152,9 @@ e o detalhe da skill oferece **Ligar neste projeto...** e **Tirar deste projeto.
 - **Tirar de ferramentas...**: tira as skills selecionadas de varias ferramentas numa leva so.
 - **Restringir a ferramentas...**: regra "so estas ferramentas"; exposicao fora dela vira alerta **Fora da regra**.
 - **Proteger**: nenhuma acao tira a skill de ferramenta nem a desinstala.
-- **Instalar skill...** e **Desinstalar de todas as ferramentas...**: pelo CLI `skills`.
+- **Instalar skill...** e **Desinstalar de todas as ferramentas...**: pelo CLI `skills`. Ao instalar, o app lista antes as skills
+  do repositorio (`skills add --list`, sem instalar), avisa quais versoes suas seriam substituidas, guarda-as no lixo do app e
+  instala so as skills listadas.
 - Aba **Editor**: o SKILL.md inteiro, com validacao do cabecalho antes de salvar.
 - **Exportar prompt para IA** (clique direito na linha da skill, nas duas interfaces): **Melhorar a skill...**,
   **Corrigir a skill...** (com os avisos do app) e **Apagar a skill...** (pede a IA para avaliar dependencias, duplicatas e

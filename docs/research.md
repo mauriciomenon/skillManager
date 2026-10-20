@@ -120,6 +120,11 @@ copia o conteudo do destino). Conferido contra o GitHub real nos 3 casos acima.
 - Ferramenta com pasta propria (Claude, Kiro, Qwen, Roo, Trae, Windsurf, Continue...): `createSymlink` faz `rm -r` na pasta REAL
   em `<pasta da ferramenta>/<nome>` e poe um atalho. Copia identica nao perde nada; versao DIFERENTE some sem backup.
   O app lista essas versoes na folha do update (`CLIOverwrite`) e, por padrao, guarda no lixo do app antes de rodar.
+- `update` so reinstala quem TEM atualizacao (cli.mjs: sem updates retorna "All global skills are up to date"). Por isso o app
+  devolve ao lugar a pasta guardada que o comando nao substituiu (`CLIOverwrite.giveBack`).
+- `add <fonte> --list` lista as skills sem instalar; saida para humanos (barra do clack, cores): nome em um recuo, descricao em
+  outro mais fundo (`SkillsCommands.listing`, fixado em teste com a saida real). `add --skill a b` instala so esses nomes: o
+  app instala SO o que listou e conferiu (0.2.8).
 - Remocao feita fora do app nao era lembrada (`tool_exclusion` so nascia de acoes do app). Agora o scan registra o que saiu de
   uma ferramenta (`exposure_gone`) e o usuario decide: lembrar como retirada (o "Tirar de novo" passa a valer) ou dispensar.
 
